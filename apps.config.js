@@ -1364,4 +1364,6 @@ const apps = [
   ...games,
 ].map((app) => withCategoryDefaults(app));
 
+export const Apps = Object.fromEntries(apps.map((app) => [app.id, app]));
+
 export default apps;
