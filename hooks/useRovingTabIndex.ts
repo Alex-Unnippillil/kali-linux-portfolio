@@ -17,7 +17,7 @@ export default function useRovingTabIndex(
 
     const items = Array.from(
       node.querySelectorAll<HTMLElement>(
-        '[role="tab"], [role="menuitem"], [role="option"]'
+        '[role="tab"], [role="menuitem"], [role="option"], [role="menuitemradio"]'
       )
     ).filter((item) => !item.hasAttribute('disabled') && item.getAttribute('aria-disabled') !== 'true');
     if (items.length === 0) return;
