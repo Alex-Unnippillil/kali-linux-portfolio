@@ -19,3 +19,25 @@ test.each([false, true])('draw and undo update history exactly once with Strict 
   expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
   expect(screen.getByText('Moves: 1')).toBeInTheDocument();
 });
+
+test('touch preview remains visible and is removed on cancellation and close', () => {
+  const { unmount } = render(<Solitaire />);
+  const card = screen.getByRole('button', { name: /^Tableau 1 card/ });
+  card.setPointerCapture = jest.fn();
+  const pointer = (type: string) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+    pointerId: 3, pointerType: 'touch', clientX: 4, clientY: 5,
+  });
+  fireEvent(card, pointer('pointerdown'));
+  const ghost = document.body.lastElementChild as HTMLElement;
+  expect(ghost.style.opacity).toBe('1');
+  expect(ghost.style.position).toBe('fixed');
+  expect(card.style.opacity).toBe('0');
+  fireEvent(window, pointer('pointercancel'));
+  expect(ghost).not.toBeInTheDocument();
+  expect(card.style.opacity).toBe('');
+  expect(screen.getByText('Moves: 0')).toBeVisible();
+  fireEvent(card, pointer('pointerdown'));
+  const nextGhost = document.body.lastElementChild;
+  unmount();
+  expect(nextGhost).not.toBeInTheDocument();
+});

@@ -545,7 +545,12 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       const width = boardWrapperRef.current.getBoundingClientRect().width;
       if (!width) return;
       const height = boardWrapperRef.current.parentElement?.parentElement?.clientHeight ?? 0;
-      const maxHeight = height > 0 ? Math.floor((height - 64 - GAP * (ROWS - 1)) / ROWS) : MAX_CELL;
+      // The series score can wrap when the desktop window narrows.
+      const header = boardWrapperRef.current.getBoundingClientRect().height;
+      const chrome = 16 + 16 + 24 + 40; // outer padding, gaps, board rim, controls
+      const maxHeight = height > 0
+        ? Math.floor((height - header - chrome - GAP * (ROWS - 1)) / ROWS)
+        : MAX_CELL;
       const available = Math.max(0, width - 24);
       const cellSize = clamp(
         Math.floor((available - GAP * (COLS - 1)) / COLS),
@@ -1392,6 +1397,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
           filter: isGhost ? 'saturate(0.9)' : 'none',
         }}
       >
+        <div className="absolute inset-[13%] rounded-full border border-black/25 shadow-[inset_0_1px_2px_#0003,0_1px_0_#fff6]" />
         {showPatterns && (
           <div
             className="absolute inset-0 rounded-full"
@@ -1413,7 +1419,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       settingsPanel={settingsPanel}
       isFocused={isFocused}
     >
-      <div className="flex flex-col items-center gap-4 p-4 text-white">
+      <div className="flex flex-col items-center gap-2 p-2 text-white bg-gradient-to-b from-slate-900 to-slate-950 min-h-full">
         <div className="w-full max-w-2xl" ref={boardWrapperRef}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -1458,13 +1464,13 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
             className={clsx(
               'relative rounded-2xl p-3',
               normalizedQuality > 0 ? 'shadow-xl' : 'shadow-none',
-              highContrast ? 'border-2 border-gray-100/80' : 'border border-gray-700/70',
+              highContrast ? 'ring-2 ring-gray-100/80' : 'ring-1 ring-sky-300/50',
             )}
             style={{
               width: layout.boardWidth + 24,
               background:
                 normalizedQuality > 0
-                  ? 'linear-gradient(145deg, rgba(15,23,42,0.95), rgba(30,41,59,0.95))'
+                  ? 'linear-gradient(145deg, #3a91df, #215dc4 45%, #183490)'
                   : 'rgba(15,23,42,0.9)',
             }}
           >
@@ -1497,14 +1503,17 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
                         style={{
                           width: layout.cellSize,
                           height: layout.cellSize,
-                          backgroundColor: 'rgba(2,6,23,0.65)',
+                          backgroundColor: '#0a142c',
+                          boxShadow: normalizedQuality > 0 && !isWin
+                            ? 'inset 0 3px 5px #000b, 0 2px 1px #7bd3ff88'
+                            : undefined,
                         }}
                         aria-label={`Row ${r + 1} column ${c + 1}. ${cell ? tokenNames[cell] : 'Empty'}.`}
                         role="gridcell"
                         data-testid={`connect-four-cell-${r}-${c}`}
                         data-token={cell ?? ''}
                       >
-                        {cell && renderToken(cell, Math.max(10, layout.cellSize - 12))}
+                        {cell && renderToken(cell, Math.max(10, layout.cellSize - 4))}
                       </div>
                     );
                   })}
@@ -1536,7 +1545,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
             </div>
 
             <div
-              className="absolute inset-0 grid grid-cols-7"
+              className="absolute inset-3 grid grid-cols-7"
               style={{ gap: `${layout.gap}px` }}
             >
               {Array.from({ length: COLS }, (_, col) => {

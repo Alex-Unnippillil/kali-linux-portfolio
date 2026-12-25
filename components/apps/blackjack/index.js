@@ -8,16 +8,10 @@ import usePersistentState from '../../../hooks/usePersistentState';
 import { consumeGameKey, shouldHandleGameKey } from '../../../utils/gameInput';
 import { BlackjackGame, handValue, cardValue, calculateBustProbability, isSoft } from './engine';
 import { recommendAction } from '../../../games/blackjack/coach';
+import styles from './table.module.css';
 import PracticeCount from './PracticeCount';
 
 const CHIP_VALUES = [1, 5, 25, 100];
-const CHIP_COLORS = {
-  1: 'bg-kali-surface text-kali-text shadow-[0_0_0_1px_rgba(255,255,255,0.08)]',
-  5: 'bg-kali-muted text-kali-text shadow-[0_0_12px_rgba(15,148,210,0.2)]',
-  25: 'bg-kali-primary text-kali-inverse shadow-[0_0_14px_rgba(15,148,210,0.35)]',
-  100: 'bg-kali-control text-kali-inverse shadow-[0_0_18px_rgba(15,148,210,0.45)]',
-};
-
 const CONTROL_BUTTON_BASE =
   'rounded bg-kali-muted text-kali-text transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus hover:bg-kali-primary hover:text-kali-inverse';
 
@@ -52,7 +46,7 @@ const Card = ({ card, faceDown, peeking }) => {
   const red = card.suit === '♥' || card.suit === '♦';
   return (
     <div
-      className="animate-deal h-16 w-12 sm:h-24 sm:w-16"
+      className={`animate-deal ${styles.card}`}
       aria-label={faceDown ? 'Hidden card' : `${card.value}${card.suit}`}
       role="img"
       onMouseEnter={() => faceDown && setHovered(true)}
@@ -61,67 +55,45 @@ const Card = ({ card, faceDown, peeking }) => {
       {/* Deal and flip transforms must not compete for the same element. */}
       <div className={`card h-full w-full ${faceDown && (peeking || hovered) ? 'peek' : ''}`}
         style={{ transform: faceDown ? 'rotateY(0)' : 'rotateY(180deg)' }}>
-        <div className="card-face card-front border border-slate-300 text-xl font-bold" aria-hidden="true"
+        <div className={`card-face card-front ${styles.front}`} data-suit={faceDown ? undefined : card.suit} aria-hidden="true"
           style={{ background: '#f8fafc', color: red ? '#b91c1c' : '#0f172a' }}>
           {!faceDown && `${card.value}${card.suit}`}
         </div>
-        <div className="card-face card-back border border-cyan-400 text-2xl" aria-hidden="true"
-          style={{ background: '#12395b', color: '#e0f2fe' }}>?</div>
+        <div className={`card-face card-back ${styles.back}`} aria-hidden="true">?</div>
       </div>
     </div>
   );
 };
 
 const BetChips = ({ amount }) => {
-  const [chips, setChips] = useState([]);
-  const stackRef = useRef(null);
-  const prefersReduced = useRef(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      prefersReduced.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    }
-  }, []);
-
-  useEffect(() => {
-    const newChips = [];
+  // Keep the stack within the betting area, even for an all-in wager.
+  // The full value is always displayed alongside the stack.
+  const chips = useMemo(() => {
     let remaining = amount;
-    const values = [...CHIP_VALUES].reverse();
-    values.forEach((val) => {
-      const count = Math.floor(remaining / val);
+    const stack = [];
+    for (const val of [...CHIP_VALUES].reverse()) {
+      const count = Math.min(8 - stack.length, Math.floor(remaining / val));
       remaining %= val;
-      for (let i = 0; i < count; i += 1) {
-        newChips.push({ val, id: `${val}-${i}-${amount}` });
-      }
-    });
-    setChips(newChips);
-  }, [amount]);
-
-  useEffect(() => {
-    if (!prefersReduced.current && stackRef.current) {
-      const last = stackRef.current.lastElementChild;
-      if (last) {
-        const frame = requestAnimationFrame(() => last.classList.add('chip-pop'));
-        return () => cancelAnimationFrame(frame);
-      }
+      for (let i = 0; i < count; i += 1) stack.push(val);
     }
-  }, [chips]);
+    return stack;
+  }, [amount]);
 
   return (
     <div
-      ref={stackRef}
-      className="chip-stack relative h-10 w-10"
+      className={`chip-stack relative h-10 w-10 ${styles.stack}`}
       aria-label={`Bet ${amount}`}
       role="img"
     >
       {chips.map((chip, index) => (
         <div
-          key={chip.id}
-          className={`chip ${CHIP_COLORS[chip.val]}`}
+          key={`${chip}-${index}`}
+          className={`chip ${styles.chip}`}
+          data-value={chip}
           style={{ top: `-${index * 2}px`, zIndex: index }}
           aria-hidden="true"
         >
-          {chip.val}
+          {chip}
         </div>
       ))}
     </div>
@@ -820,8 +792,8 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
       {practice ? (
         practiceView
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-start gap-4 overflow-y-auto bg-[color:color-mix(in_srgb,var(--color-surface)_65%,transparent)] p-3 pb-24 pt-4 text-kali-text select-none sm:p-4 sm:pb-6">
-          <div className="flex flex-wrap items-center justify-center gap-3 text-sm sm:text-base">
+        <div className={styles.table}>
+          <div className={styles.balance}>
             <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
               Bankroll: {totalBankroll}
             </div>
@@ -838,7 +810,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
               Available: {availableBankroll}
             </div>
             <div
-              className={`h-8 w-6 rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-muted)_88%,transparent)] ${shuffling ? 'shuffle' : ''
+              className={`h-8 w-6 rounded border border-white/10 ${styles.back} ${shuffling ? 'shuffle' : ''
                 }`}
               aria-hidden="true"
             ></div>
@@ -859,63 +831,9 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
           <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-3 py-1 text-center text-xs text-kali-muted">
             Single-player table · {deckCount} decks · Dealer {hitSoft17 ? 'hits' : 'stands'} soft 17 · Blackjack pays 3:2
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base">
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={() => setShowHints(!showHints)}
-              aria-pressed={showHints}
-            >
-              {showHints ? 'Hide Hints' : 'Show Hints'}
-            </button>
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={() => setShowCount(!showCount)}
-              aria-pressed={showCount}
-            >
-              {showCount ? 'Hide Count' : 'Show Count'}
-            </button>
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={() => setShowHistory((prev) => !prev)}
-              aria-pressed={showHistory}
-            >
-              {showHistory ? 'Hide History' : 'Show History'}
-            </button>
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={startPractice}
-            >
-              Practice Count
-            </button>
-            <label
-              htmlFor="penetration-slider"
-              className="flex items-center gap-2 rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-2 py-1 text-xs sm:text-sm text-kali-text"
-            >
-              <span className="uppercase tracking-wide">Pen</span>
-              <input
-                id="penetration-slider"
-                type="range"
-                step="0.05"
-                min="0.5"
-                max="0.95"
-                value={penetration}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!Number.isNaN(val)) setPenetration(val);
-                }}
-                className="h-1 w-24 accent-[var(--color-control-accent)]"
-                aria-label="Penetration"
-              />
-              <span>{(penetration * 100).toFixed(0)}%</span>
-            </label>
-          </div>
           {!roundActive ? (
-            <div className="flex w-full max-w-xl flex-col items-center gap-3">
-              <div className="flex flex-wrap items-center justify-center gap-3" aria-live="polite" role="status">
+            <div className="flex w-full max-w-xl flex-col items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-lg font-semibold" aria-live="polite" role="status">
                 <span>
                   Bet: {bet}
                 </span>
@@ -954,10 +872,8 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                   <button
                     key={v}
                     type="button"
-                    className={`inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-current transition ${CHIP_COLORS[v]} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus ${bet + v > maxBet
-                        ? 'cursor-not-allowed opacity-40'
-                        : 'hover:scale-105 hover:bg-kali-primary hover:text-kali-inverse hover:shadow-[0_0_18px_rgba(15,148,210,0.45)]'
-                      }`}
+                    className={styles.chip}
+                    data-value={v}
                     onClick={() => bet + v <= maxBet && setBet(bet + v)}
                     aria-label={`Add ${v} chip`}
                     disabled={bet + v > maxBet}
@@ -1000,7 +916,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                 </button>
                 <button
                   type="button"
-                  className={`${CONTROL_BUTTON_BASE} px-3 py-1 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-kali-muted disabled:hover:text-kali-text`}
+                  className={styles.deal}
                   onClick={start}
                   disabled={bet < minBet}
                 >
@@ -1015,7 +931,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
             </div>
           ) : null}
           {dealerHand.length > 0 && (
-            <div className="flex w-full max-w-xl flex-col items-center gap-2 text-center">
+            <div className="flex w-full max-w-xl flex-col items-center gap-1 text-center">
               <div className="text-sm uppercase tracking-wide text-kali-control">Dealer</div>
               {renderHand({
                 cards: dealerHand,
@@ -1032,7 +948,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
             return (
               <div
                 key={idx}
-                className={`flex w-full max-w-xl flex-col items-center gap-2 rounded-xl border border-transparent px-3 py-2 ${isActive
+                className={`flex w-full max-w-xl flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1 ${isActive
                     ? 'border-[color:color-mix(in_srgb,var(--kali-primary)_55%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_72%,transparent)] shadow-[0_0_16px_rgba(15,148,210,0.2)]'
                     : ''
                   }`}
@@ -1114,6 +1030,60 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
             <span>Wins: {stats.wins}</span>
             <span>Losses: {stats.losses}</span>
             <span>Pushes: {stats.pushes}</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base">
+            <button
+              type="button"
+              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+              onClick={() => setShowHints(!showHints)}
+              aria-pressed={showHints}
+            >
+              {showHints ? 'Hide Hints' : 'Show Hints'}
+            </button>
+            <button
+              type="button"
+              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+              onClick={() => setShowCount(!showCount)}
+              aria-pressed={showCount}
+            >
+              {showCount ? 'Hide Count' : 'Show Count'}
+            </button>
+            <button
+              type="button"
+              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+              onClick={() => setShowHistory((prev) => !prev)}
+              aria-pressed={showHistory}
+            >
+              {showHistory ? 'Hide History' : 'Show History'}
+            </button>
+            <button
+              type="button"
+              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+              onClick={startPractice}
+            >
+              Practice Count
+            </button>
+            <label
+              htmlFor="penetration-slider"
+              className="flex items-center gap-2 rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-2 py-1 text-xs sm:text-sm text-kali-text"
+            >
+              <span className="uppercase tracking-wide">Pen</span>
+              <input
+                id="penetration-slider"
+                type="range"
+                step="0.05"
+                min="0.5"
+                max="0.95"
+                value={penetration}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (!Number.isNaN(val)) setPenetration(val);
+                }}
+                className="h-1 w-24 accent-[var(--color-control-accent)]"
+                aria-label="Penetration"
+              />
+              <span>{(penetration * 100).toFixed(0)}%</span>
+            </label>
           </div>
           {showHistory && recentHistory.length > 0 && (
             <div className="w-full max-w-xl rounded border border-[color:color-mix(in_srgb,var(--kali-control)_35%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_85%,transparent)] px-4 py-3 text-xs text-kali-text">

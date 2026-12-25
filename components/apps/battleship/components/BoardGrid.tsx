@@ -106,7 +106,37 @@ type ShotEffectItem = {
   outcome: 'hit' | 'miss';
 };
 
+type FleetShip = { x: number; y: number; dir: number; len: number; id: number };
+
+export const ShipModel = ({ ship }: { ship: Pick<FleetShip, 'dir' | 'len'> }) => {
+  const length = ship.len * 30;
+  return (
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none h-full w-full drop-shadow-md"
+      viewBox={ship.dir === 0 ? `0 0 ${length} 30` : `0 0 30 ${length}`}
+    >
+      <g transform={ship.dir === 1 ? 'translate(30 0) rotate(90)' : undefined}>
+        <path
+          d={`M3 7 Q4 4 7 4 H${length - 23} Q${length - 11} 5 ${length - 2} 15 Q${length - 11} 25 ${length - 23} 26 H7 Q4 26 3 23Z`}
+          fill="#77a7c8" stroke="#dcf9ff" strokeWidth="1.4"
+        />
+        <rect x="6" y="7" width={length - 26} height="16" rx="2" fill="#336489" />
+        <rect x={length / 2 - 8} y="6" width="15" height="18" rx="3" fill="#c4dfec" />
+        <path d={`M${length / 2 + 3} 8v14`} stroke="#2f6080" strokeWidth="3" />
+        {[13, length - 14].map((x) => (
+          <g key={x}>
+            <circle cx={x} cy="15" r="5" fill="#182e4e" stroke="#b2d0db" />
+            <path d={`M${x} 15h8`} stroke="#e6f7ff" strokeWidth="2" />
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
+};
+
 type BoardGridProps = {
+  fleet?: FleetShip[];
   children?: React.ReactNode;
   board: Array<'ship' | 'hit' | 'miss' | null>;
   cellSize: number;
@@ -137,6 +167,7 @@ const BoardGrid = ({
   children,
   board,
   cellSize,
+  fleet,
   label,
   isEnemy = false,
   hideInfo = false,
@@ -165,7 +196,7 @@ const BoardGrid = ({
 
   return (
     <div className={children ? 'deployment-board' : 'battle-card'}>
-      <div className="board-surface relative border border-cyan-500/20 bg-gradient-to-br from-slate-950/95 via-slate-900/80 to-slate-950/95 p-4">
+      <div className="board-surface relative rounded-lg border border-cyan-500/20 bg-gradient-to-br from-cyan-900 via-sky-950 to-slate-950 p-1">
         <div className="sr-only" aria-live="polite">{label}</div>
         <div className="flex items-start gap-2">
           {showCoordinates ? (
@@ -212,6 +243,17 @@ const BoardGrid = ({
               }}
               onMouseLeave={onPlacementLeave}
             >
+              {!isEnemy && !hideInfo && fleet?.map((ship) => (
+                <div key={ship.id} className="pointer-events-none absolute" data-testid="friendly-ship"
+                  style={{
+                    top: ship.y * cellSize, left: ship.x * cellSize,
+                    width: (ship.dir === 0 ? ship.len : 1) * cellSize,
+                    height: (ship.dir === 1 ? ship.len : 1) * cellSize,
+                  }}
+                >
+                  <ShipModel ship={ship} />
+                </div>
+              ))}
               {board.map((cell, idx) => {
                 const heatVal = heatArr[idx];
                 const norm = maxHeat ? heatVal / maxHeat : 0;
@@ -231,13 +273,14 @@ const BoardGrid = ({
                 return (
                   <div
                     key={idx}
-                    className="relative border border-ub-dark-grey/60"
+                    className="relative border border-cyan-200/15"
                     style={{ width: cellSize, height: cellSize }}
                   >
                     {isEnemy && onTargetSelect && !['hit', 'miss'].includes(cell ?? '') ? (
                       <button
                         type="button"
-                        className="h-full w-full"
+                        className="absolute inset-0 min-h-0 hover:bg-cyan-200/30 focus-visible:ring-2 focus-visible:ring-white"
+                        style={{ minHeight: 0 }}
                         onClick={() => onTargetSelect(idx)}
                         aria-label={`Select target at ${Math.floor(idx / BOARD_SIZE) + 1},${(idx % BOARD_SIZE) + 1}`}
                         aria-pressed={selectedMark}
@@ -246,7 +289,8 @@ const BoardGrid = ({
                     {!isEnemy && onPlacementClick ? (
                       <button
                         type="button"
-                        className="absolute inset-0"
+                        className="absolute inset-0 hover:bg-cyan-200/20"
+                        style={{ minHeight: 0 }}
                         onClick={() => onPlacementClick(idx % BOARD_SIZE, Math.floor(idx / BOARD_SIZE))}
                         aria-label={`Place ship at ${Math.floor(idx / BOARD_SIZE) + 1},${(idx % BOARD_SIZE) + 1}`}
                       />

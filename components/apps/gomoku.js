@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import styles from './gomoku.module.css';
 import GameLayout from './GameLayout';
 import usePersistentState from '../../hooks/usePersistentState';
 import {
@@ -163,7 +164,7 @@ const Gomoku = ({ windowMeta } = {}) => {
     [aiColor, board, finishRound, humanColor, mode, playStoneSound, winner],
   );
 
-  const isHumanTurn = !paused && !winner && currentPlayer !== aiColor;
+  const isHumanTurn = isFocused && !paused && !winner && currentPlayer !== aiColor;
 
   const handleClick = (row, col) => {
     if (!isHumanTurn || aiThinking) return;
@@ -186,6 +187,7 @@ const Gomoku = ({ windowMeta } = {}) => {
     [],
   );
 
+  const boardId = React.useId();
   const renderCell = (cell, row, col) => {
     const key = buildKey(row, col);
     const isWinning = winningCells.has(key);
@@ -194,21 +196,19 @@ const Gomoku = ({ windowMeta } = {}) => {
       <button
         key={key}
         type="button"
-        className={`relative aspect-square w-full border border-black/30 flex items-center justify-center rounded-sm focus:outline-none focus:ring-2 focus:ring-yellow-300/70 transition-colors ${
-          isWinning
-            ? 'bg-yellow-500/40'
-            : 'bg-amber-800/70 hover:bg-amber-700/80'
-        }`}
+        className={styles.point}
+        data-win={isWinning || undefined}
+        data-player={currentPlayer}
+        data-star={[3, 7, 11].includes(row) && [3, 7, 11].includes(col) || undefined}
+        aria-describedby={cell ? boardId + key : undefined}
         aria-label={`Place stone at row ${row + 1}, column ${col + 1}`}
         onClick={() => handleClick(row, col)}
         disabled={Boolean(cell) || !isHumanTurn || aiThinking || Boolean(winner)}
       >
         {cell && (
-          <div
-            className={`h-4/5 w-4/5 rounded-full shadow-inner ${
-              cell === 'black' ? 'bg-black' : 'bg-white'
-            } ${isLastMove ? 'ring-2 ring-cyan-400' : ''}`}
-          />
+          <span className={styles.stone} data-color={cell} data-last={isLastMove || undefined}>
+            <span className="sr-only" id={boardId + key}>{PLAYER_LABELS[cell]}{isLastMove && ', last move'}</span>
+          </span>
         )}
       </button>
     );
@@ -222,142 +222,134 @@ const Gomoku = ({ windowMeta } = {}) => {
 
   return (
     <GameLayout gameId="gomoku" score={layoutScore} highScore={layoutHighScore} isFocused={isFocused} onPauseChange={setPaused}>
-      <div className="h-full w-full flex flex-col bg-ub-cool-grey text-white p-4 overflow-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm">
-              <span className="uppercase tracking-wide text-gray-300">Mode</span>
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value)}
-                className="rounded bg-gray-800 px-2 py-1 text-white"
-              >
-                {MODE_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {mode === 'ai' && (
+      <div className={styles.shell}>
+        <div className={styles.layout}>
+          <div className={styles.board}>
+            <div className="grid" style={boardStyle}>
+              {board.map((row, rIdx) =>
+                row.map((cell, cIdx) => renderCell(cell, rIdx, cIdx)),
+              )}
+            </div>
+          </div>
+          <div className={styles.options}>
+            <div className="text-base font-semibold" role="status">{message}</div>
+            <div className="text-sm text-slate-300">{aiThinking ? 'AI is thinking…' : 'Line up five stones to win.'}</div>
+            {mode === 'ai' && <div className="text-xs text-slate-300">{aiSummary}</div>}
+            <div className={styles.pickers}>
               <label className="flex items-center gap-2 text-sm">
-                <span className="uppercase tracking-wide text-gray-300">Difficulty</span>
+                <span className="uppercase tracking-wide text-gray-300">Mode</span>
                 <select
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(e.target.value)}
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
                   className="rounded bg-gray-800 px-2 py-1 text-white"
                 >
-                  {DIFFICULTIES.map((id) => (
-                    <option key={id} value={id}>
-                      {DIFFICULTY_LABELS[id]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {mode === 'ai' && (
-              <label className="flex items-center gap-2 text-sm">
-                <span className="uppercase tracking-wide text-gray-300">Side</span>
-                <select
-                  value={humanColor}
-                  onChange={(e) => setHumanColor(e.target.value)}
-                  className="rounded bg-gray-800 px-2 py-1 text-white"
-                >
-                  {HUMAN_COLOR_OPTIONS.map((option) => (
+                  {MODE_OPTIONS.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.label}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="rounded bg-gray-800 px-3 py-1 text-sm hover:bg-gray-700"
-              onClick={() => resetBoard('black')}
-            >
-              Reset Board
-            </button>
-            <button
-              type="button"
-              className="rounded bg-gray-800 px-3 py-1 text-sm hover:bg-gray-700"
-              onClick={() => setSoundEnabled((value) => !value)}
-            >
-              Sound {soundEnabled ? 'On' : 'Off'}
-            </button>
-            <button
-              type="button"
-              className="rounded bg-gray-800 px-3 py-1 text-sm hover:bg-gray-700"
-              onClick={resetStats}
-            >
-              Clear Stats
-            </button>
-          </div>
-        </div>
-        <div className="mt-4 flex flex-col items-center gap-4">
-          <div className="text-lg font-semibold" role="status">
-            {message}
-          </div>
-          {mode === 'ai' && (
-            <div className="text-sm text-gray-300">{aiSummary}</div>
-          )}
-          {aiThinking && (
-            <div className="text-sm text-yellow-300">AI is thinking…</div>
-          )}
-          <div
-            className="w-full max-w-[38rem] rounded-lg border border-black/40 bg-gradient-to-br from-amber-700 to-amber-900 p-1 sm:p-3 shadow-inner"
-          >
-            <div className="grid gap-px" style={boardStyle}>
-              {board.map((row, rIdx) =>
-                row.map((cell, cIdx) => renderCell(cell, rIdx, cIdx)),
+              {mode === 'ai' && (
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="uppercase tracking-wide text-gray-300">Difficulty</span>
+                  <select
+                    value={difficulty}
+                    onChange={(e) => setDifficulty(e.target.value)}
+                    className="rounded bg-gray-800 px-2 py-1 text-white"
+                  >
+                    {DIFFICULTIES.map((id) => (
+                      <option key={id} value={id}>
+                        {DIFFICULTY_LABELS[id]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {mode === 'ai' && (
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="uppercase tracking-wide text-gray-300">Side</span>
+                  <select
+                    value={humanColor}
+                    onChange={(e) => setHumanColor(e.target.value)}
+                    className="rounded bg-gray-800 px-2 py-1 text-white"
+                  >
+                    {HUMAN_COLOR_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
             </div>
-          </div>
-          <div className="grid w-full max-w-xl gap-3 rounded-lg bg-gray-900/40 p-3 text-sm">
-            {mode === 'ai' ? (
-              <>
-                <div className="flex justify-between">
-                  <span>You</span>
-                  <span>{stats.ai.playerWins}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>AI</span>
-                  <span>{stats.ai.aiWins}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Draws</span>
-                  <span>{stats.ai.draws}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Current Streak</span>
-                  <span>{stats.ai.streak}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Best Streak</span>
-                  <span>{stats.ai.bestStreak}</span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex justify-between">
-                  <span>Black Wins</span>
-                  <span>{stats.local.blackWins}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>White Wins</span>
-                  <span>{stats.local.whiteWins}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Draws</span>
-                  <span>{stats.local.draws}</span>
-                </div>
-              </>
-            )}
-            <div className="flex justify-between text-gray-300">
-              <span>Total Games</span>
-              <span>{stats.totalGames}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="rounded bg-gray-800 px-3 py-1 text-sm hover:bg-gray-700"
+                onClick={() => resetBoard('black')}
+              >
+                Reset Board
+              </button>
+              <button
+                type="button"
+                className="rounded bg-gray-800 px-3 py-1 text-sm hover:bg-gray-700"
+                onClick={() => setSoundEnabled((value) => !value)}
+              >
+                Sound {soundEnabled ? 'On' : 'Off'}
+              </button>
+              <button
+                type="button"
+                className="rounded bg-gray-800 px-3 py-1 text-sm hover:bg-gray-700"
+                onClick={resetStats}
+              >
+                Clear Stats
+              </button>
+            </div>
+            <div className={styles.stats}>
+              {mode === 'ai' ? (
+                <>
+                  <div className="flex justify-between">
+                    <span>You</span>
+                    <span>{stats.ai.playerWins}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>AI</span>
+                    <span>{stats.ai.aiWins}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Draws</span>
+                    <span>{stats.ai.draws}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Current Streak</span>
+                    <span>{stats.ai.streak}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Best Streak</span>
+                    <span>{stats.ai.bestStreak}</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between">
+                    <span>Black Wins</span>
+                    <span>{stats.local.blackWins}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>White Wins</span>
+                    <span>{stats.local.whiteWins}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Draws</span>
+                    <span>{stats.local.draws}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between text-gray-300">
+                <span>Total Games</span>
+                <span>{stats.totalGames}</span>
+              </div>
             </div>
           </div>
         </div>

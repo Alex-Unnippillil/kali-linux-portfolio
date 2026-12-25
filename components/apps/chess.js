@@ -1737,23 +1737,23 @@ const ChessGame = ({ windowMeta } = {}) => {
             for (let f = 0; f < 8; f++) {
               const x = f * sq;
               const y = (7 - r) * sq;
-              const light = (r + f) % 2 === 0;
+              const light = (r + f) % 2 !== 0;
               const dx = f - 3.5;
               const dy = r - 3.5;
               const dist = Math.sqrt(dx * dx + dy * dy);
               const ambient = Math.max(0, 1 - dist / 4.2);
               if (light) {
-                const tone = Math.round(224 + ambient * 22);
-                baseCtx.fillStyle = `rgb(${tone},${tone},${tone + 6})`;
+                const tone = Math.round(214 + ambient * 17);
+                baseCtx.fillStyle = `rgb(${tone},${tone + 7},${tone - 2})`;
               } else {
-                const base = Math.round(58 + ambient * 45);
-                baseCtx.fillStyle = `rgb(${base},${base + 8},${base + 22})`;
+                const base = Math.round(65 + ambient * 21);
+                baseCtx.fillStyle = `rgb(${base},${base + 41},${base + 47})`;
               }
               baseCtx.fillRect(x, y, sq, sq);
 
               const sheen = baseCtx.createLinearGradient(x, y, x, y + sq);
               sheen.addColorStop(0, "rgba(255,255,255,0.08)");
-              sheen.addColorStop(1, "rgba(0,0,0,0.18)");
+              sheen.addColorStop(1, "rgba(0,0,0,0.06)");
               baseCtx.fillStyle = sheen;
               baseCtx.fillRect(x, y, sq, sq);
             }
@@ -1775,6 +1775,29 @@ const ChessGame = ({ windowMeta } = {}) => {
       if (cache.canvas) {
         ctx.drawImage(cache.canvas, 0, 0, size, size);
       }
+
+      // The playfield rotates for Black, but figures and labels remain upright.
+      const paintFigure = (piece, x, y) => {
+        const img = spritesRef.current[String(piece)];
+        ctx.save();
+        ctx.translate(x + sq / 2, y + sq / 2);
+        if (orientation === "black") ctx.rotate(Math.PI);
+        if (pieceSet === "sprites" && spritesReady && img?.naturalWidth) {
+          ctx.shadowColor = "rgba(0, 12, 25, .38)";
+          ctx.shadowBlur = 2 * dpr;
+          ctx.shadowOffsetY = 2 * dpr;
+          ctx.drawImage(img, -sq * .47, -sq * .47, sq * .94, sq * .94);
+        } else {
+          ctx.font = `${sq * .84}px serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = piece > 0 ? "#fff8dc" : "#081429";
+          ctx.shadowColor = piece > 0 ? "#17121c" : "#fff";
+          ctx.shadowBlur = 3 * dpr;
+          ctx.fillText(pieceUnicode[String(piece)], 0, 0);
+        }
+        ctx.restore();
+      };
 
       const activeAnimations = [];
       animationsRef.current = animationsRef.current.filter((anim) => {
@@ -1862,41 +1885,34 @@ const ChessGame = ({ windowMeta } = {}) => {
 
           const piece = boardRef.current[sqIndex];
           if (piece && !suppressedSquares.has(sqIndex)) {
-            const img = spritesRef.current[String(piece)];
-            if (pieceSet === "sprites" && img && spritesReady) {
-              ctx.save();
-              ctx.shadowColor = "rgba(0,0,0,0.35)";
-              ctx.shadowBlur = 12;
-              ctx.drawImage(img, x + 4, y + 4, sq - 8, sq - 8);
-              ctx.restore();
-            } else {
-              ctx.font = `${sq - 10}px serif`;
-              ctx.textAlign = "center";
-              ctx.textBaseline = "middle";
-              ctx.fillStyle = piece > 0 ? "#111" : "#f8f8f8";
-              ctx.fillText(pieceUnicode[String(piece)], x + sq / 2, y + sq / 2);
-            }
+            paintFigure(piece, x, y);
           }
         }
       }
 
       if (showCoordinates) {
+        ctx.save();
+        if (orientation === "black") {
+          ctx.translate(size, size);
+          ctx.rotate(Math.PI);
+        }
         ctx.font = `${Math.max(10, sq * 0.18)}px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace`;
         ctx.textAlign = "left";
         ctx.textBaseline = "bottom";
-        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        const darkInk = "#203348";
         for (let f = 0; f < 8; f++) {
           const file = orientation === "white" ? files[f] : files[7 - f];
-          const x = f * sq + 6;
-          ctx.fillText(file, x, size - 6);
+          ctx.fillStyle = f % 2 ? darkInk : '#effffe';
+          ctx.fillText(file, f * sq + 2, size - 1);
         }
         ctx.textAlign = "right";
         ctx.textBaseline = "top";
         for (let r = 0; r < 8; r++) {
           const rank = orientation === "white" ? r + 1 : 8 - r;
-          const y = (7 - r) * sq + 6;
-          ctx.fillText(String(rank), size - 6, y);
+          ctx.fillStyle = r % 2 ? '#effffe' : darkInk;
+          ctx.fillText(String(rank), size - 2, (7 - r) * sq + 2);
         }
+        ctx.restore();
       }
 
       if (showArrows) {
@@ -1955,21 +1971,7 @@ const ChessGame = ({ windowMeta } = {}) => {
         const toY = (7 - toRank) * sq;
         const drawX = fromX + (toX - fromX) * eased;
         const drawY = fromY + (toY - fromY) * eased;
-        const img = spritesRef.current[String(anim.piece)];
-        if (pieceSet === "sprites" && img && spritesReady) {
-          ctx.save();
-          ctx.shadowColor = "rgba(0,0,0,0.35)";
-          ctx.shadowBlur = 14;
-          ctx.globalAlpha = 0.9;
-          ctx.drawImage(img, drawX + 4, drawY + 4, sq - 8, sq - 8);
-          ctx.restore();
-        } else {
-          ctx.font = `${sq - 10}px serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = anim.piece > 0 ? "#111" : "#f8f8f8";
-          ctx.fillText(pieceUnicode[String(anim.piece)], drawX + sq / 2, drawY + sq / 2);
-        }
+        paintFigure(anim.piece, drawX, drawY);
       }
 
       animationsRef.current = activeAnimations;
@@ -2196,14 +2198,6 @@ const ChessGame = ({ windowMeta } = {}) => {
   const currentPuzzle = puzzles[puzzleIndex];
   const currentOpening = openings[openingIndex];
   const promotionMoves = promotionPrompt?.moves ?? [];
-  const promotionPosition = promotionPrompt
-    ? {
-        left: (promotionPrompt.toSq & 7) * squareSizeRef.current,
-        top:
-          (7 - (promotionPrompt.toSq >> 4)) * squareSizeRef.current,
-      }
-    : null;
-
   const buttonClass =
     "rounded-full border border-slate-700/70 bg-slate-900/70 px-3 py-1.5 font-semibold uppercase tracking-wide text-slate-200 transition-colors duration-150 hover:border-sky-400 hover:bg-slate-800/80 focus:outline-none focus:ring-2 focus:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -2218,8 +2212,6 @@ const ChessGame = ({ windowMeta } = {}) => {
                 style={{
                   width: boardPixelSize,
                   height: boardPixelSize,
-                  transform: boardTransform,
-                  transformOrigin: "center",
                 }}
               >
                 <canvas
@@ -2234,18 +2226,19 @@ const ChessGame = ({ windowMeta } = {}) => {
                   tabIndex={0}
                   aria-label="Chess board"
                   aria-describedby="chess-board-instructions"
-                  className="touch-none rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-800 via-slate-900 to-black shadow-[0_30px_60px_rgba(0,0,0,0.45)] outline-none transition-transform duration-500 ease-out focus-visible:ring-2 focus-visible:ring-sky-400"
+                  className="touch-none rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-800 via-slate-900 to-black shadow-[0_30px_60px_rgba(0,0,0,0.45)] outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                   style={{
                     width: boardPixelSize,
                     height: boardPixelSize,
+                    transform: boardTransform,
                   }}
                 />
                 {promotionPrompt ? (
                   <div
                     className="absolute z-20 rounded-xl border border-slate-700 bg-slate-900/95 p-2 shadow-lg backdrop-blur"
                     style={{
-                      left: promotionPosition?.left ?? 0,
-                      top: promotionPosition?.top ?? 0,
+                      left: "50%", top: "50%", transform: "translate(-50%, -50%)",
+                      maxWidth: "100%",
                     }}
                     role="dialog"
                     aria-label="Choose promotion piece"
@@ -2263,6 +2256,7 @@ const ChessGame = ({ windowMeta } = {}) => {
                               ? "border-sky-400 bg-slate-800 text-sky-200"
                               : "border-slate-700 bg-slate-900 text-slate-200"
                           }`}
+                          aria-label={`Promote to ${({ q: "queen", r: "rook", b: "bishop", n: "knight" })[move.promotion]}`}
                           onClick={() => confirmPromotion(move)}
                           autoFocus={idx === promotionIndex}
                         >

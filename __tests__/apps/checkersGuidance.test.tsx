@@ -29,6 +29,8 @@ describe('Checkers guidance panel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
       expect(screen.getByText('Moves to draw: 40')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+      expect(screen.getByText('Choose a mint dot to move.')).toBeVisible();
     } finally {
       context.mockRestore();
       jest.useRealTimers();

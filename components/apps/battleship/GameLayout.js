@@ -46,33 +46,52 @@ const GameLayout = ({
   onResetStats,
   helpStats,
 }) => {
+  const panel = React.useRef(null);
+  const stage = React.useRef(null);
+  React.useEffect(() => {
+    if (stage.current) stage.current.scrollTop = 0;
+  }, [phase]);
+
   const toastClass = toast ? toastAccent[toast.type] ?? toastAccent.info : '';
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-start gap-4 overflow-auto bg-ub-cool-grey p-4 font-ubuntu text-white">
-      {toast ? (
-        <div
-          className={`relative w-full max-w-4xl rounded-2xl border px-4 py-3 shadow-[0_20px_40px_rgba(0,0,0,0.45)] backdrop-blur transition-opacity duration-300 ${toastClass}`}
-          role="status"
-          aria-live="assertive"
-        >
-          <div className="flex items-start justify-between gap-4">
+    <div ref={stage} className="flex h-full w-full flex-col items-center gap-2 overflow-auto bg-gradient-to-br from-slate-900 via-slate-950 to-cyan-950 p-2 font-ubuntu text-white">
+      <div className="flex w-full max-w-5xl items-center gap-2">
+        {toast ? (
+          <div role="status" aria-live="assertive" className={`flex flex-1 items-center justify-between rounded-lg border bg-slate-900 px-2 py-1 text-xs ${toastClass}`}>
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wide text-white/70">{toast.title}</p>
-              <p className="text-base font-medium text-white">{toast.message}</p>
+              <strong className="sr-only">{toast.title}</strong>
+              {toast.message}
             </div>
-            <button
-              type="button"
-              className="rounded-full border border-white/20 bg-black/20 px-2 py-1 text-xs uppercase tracking-wide text-white/70 transition hover:bg-black/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-              onClick={onDismissToast}
-            >
+            <button type="button" className="ml-1 rounded px-2 py-1 hover:bg-white/10" onClick={onDismissToast}>
               Close
             </button>
           </div>
-        </div>
-      ) : null}
+        ) : (
+          <p className="flex-1 text-sm text-cyan-100">
+            {phase === 'placement' ? 'Move ships or start now.' : phase === 'done' ? 'Battle complete' : 'Select targets, then fire.'}
+          </p>
+        )}
+        <button
+          type="button"
+          className="rounded border border-cyan-300/40 bg-cyan-950 px-3 py-1 text-sm"
+          onClick={() => {
+            stage.current.scrollTop += panel.current.getBoundingClientRect().top - stage.current.getBoundingClientRect().top;
+            panel.current.focus({ preventScroll: true });
+          }}
+        >
+          Options
+        </button>
+      </div>
+      <div className="flex w-full max-w-5xl flex-col items-center gap-2">{children}</div>
 
-      <section className="w-full max-w-5xl space-y-3 rounded-3xl border border-white/10 bg-slate-900/60 p-4 shadow-[0_30px_60px_rgba(5,12,40,0.45)] backdrop-blur-xl">
+      <section ref={panel} tabIndex={-1} aria-label="Game options" className="w-full max-w-5xl space-y-3 rounded-3xl border border-white/10 bg-slate-900/60 p-4 shadow-[0_30px_60px_rgba(5,12,40,0.45)] backdrop-blur-xl">
+        <button type="button" className="rounded bg-cyan-900 px-3 py-2 text-sm" onClick={() => {
+          stage.current.scrollTop = 0;
+          stage.current.querySelector('button')?.focus({ preventScroll: true });
+        }}>
+          Back to board
+        </button>
         <div className="flex flex-wrap items-start gap-3">
           <div className="grid min-w-0 flex-[2_1_23rem] gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
             <label className="flex flex-col rounded-xl border border-white/10 bg-white/5 p-3 text-xs uppercase tracking-wide text-white/70">
@@ -241,35 +260,6 @@ const GameLayout = ({
         </div>
       </section>
 
-      <div className="flex w-full max-w-5xl flex-1 flex-col items-center gap-4">{children}</div>
-
-      <style jsx global>{`
-        .battle-card {
-          perspective: 1600px;
-        }
-
-        .battle-card .board-surface {
-          border-radius: 1.25rem;
-          box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45);
-          transform: rotateX(6deg) rotateY(-4deg) translateY(0);
-          transition: transform 0.5s ease, box-shadow 0.5s ease;
-          will-change: transform, box-shadow;
-        }
-
-        .battle-card:hover .board-surface,
-        .battle-card:focus-within .board-surface {
-          transform: rotateX(0deg) rotateY(0deg) translateY(-8px);
-          box-shadow: 0 45px 80px rgba(0, 200, 255, 0.25);
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .battle-card .board-surface {
-            transform: none !important;
-            transition: none !important;
-            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
-          }
-        }
-      `}</style>
     </div>
   );
 };

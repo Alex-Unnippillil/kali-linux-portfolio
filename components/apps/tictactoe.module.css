@@ -1,0 +1,88 @@
+.table {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  container-type: size;
+  overflow: auto;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  gap: 8px;
+  color: #f6fbff;
+  background: radial-gradient(ellipse at 25% 15%, #12313e, #0c1628 65%, #17192a);
+}
+.choices { display: flex; gap: 24px; }
+.choices button { width: clamp(72px, 30cqmin, 124px); aspect-ratio: 1; }
+.settings {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 6px 12px;
+  max-width: min(392px, 100%);
+  font-size: 14px;
+  color: #bbcedc;
+}
+.settings > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.settings select { min-height: 34px; min-width: 0; color: #fff; }
+.board {
+  position: relative;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  width: min(100%, 500px, max(200px, 100cqh - 130px));
+}
+.tile {
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  border-radius: 12px;
+  background: linear-gradient(150deg, #23394d, #162439);
+  box-shadow: inset 0 1px 1px #b1e4ff30, 0 2px 0 #040d1e;
+  touch-action: manipulation;
+}
+.tile:enabled:is(:hover, :focus-visible), .tile[data-won] {
+  background: #26495f;
+  outline: 2px solid #76eddb;
+  outline-offset: -2px;
+}
+.tile[data-won] { outline-color: #ffe390; }
+.tile:enabled:active { transform: translateY(2px); }
+.mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 64%;
+  aspect-ratio: 1;
+  font-size: 50cqw;
+  line-height: 1;
+}
+.mark[data-glyph] { color: transparent; }
+.mark[data-glyph]::before, .mark[data-glyph="X"]::after {
+  content: "";
+  position: absolute;
+  width: 100%;
+  border-radius: 999px;
+}
+.mark[data-glyph="X"]::before, .mark[data-glyph="X"]::after {
+  height: 16%;
+  transform: rotate(45deg);
+  background: #5cf4df;
+  box-shadow: 0 0 12px #46f1d634;
+}
+.mark[data-glyph="X"]::after { transform: rotate(-45deg); box-shadow: none; }
+.mark[data-glyph="O"]::before {
+  height: 100%;
+  border: 9cqw solid #ff967f;
+  box-shadow: 0 0 12px #ff855c29;
+}
+@container (max-width: 340px) {
+  .settings { grid-template-columns: 1fr; }
+  .settings > div { grid-template-columns: 60px 1fr; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mark { animation: pop 170ms ease-out; }
+  .line { stroke-dasharray: 1; animation: draw 400ms ease-out; }
+  @keyframes pop { from { transform: scale(.6); opacity: .3; } }
+  @keyframes draw { from { stroke-dashoffset: 1; } }
+}

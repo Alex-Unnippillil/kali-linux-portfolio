@@ -62,6 +62,19 @@ describe("Chess app smoke", () => {
     global.Worker = originalWorker;
   });
 
+  test("a flipped board accepts e2 to e4 from the black perspective", async () => {
+    await act(async () => { render(<ChessApp />); });
+    fireEvent.change(screen.getByLabelText("Opponent"), { target: { value: "local" } });
+    fireEvent.click(screen.getByRole("button", { name: "Flip to Black view" }));
+    const board = screen.getByLabelText("Chess board");
+    jest.spyOn(board, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 400, height: 400,
+    } as DOMRect);
+    fireEvent.click(board, { clientX: 175, clientY: 75 });
+    fireEvent.click(board, { clientX: 175, clientY: 175 });
+    expect(screen.getByText("1. e4")).toBeVisible();
+  });
+
   test("local 2-player mode disables AI-only controls", async () => {
     await act(async () => { render(<ChessApp />); });
 

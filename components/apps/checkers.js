@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import styles from './checkers/table.module.css';
 import GameLayout from './GameLayout';
 import usePersistedState from '../../hooks/usePersistedState';
 import usePersistentState from '../../hooks/usePersistentState';
@@ -11,6 +12,42 @@ import {
 
 const TILE = 50;
 const BOARD_PIXELS = TILE * 8;
+
+function circle(ctx, x, y, radius, fill) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, 2 * Math.PI);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function paintCounter(ctx, x, y, piece, active) {
+  const red = piece.color === 'red';
+  const rim = ctx.createLinearGradient(x, y - 20, x, y + 18);
+  rim.addColorStop(0, red ? '#ffbea2' : '#a2b2cb');
+  rim.addColorStop(0.38, red ? '#ff654e' : '#43536f');
+  rim.addColorStop(1, red ? '#a62037' : '#141d30');
+  circle(ctx, x, y + 3, 21, '#0006');
+  circle(ctx, x, y + 1, 20, red ? '#6e1625' : '#070d18');
+  circle(ctx, x, y - 2, 20, rim);
+  circle(ctx, x, y - 2, 16, red ? '#a42c31' : '#0b172b');
+  circle(ctx, x, y - 1, 15, rim);
+  if (piece.king) {
+    ctx.beginPath();
+    for (const [dx, dy] of [[-10,-8], [-5,-3], [0,-11], [5,-3], [10,-8], [8,5], [-8,5]]) {
+      ctx.lineTo(x + dx, y + dy);
+    }
+    ctx.fillStyle = '#ffe78c';
+    ctx.fill();
+    ctx.fillRect(x - 8, y + 6, 16, 2);
+  }
+  if (active) {
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, 2 * Math.PI);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffd380';
+    ctx.stroke();
+  }
+}
 
 const Checkers = ({ paused }) => {
   const canvasRef = useRef(null);
@@ -70,7 +107,7 @@ const Checkers = ({ paused }) => {
     (ctx) => {
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#eee' : '#555';
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#d5be98' : '#5a4350';
           ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
         }
       }
@@ -81,12 +118,11 @@ const Checkers = ({ paused }) => {
       }
       const sel = selected;
       if (sel) {
-        ctx.strokeStyle = 'yellow';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(sel[1] * TILE + 2, sel[0] * TILE + 2, TILE - 4, TILE - 4);
         for (const m of moves) {
-          ctx.strokeStyle = 'lime';
-          ctx.strokeRect(m.to[1] * TILE + 6, m.to[0] * TILE + 6, TILE - 12, TILE - 12);
+          const x = (m.to[1] + 0.5) * TILE;
+          const y = (m.to[0] + 0.5) * TILE;
+          circle(ctx, x, y, 12, '#062d38');
+          circle(ctx, x, y, 8, '#72f4dd');
         }
       }
       if (hint) {
@@ -98,23 +134,8 @@ const Checkers = ({ paused }) => {
       board.forEach((row, r) => {
         row.forEach((piece, c) => {
           if (piece) {
-            ctx.beginPath();
-            ctx.fillStyle = piece.color === 'red' ? '#e74c3c' : '#111';
-            ctx.arc(
-              c * TILE + TILE / 2,
-              r * TILE + TILE / 2,
-              TILE / 2 - 5,
-              0,
-              Math.PI * 2
-            );
-            ctx.fill();
-            if (piece.king) {
-              ctx.fillStyle = 'gold';
-              ctx.font = '20px sans-serif';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText('K', c * TILE + TILE / 2, r * TILE + TILE / 2);
-            }
+            paintCounter(ctx, (c + 0.5) * TILE, (r + 0.5) * TILE, piece,
+              sel && sel[0] === r && sel[1] === c);
           }
         });
       });
@@ -139,7 +160,9 @@ const Checkers = ({ paused }) => {
 
   useEffect(() => {
     const context = canvasRef.current?.getContext('2d');
-    if (context) draw(context);
+    if (!context) return;
+    context.setTransform(2, 0, 0, 2, 0, 0);
+    draw(context);
   }, [draw]);
 
   const makeMove = useCallback((move) => {
@@ -237,97 +260,76 @@ const Checkers = ({ paused }) => {
     : `It's ${turn === 'red' ? "Red's" : "Black's"} move.`;
 
   return (
-    <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white p-4">
-      <div className="mb-4 w-full max-w-lg rounded border border-gray-700 bg-gray-900/50 p-3 text-sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-300">Match briefing</p>
-        <p className="mt-2" aria-live="polite">{status}</p>
-        <p className="mt-2 text-gray-300">You play red. Tap a piece and a destination, or use the arrow keys and Enter. Hint highlights a legal move.</p>
-        {requireCapture && (
-          <p className="mt-2 text-gray-300">Forced capture is active.</p>
-        )}
-        <div className="mt-3 flex flex-wrap gap-4 text-gray-300">
-          <span>Captures available: {capturesAvailable}</span>
-          <span>Moves to draw: {movesToDraw}</span>
-          <span>Captured pieces: R {capturedPieces.red} | B {capturedPieces.black}</span>
+    <div className={styles.table}>
+      <div className={styles.layout}>
+        <canvas
+          ref={canvasRef}
+          width={BOARD_PIXELS * 2}
+          height={BOARD_PIXELS * 2}
+          onClick={handleClick}
+          tabIndex={0}
+          onKeyDown={handleKeyDown}
+          onFocus={() => setCursor(selected || [5, 0])}
+          onBlur={() => setCursor(null)}
+          role="img"
+          aria-label="Checkers board"
+          className={styles.board}
+        />
+        <div className={styles.panel}>
+          <div aria-live="polite">
+            <p className="text-base font-semibold">{status}</p>
+            <p className="text-sm text-slate-300">{winner ? 'Reset to play again.' : turn === 'black'
+              ? 'Your opponent is thinking…' : selected ? 'Choose a mint dot to move.'
+                : capturesAvailable && requireCapture ? 'Choose a red piece that can jump.'
+                  : 'Choose a red piece, then a mint dot.'}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <button className={styles.hint} disabled={Boolean(paused || turn !== 'red' || winner)}
+              onClick={() => {
+                const next = chooseMove(game, 3);
+                if (!next) return;
+                setSelection(next.from);
+                setHint(next);
+              }}>Hint</button>
+            <button onClick={undo} disabled={!history.length}>Undo</button>
+            <button onClick={reset}>Reset</button>
+            <button onClick={() => setSound((s) => !s)}>{sound ? 'Sound On' : 'Sound Off'}</button>
+          </div>
+          <div>
+            <input type="range" min="0" max="2" aria-label="Difficulty" aria-valuetext={difficulty}
+              value={['easy', 'medium', 'hard'].indexOf(difficulty)}
+              onChange={(e) => setDifficulty(['easy', 'medium', 'hard'][Number(e.target.value)])}
+              className="w-full" />
+            <div className="flex justify-between text-xs text-slate-300">
+              <span>Easy</span><span>Medium</span><span>Hard</span>
+            </div>
+          </div>
+          <label className="mb-2 text-sm">
+            <input
+              type="checkbox"
+              aria-label="Require capture"
+              checked={requireCapture}
+              disabled={Boolean(pendingCaptureFrom || winner)}
+              onChange={(e) => {
+                const required = e.target.checked;
+                setRequireCapture(required);
+                setGame({ ...game, rules: { ...game.rules, mode: required ? 'forced' : 'relaxed' } });
+                setSelection(null);
+                setHint(null);
+              }}
+              className="mr-1"
+            />
+            Require capture
+          </label>
+          <div className="grid gap-1 text-xs text-slate-300">
+            <p className="font-semibold uppercase tracking-wide">Match briefing</p>
+            <span>Captures available: {capturesAvailable}</span>
+            <span>Moves to draw: {movesToDraw}</span>
+            <span>Captured pieces: R {capturedPieces.red} | B {capturedPieces.black}</span>
+            <span>Wins: You {wins.player} - AI {wins.ai}</span>
+          </div>
         </div>
       </div>
-      <div className="w-56 mb-4">
-        <input
-          type="range"
-          min="0"
-          max="2"
-          aria-label="Difficulty"
-          value={[ 'easy', 'medium', 'hard' ].indexOf(difficulty)}
-          onChange={(e) =>
-            setDifficulty(['easy', 'medium', 'hard'][parseInt(e.target.value, 10)])
-          }
-          className="w-full"
-        />
-        <div className="flex justify-between text-xs">
-          <span>Easy</span>
-          <span>Medium</span>
-          <span>Hard</span>
-        </div>
-      </div>
-      <canvas
-        ref={canvasRef}
-        width={BOARD_PIXELS}
-        height={BOARD_PIXELS}
-        onClick={handleClick}
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
-        onFocus={() => setCursor(selected || [5, 0])}
-        onBlur={() => setCursor(null)}
-        role="img"
-        aria-label="Checkers board"
-        className="mb-2 aspect-square w-full max-w-[400px] shrink-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400"
-      />
-      <label className="mb-2 text-sm">
-        <input
-          type="checkbox"
-          aria-label="Require capture"
-          checked={requireCapture}
-          disabled={Boolean(pendingCaptureFrom || winner)}
-          onChange={(e) => {
-            const required = e.target.checked;
-            setRequireCapture(required);
-            setGame({ ...game, rules: { ...game.rules, mode: required ? 'forced' : 'relaxed' } });
-            setSelection(null);
-            setHint(null);
-          }}
-          className="mr-1"
-        />
-        Require capture
-      </label>
-      <div className="mb-2 flex flex-wrap justify-center gap-2">
-        <button
-          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={reset}
-        >
-          Reset
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={undo}
-          disabled={!history.length}
-        >
-          Undo
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={() => setSound((s) => !s)}
-        >
-          {sound ? 'Sound On' : 'Sound Off'}
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          disabled={Boolean(paused || turn !== 'red' || winner)}
-          onClick={() => setHint(chooseMove(game, 3))}
-        >
-          Hint
-        </button>
-      </div>
-      <div className="text-sm">Wins: You {wins.player} - AI {wins.ai}</div>
     </div>
   );
 };

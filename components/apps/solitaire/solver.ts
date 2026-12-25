@@ -14,9 +14,10 @@ export type SolverMove =
   | { type: 'wasteToTableau'; to: number }
   | { type: 'tableauToTableau'; from: number; index: number; to: number };
 
-export const solve = (
+const search = (
   initial: GameState,
-  maxSteps = 1000,
+  maxSteps: number,
+  foundationsOnly: boolean,
 ): SolverMove[] => {
   const moves: SolverMove[] = [];
   let state = initial;
@@ -41,6 +42,12 @@ export const solve = (
       }
     }
     if (moved) continue;
+    if (foundationsOnly) {
+      if (state.waste.length || !state.stock.length) return [];
+      moves.push({ type: 'draw' });
+      state = drawFromStock(state);
+      continue;
+    }
     // Waste to tableau
     for (let i = 0; i < state.tableau.length; i += 1) {
       next = moveWasteToTableau(state, i);
@@ -57,8 +64,11 @@ export const solve = (
       const pile = state.tableau[from];
       for (let index = 0; index < pile.length; index += 1) {
         if (!pile[index].faceUp) continue;
+        // Only transfer a run when it uncovers a card. This prevents
+        // moving the same run back and forth between suitable columns.
+        if (index > 0 && pile[index - 1].faceUp) continue;
         for (let to = 0; to < state.tableau.length; to += 1) {
-          if (to === from) continue;
+          if (to === from || (!index && !state.tableau[to].length)) continue;
           next = moveTableauToTableau(state, from, index, to);
           if (next !== state) {
             moves.push({ type: 'tableauToTableau', from, index, to });
@@ -77,7 +87,12 @@ export const solve = (
     moves.push({ type: 'draw' });
     state = next;
   }
-  return moves;
+  return isWin(state) ? moves : [];
+};
+
+export const solve = (initial: GameState, maxSteps = 1000): SolverMove[] => {
+  const direct = search(initial, maxSteps, true);
+  return direct.length ? direct : search(initial, maxSteps, false);
 };
 
 export default solve;

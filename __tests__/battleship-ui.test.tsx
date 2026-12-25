@@ -43,6 +43,17 @@ describe('Battleship UI', () => {
     expect(screen.getAllByText(/Select a ship before placing/i).length).toBeGreaterThan(0);
   });
 
+  it('shows only the friendly fleet in battle and conceals it under fog', () => {
+    render(<BattleshipApp />);
+    fireEvent.click(screen.getByRole('button', { name: /Begin Battle/i }));
+    expect(screen.getAllByTestId('friendly-ship')).toHaveLength(5);
+    const fog = screen.getByLabelText('Toggle fog of war');
+    fireEvent.click(fog);
+    expect(screen.queryAllByTestId('friendly-ship')).toHaveLength(0);
+    fireEvent.click(fog);
+    expect(screen.getAllByTestId('friendly-ship')).toHaveLength(5);
+  });
+
   it('limits salvo target selection to available shots', () => {
     render(<BattleshipApp />);
 

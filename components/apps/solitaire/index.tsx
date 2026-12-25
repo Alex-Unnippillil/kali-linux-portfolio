@@ -15,7 +15,7 @@ import {
   GameState,
   Card,
   DragPayload,
-  createDeck,
+  createWinnableDeck,
   findHint,
   suits,
   Suit,
@@ -148,7 +148,8 @@ const Solitaire = () => {
   const [ariaMessage, setAriaMessage] = useState('');
   const timer = useRef<NodeJS.Timeout | null>(null);
   const [paused, setPaused] = useState(false);
-  const [scale, setScale] = useState(1);
+  const [cardWidth, setCardWidth] = useState(64);
+  const pointerCleanup = useRef<(() => void) | null>(null);
   const foundationRefs = useRef<(HTMLDivElement | null)[]>([]);
   const tableauRefs = useRef<(HTMLDivElement | null)[]>([]);
   const wasteRef = useRef<HTMLDivElement | null>(null);
@@ -201,12 +202,7 @@ const Solitaire = () => {
     return 'draggable' in document.createElement('div');
   }, []);
 
-  const cardVerticalOffset = useMemo(() => {
-    if (scale < 0.7) return 18;
-    if (scale < 0.85) return 24;
-    if (scale < 0.95) return 28;
-    return 32;
-  }, [scale]);
+  const cardVerticalOffset = Math.max(17, Math.round(cardWidth * 0.34));
 
   const confettiPieces = useMemo(() => {
     if (prefersReducedMotion) return [] as { id: string; left: number; delay: number; hue: number }[];
@@ -302,23 +298,23 @@ const Solitaire = () => {
   }, [statsKey]);
 
   useEffect(() => {
-    const updateScale = () => {
-      const root = rootRef.current;
-      if (!root) return;
-      const available = root.parentElement?.clientWidth || window.innerWidth;
-      const s = Math.min(1, available / Math.max(1, root.scrollWidth));
-      const minScale = 24 / 64;
-      setScale(Math.max(s, minScale));
+    const root = rootRef.current;
+    if (!root) return;
+    const resizeCards = () => {
+      // Reserve room for the toolbar, two ranks of cards and six exposed edges.
+      const byWidth = (root.clientWidth - 40) / 7;
+      const byHeight = (root.clientHeight - 104) / 4.9;
+      setCardWidth(Math.floor(Math.max(34, Math.min(90, byWidth, Math.max(48, byHeight)))));
     };
-    updateScale();
-    if (typeof ResizeObserver === 'function' && rootRef.current?.parentElement) {
-      const observer = new ResizeObserver(updateScale);
-      observer.observe(rootRef.current.parentElement);
+    resizeCards();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(resizeCards);
+      observer.observe(root);
       return () => observer.disconnect();
     }
-    window.addEventListener('resize', updateScale);
-    return () => window.removeEventListener('resize', updateScale);
-  }, []);
+    window.addEventListener('resize', resizeCards);
+    return () => window.removeEventListener('resize', resizeCards);
+  }, [variant]);
 
   useEffect(() => {
     const handleVis = () => {
@@ -344,17 +340,7 @@ const Solitaire = () => {
       const seed = daily
         ? Number(new Date().toISOString().slice(0, 10).replace(/-/g, ''))
         : undefined;
-      let deck: Card[] | undefined;
-      if (winnable && !daily) {
-        for (let attempt = 0; attempt < 1000; attempt += 1) {
-          const d = createDeck();
-          const test = initializeGame(mode, d.slice(), undefined, passLimit);
-          if (findHint(test)) {
-            deck = d;
-            break;
-          }
-        }
-      }
+      const deck = winnable && !daily ? createWinnableDeck(mode) : undefined;
       if (!prefersReducedMotion && typeof window !== 'undefined') {
         setIsShuffling(true);
         schedule(() => setIsShuffling(false), 900);
@@ -469,8 +455,8 @@ const Solitaire = () => {
   useEffect(() => {
     if (won && !prefersReducedMotion) {
       const foundationCards = game.foundations.flat();
-      const cx = (window.innerWidth / 2) / scale;
-      const cy = (window.innerHeight / 2) / scale;
+      const cx = ((rootRef.current?.clientWidth ?? window.innerWidth) - cardWidth) / 2;
+      const cy = ((rootRef.current?.clientHeight ?? window.innerHeight) - cardWidth * 1.44) / 2;
       const radius = Math.min(cx, cy) * 0.8;
       const cards: AnimatedCard[] = foundationCards.map((card, i) => {
         const angle = (i / foundationCards.length) * Math.PI * 2;
@@ -497,7 +483,7 @@ const Solitaire = () => {
       });
       return () => cancelAnimationFrame(frame);
     }
-  }, [won, prefersReducedMotion, game.foundations, scale]);
+  }, [won, prefersReducedMotion, game.foundations, cardWidth]);
 
   useEffect(() => {
     if (hint) {
@@ -562,6 +548,8 @@ const Solitaire = () => {
   }, []);
 
   const clearDragVisuals = useCallback(() => {
+    pointerCleanup.current?.();
+    pointerCleanup.current = null;
     if (dragImageRef.current) {
       document.body.removeChild(dragImageRef.current);
       dragImageRef.current = null;
@@ -575,6 +563,8 @@ const Solitaire = () => {
       dragCardRef.current = null;
     }
   }, []);
+
+  useEffect(() => clearDragVisuals, [clearDragVisuals]);
 
   const triggerInvalidDrop = useCallback((payload: DragPayload) => {
     const id = Date.now();
@@ -629,6 +619,7 @@ const Solitaire = () => {
     }
     dragHandledRef.current = false;
     const ghost = e.currentTarget.cloneNode(true) as HTMLDivElement;
+    ghost.style.setProperty('--sol-width', `${cardWidth}px`);
     ghost.style.position = 'absolute';
     ghost.style.top = '-1000px';
     ghost.style.left = '-1000px';
@@ -661,7 +652,6 @@ const Solitaire = () => {
         return;
       }
       const rootRect = root.getBoundingClientRect();
-      const scaleFactor = scale;
       let fromX = 0;
       let fromY = 0;
       let card: Card;
@@ -669,26 +659,26 @@ const Solitaire = () => {
         card = fromState.waste[fromState.waste.length - 1];
         const rect = wasteRef.current?.getBoundingClientRect();
         if (rect) {
-          fromX = (rect.left - rootRect.left) / scaleFactor;
-          fromY = (rect.top - rootRect.top) / scaleFactor;
+          fromX = (rect.left - rootRect.left);
+          fromY = (rect.top - rootRect.top);
         }
       } else {
         card = fromState.tableau[pile!][fromState.tableau[pile!].length - 1];
         const rect = tableauRefs.current[pile!]?.getBoundingClientRect();
         if (rect) {
-          fromX = (rect.left - rootRect.left) / scaleFactor;
+          fromX = (rect.left - rootRect.left);
           fromY =
-            (rect.top - rootRect.top) / scaleFactor +
+            (rect.top - rootRect.top) +
             (fromState.tableau[pile!].length - 1) * cardVerticalOffset;
         }
       }
       const destIndex = suits.indexOf(card.suit);
       const destRect = foundationRefs.current[destIndex]?.getBoundingClientRect();
       const toX = destRect
-        ? (destRect.left - rootRect.left) / scaleFactor
+        ? (destRect.left - rootRect.left)
         : fromX;
       const toY = destRect
-        ? (destRect.top - rootRect.top) / scaleFactor
+        ? (destRect.top - rootRect.top)
         : fromY;
       const tempFoundations = toState.foundations.map((p, i) =>
         i === destIndex ? p.slice(0, -1) : p,
@@ -719,7 +709,7 @@ const Solitaire = () => {
         cb();
       }, 300);
     },
-    [foundationRefs, tableauRefs, wasteRef, rootRef, scale, cardVerticalOffset, prefersReducedMotion, schedule],
+    [foundationRefs, tableauRefs, wasteRef, rootRef, cardVerticalOffset, prefersReducedMotion, schedule],
   );
 
   const runSolver = useCallback(() => {
@@ -843,10 +833,9 @@ const Solitaire = () => {
   const handlePointerUp = useCallback(
     (event: PointerEvent) => {
       if (!pointerDragRef.current || event.pointerId !== pointerDragRef.current.pointerId) return;
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('pointermove', handlePointerMove);
-        window.removeEventListener('pointerup', handlePointerUp);
-        window.removeEventListener('pointercancel', handlePointerUp);
+      if (event.type === 'pointercancel') {
+        finishDrag();
+        return;
       }
       const target = hoverTargetRef.current || resolveDropTarget(event.clientX, event.clientY);
       if (target?.type === 'foundation') {
@@ -859,7 +848,7 @@ const Solitaire = () => {
       }
       finishDrag();
     },
-    [dropToFoundation, dropToTableau, finishDrag, handlePointerMove, resolveDropTarget],
+    [dropToFoundation, dropToTableau, finishDrag, resolveDropTarget],
   );
 
   const handlePointerDown = (
@@ -867,6 +856,7 @@ const Solitaire = () => {
     pile: number,
     index: number,
   ) => (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerDragRef.current || paused || autoCompleting) return;
     const usePointerDrag = event.pointerType === 'touch' || !supportsNativeDrag;
     if (!usePointerDrag) return;
     if (source === 'tableau') {
@@ -885,6 +875,9 @@ const Solitaire = () => {
     const offsetX = event.clientX - rect.left;
     const offsetY = event.clientY - rect.top;
     const layer = target.cloneNode(true) as HTMLDivElement;
+    layer.style.opacity = '1';
+    layer.style.transition = 'none';
+    layer.style.setProperty('--sol-width', `${cardWidth}px`);
     layer.style.position = 'fixed';
     layer.style.pointerEvents = 'none';
     layer.style.top = '0';
@@ -901,6 +894,11 @@ const Solitaire = () => {
       window.addEventListener('pointermove', handlePointerMove);
       window.addEventListener('pointerup', handlePointerUp);
       window.addEventListener('pointercancel', handlePointerUp);
+      pointerCleanup.current = () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerUp);
+        window.removeEventListener('pointercancel', handlePointerUp);
+      };
     }
     event.preventDefault();
   };
@@ -1073,7 +1071,7 @@ const Solitaire = () => {
     ? `${stats.bestScore} (${stats.bestTime || 0}s)`
     : 'N/A';
   const redealLabel = game.redeals === Infinity ? '∞' : game.redeals;
-  const modeLabel = winnableOnly ? 'Winnable deals' : 'Random deals';
+  const modeLabel = isDaily ? 'Daily deal' : winnableOnly ? 'Winnable deals' : 'Random deals';
   const statChips = [
     { label: 'Score', value: vegasScore },
     { label: 'Bankroll', value: bankroll },
@@ -1198,12 +1196,11 @@ const Solitaire = () => {
       ref={rootRef}
       className="relative h-full w-full overflow-hidden text-kali-text"
       style={{
-        transform: `scale(${scale})`,
-        transformOrigin: 'top left',
-        backgroundImage: `linear-gradient(120deg, rgba(4,10,18,0.88), rgba(9,40,62,0.85)), url(${TABLE_FELT_TEXTURE})`,
+        '--sol-width': `${cardWidth}px`,
+        backgroundImage: `linear-gradient(120deg, rgba(4,58,58,0.82), rgba(5,30,51,0.85)), url(${TABLE_FELT_TEXTURE})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
-      }}
+      } as React.CSSProperties}
     >
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between px-4 py-2 text-xs font-semibold sm:text-sm">
         <span className="rounded-full bg-black/35 px-3 py-1 shadow-sm">Moves: {moves}</span>
@@ -1287,9 +1284,9 @@ const Solitaire = () => {
           </div>
         </div>
       )}
-      <div className="relative flex h-full flex-col gap-4 pt-12">
-        <div className="rounded-xl bg-black/30 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-sm">
-          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+      <div className="sol-table">
+        <div className="contents">
+          <div className="order-last flex flex-wrap items-center justify-center gap-1 text-xs">
             {statChips.map((chip) => (
               <div
                 key={chip.label}
@@ -1300,7 +1297,7 @@ const Solitaire = () => {
               </div>
             ))}
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="sol-actions">
             <select
               className={`${controlButtonClasses} px-3 py-1`}
               aria-label="Set solitaire variant"
@@ -1315,14 +1312,6 @@ const Solitaire = () => {
               <option value="spider">Spider</option>
               <option value="freecell">FreeCell</option>
             </select>
-            <button
-              type="button"
-              className={controlButtonClasses}
-              onClick={() => start(drawMode, variant, true)}
-              title="Deal the daily seed"
-            >
-              Daily Deal
-            </button>
             <button
               type="button"
               className={controlButtonClasses}
@@ -1352,66 +1341,6 @@ const Solitaire = () => {
             <button
               type="button"
               className={controlButtonClasses}
-              onClick={handleAutoCompleteClick}
-              disabled={autoCompleting}
-              title="Move all remaining cards to the foundations"
-            >
-              Auto-complete
-            </button>
-            <button
-              type="button"
-              className={controlButtonClasses}
-              onClick={runSolver}
-              disabled={autoCompleting || flying.length > 0}
-              title="Let the solver demonstrate a win"
-            >
-              Solve
-            </button>
-            <button
-              type="button"
-              className={controlButtonClasses}
-              onClick={() => {
-                const mode = drawMode === 1 ? 3 : 1;
-                logEvent({
-                  category: 'Solitaire',
-                  action: 'variant_select',
-                  label: mode === 1 ? 'draw1' : 'draw3',
-                });
-                setDrawMode(mode);
-              }}
-              title="Toggle draw mode"
-            >
-              Draw {drawMode === 1 ? '1' : '3'}
-            </button>
-            <button
-              type="button"
-              className={controlButtonClasses}
-              onClick={() => {
-                const opts = [3, 1, Infinity];
-                const next = opts[(opts.indexOf(passLimit) + 1) % opts.length];
-                logEvent({
-                  category: 'Solitaire',
-                  action: 'variant_select',
-                  label: `passes_${next === Infinity ? 'unlimited' : next}`,
-                });
-                setPassLimit(next);
-              }}
-              title="Cycle redeal limit"
-            >
-              Passes {passLimit === Infinity ? '∞' : passLimit}
-            </button>
-            <label className="flex items-center space-x-1 text-xs font-semibold uppercase tracking-wider text-kali-subtle">
-              <input
-                type="checkbox"
-                checked={winnableOnly}
-                onChange={(e) => setWinnableOnly(e.target.checked)}
-                aria-label="Toggle winnable deals only"
-              />
-              <span className="select-none">Winnable Only</span>
-            </label>
-            <button
-              type="button"
-              className={controlButtonClasses}
               onClick={() => start(drawMode, variant, isDaily)}
               title="Restart this deal"
             >
@@ -1419,7 +1348,77 @@ const Solitaire = () => {
             </button>
           </div>
         </div>
-        <div className="flex flex-wrap items-start gap-4 rounded-xl bg-black/25 p-4 shadow-inner shadow-black/70">
+        <div className="order-1 sol-actions">
+          <button
+            type="button"
+            className={controlButtonClasses}
+            onClick={() => start(drawMode, variant, true)}
+            title="Deal the daily seed"
+          >
+            Daily Deal
+          </button>
+          <button
+            type="button"
+            className={controlButtonClasses}
+            onClick={handleAutoCompleteClick}
+            disabled={autoCompleting}
+            title="Move all remaining cards to the foundations"
+          >
+            Auto-complete
+          </button>
+          <button
+            type="button"
+            className={controlButtonClasses}
+            onClick={runSolver}
+            disabled={autoCompleting || flying.length > 0}
+            title="Let the solver demonstrate a win"
+          >
+            Solve
+          </button>
+          <button
+            type="button"
+            className={controlButtonClasses}
+            onClick={() => {
+              const mode = drawMode === 1 ? 3 : 1;
+              logEvent({
+                category: 'Solitaire',
+                action: 'variant_select',
+                label: mode === 1 ? 'draw1' : 'draw3',
+              });
+              setDrawMode(mode);
+            }}
+            title="Toggle draw mode"
+          >
+            Draw {drawMode === 1 ? '1' : '3'}
+          </button>
+          <button
+            type="button"
+            className={controlButtonClasses}
+            onClick={() => {
+              const opts = [3, 1, Infinity];
+              const next = opts[(opts.indexOf(passLimit) + 1) % opts.length];
+              logEvent({
+                category: 'Solitaire',
+                action: 'variant_select',
+                label: `passes_${next === Infinity ? 'unlimited' : next}`,
+              });
+              setPassLimit(next);
+            }}
+            title="Cycle redeal limit"
+          >
+            Passes {passLimit === Infinity ? '∞' : passLimit}
+          </button>
+          <label className="flex items-center space-x-1 text-xs font-semibold uppercase tracking-wider text-kali-subtle">
+            <input
+              type="checkbox"
+              checked={winnableOnly}
+              onChange={(e) => setWinnableOnly(e.target.checked)}
+              aria-label="Toggle winnable deals only"
+            />
+            <span className="select-none">Winnable Only</span>
+          </label>
+        </div>
+        <div className="sol-piles sol-deck">
           <div className="flex flex-col items-center gap-2">
             <span className="text-[0.7rem] uppercase tracking-widest text-kali-subtle">Stock</span>
             <div
@@ -1447,6 +1446,7 @@ const Solitaire = () => {
             <span className="text-[0.7rem] uppercase tracking-widest text-kali-subtle">Waste</span>
             <div
               ref={wasteRef}
+              style={{ touchAction: game.waste.length ? 'none' : 'auto' }}
               role="button"
               tabIndex={game.waste.length ? 0 : -1}
               aria-label={game.waste.length ? `Waste card ${describeCard(game.waste[game.waste.length - 1])}` : 'Empty waste pile'}
@@ -1474,13 +1474,14 @@ const Solitaire = () => {
               )}
             </div>
           </div>
-          <div className="ml-auto flex flex-wrap gap-4">
+          <div aria-hidden="true" />
+          <div className="contents">
             {game.foundations.map((pile, i) => {
               const canDrop = drag ? canDropOnFoundation(game, drag, i) : false;
               const isHovered = hoverTarget?.type === 'foundation' && hoverTarget.index === i;
               return (
                 <div key={`f-${i}`} className="flex flex-col items-center gap-2">
-                <span className="text-[0.7rem] uppercase tracking-widest text-kali-subtle">Foundation {i + 1}</span>
+                <span className="text-[0.7rem] uppercase tracking-widest text-kali-subtle"><span className="sr-only">Foundation {i + 1}</span><span aria-hidden="true">A {suits[i]}</span></span>
                 <div
                   ref={(el) => {
                     foundationRefs.current[i] = el;
@@ -1509,7 +1510,7 @@ const Solitaire = () => {
             })}
           </div>
         </div>
-        <div className="flex flex-1 flex-wrap items-start gap-4 rounded-xl bg-black/20 p-4 shadow-inner shadow-black/70">
+        <div className="sol-piles">
           {game.tableau.map((pile, i) => {
             const canDrop = drag ? canDropOnTableau(game, drag, i) : false;
             const isHovered = hoverTarget?.type === 'tableau' && hoverTarget.index === i;
@@ -1519,7 +1520,8 @@ const Solitaire = () => {
                 ref={(el) => {
                   tableauRefs.current[i] = el;
                 }}
-                className={`relative flex-1 rounded-xl border border-white/5 bg-black/25 px-1 pb-4 pt-2 shadow-[0_18px_30px_rgba(0,0,0,0.45)] ${
+                style={{ minHeight: Math.ceil(cardWidth * 1.44) + Math.max(0, pile.length - 1) * cardVerticalOffset }}
+                className={`relative rounded-md ${
                   canDrop ? 'sol-drop-target' : ''
                 } ${isHovered ? 'sol-drop-target-active' : ''}`}
                 onDragOver={(e) => e.preventDefault()}
@@ -1561,7 +1563,7 @@ const Solitaire = () => {
                     }`}
                     style={{
                       top: idx * cardVerticalOffset,
-                      filter: 'drop-shadow(0 12px 18px rgba(0,0,0,0.45))',
+                      touchAction: canDrag ? 'none' : 'auto',
                     }}
                     draggable={canDrag && supportsNativeDrag}
                     onDoubleClick={isTop ? () => handleDoubleClick('tableau', i) : undefined}
@@ -1591,19 +1593,37 @@ const Solitaire = () => {
         </div>
       </div>
       <style jsx global>{`
+        .sol-table {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          height: 100%;
+          padding: 36px 6px 12px;
+          gap: 8px;
+          overflow: auto;
+        }
+        .sol-table > * { flex-shrink: 0; }
+        .sol-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; }
+        .sol-actions button, .sol-actions select { padding: 5px 8px; font-size: 13px; min-height: 30px; }
+        .sol-piles { display: grid; grid-template-columns: repeat(7, var(--sol-width)); gap: 4px; }
+        .sol-deck > div, .sol-deck > div > div { gap: 2px; }
+        .sol-deck .text-kali-subtle { font-size: 10px; color: #cbefee; letter-spacing: .05em; }
+        .sol-deck [role="button"] { cursor: pointer; }
+        .sol-table [draggable="true"] { cursor: grab; }
         .sol-card {
-          width: 4.5rem;
-          height: 6.5rem;
+          width: var(--sol-width);
+          height: calc(var(--sol-width) * 1.44);
           perspective: 1200px;
         }
         .sol-card-inner {
           position: relative;
           width: 100%;
           height: 100%;
-          border-radius: 0.65rem;
+          border-radius: calc(var(--sol-width) * 0.11);
           transform-style: preserve-3d;
           transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-          box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45);
+          box-shadow: 0 2px 4px #01181e88;
           background: transparent;
         }
         .sol-card-back .sol-card-inner {
@@ -1612,12 +1632,12 @@ const Solitaire = () => {
         .sol-card-face {
           position: absolute;
           inset: 0;
-          border-radius: 0.65rem;
+          border-radius: calc(var(--sol-width) * 0.11);
           backface-visibility: hidden;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
-          padding: 0.35rem;
+          padding: calc(var(--sol-width) * 0.055);
         }
         .sol-card-face-front {
           background: linear-gradient(145deg, rgba(255, 255, 255, 0.95), rgba(234, 241, 250, 0.9)),
@@ -1632,13 +1652,15 @@ const Solitaire = () => {
         }
         .sol-card-face-back {
           background: url(${CARD_BACK_TEXTURE});
+          border: 1px solid #85b7d8;
+          box-shadow: inset 0 0 0 2px #18385b, inset 0 0 0 3px #5a8cab;
           background-size: cover;
           transform: rotateY(180deg);
         }
         .sol-card-corner {
           display: flex;
           gap: 0.08rem;
-          font-size: 0.95rem;
+          font-size: clamp(12px, calc(var(--sol-width) * 0.225), 18px);
           font-weight: 700;
           line-height: 1.1;
         }
@@ -1649,7 +1671,7 @@ const Solitaire = () => {
           transform: rotate(180deg);
         }
         .sol-card-suit {
-          font-size: 2.2rem;
+          font-size: calc(var(--sol-width) * 0.46);
           line-height: 1;
           display: flex;
           align-items: center;
@@ -1663,9 +1685,9 @@ const Solitaire = () => {
           animation: sol-shuffle 0.8s ease-in-out;
         }
         .sol-slot {
-          width: 4.5rem;
-          height: 6.5rem;
-          border-radius: 0.65rem;
+          width: var(--sol-width);
+          height: calc(var(--sol-width) * 1.44);
+          border-radius: calc(var(--sol-width) * 0.11);
           border: 2px dashed rgba(148, 210, 255, 0.4);
           background: rgba(8, 16, 24, 0.42);
           box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.5);

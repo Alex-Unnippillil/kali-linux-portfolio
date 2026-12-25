@@ -11,8 +11,31 @@ import {
   Card,
   GameState,
   createDeck,
+  createWinnableDeck,
   findHint,
 } from '../components/apps/solitaire/engine';
+import { solve } from '../components/apps/solitaire/solver';
+
+test.each([1, 3] as const)('winnable draw-%i deals can be finished without a redeal', (draw) => {
+  for (let seed = 0; seed < 12; seed += 1) {
+    const deck = createWinnableDeck(draw, seed);
+    expect(new Set(deck.map((c) => c.suit + c.value)).size).toBe(52);
+    let game = initializeGame(draw, deck, undefined, 0);
+    for (const move of solve(game)) {
+      if (move.type === 'draw') game = drawFromStock(game);
+      if (move.type === 'tableauToFoundation') game = moveToFoundation(game, 'tableau', move.from);
+      if (move.type === 'wasteToFoundation') game = moveToFoundation(game, 'waste', null);
+    }
+    expect(isWin(game)).toBe(true);
+  }
+});
+
+test('draw three turns over the top stock card first and exposes the third', () => {
+  const game = initializeGame(3, createDeck(42));
+  expect(drawFromStock(game).waste).toEqual(
+    game.stock.slice(-3).reverse().map((c) => ({ ...c, faceUp: true })),
+  );
+});
 
 const card = (s: any, v: number, faceUp = true): Card => ({
   suit: s,

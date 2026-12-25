@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Draggable from 'react-draggable';
-import BoardGrid from './components/BoardGrid';
+import BoardGrid, { ShipModel } from './components/BoardGrid';
 import GameLayout from './GameLayout';
 import { BOARD_SIZE } from '../../../apps/games/battleship/ai';
 import useGameControls from '../useGameControls';
@@ -153,7 +153,12 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
     if (!root) return;
     const resize = () => {
       if (!root.clientWidth) return;
-      const available = root.clientWidth - 144;
+      // At desktop width keep both fleets and the firing controls in view.
+      const wide = root.clientWidth >= 620;
+      const available = Math.min(
+        wide ? (root.clientWidth - 32) / 2 - 52 : root.clientWidth - 80,
+        Math.max(240, root.clientHeight - 170),
+      );
       setCellSize(Math.min(MAX_CELL, Math.max(16, Math.floor(available / BOARD_SIZE))));
     };
     resize();
@@ -411,9 +416,9 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
         {phase === 'placement' && (
           <div className="flex w-full flex-wrap items-center justify-center gap-4">
             <div
-              className="relative rounded-[1.5rem] border border-cyan-500/30 bg-slate-950/70 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]"
+              className="relative rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2"
             >
-              <div className="mb-3">
+              <div className="mb-1">
                 <span className="rounded-full bg-cyan-500/30 px-3 py-1 text-xs uppercase tracking-wide text-cyan-100">
                   Deployment Grid — Player {placementPlayer + 1}
                 </span>
@@ -455,30 +460,31 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                         style={{
                           width: (ship.dir === 0 ? ship.len : 1) * cellSize,
                           height: (ship.dir === 1 ? ship.len : 1) * cellSize,
-                          background: 'linear-gradient(135deg, rgba(14,165,233,0.85), rgba(29,78,216,0.7))',
-                          borderRadius: '12px',
-                          boxShadow: '0 20px 35px rgba(14,165,233,0.35)',
-                          transition: 'transform 0.25s ease, box-shadow 0.25s ease',
+                          borderRadius: '6px',
+                          cursor: 'grab',
+                          touchAction: 'none',
                           outline: selectedShipId === ship.id ? '2px solid rgba(165,243,252,0.9)' : 'none',
                         }}
                         onDoubleClick={() => rotateShip(ship.id)}
-                      />
+                      >
+                        <ShipModel ship={ship} />
+                      </div>
                     </Draggable>
                   ))}
                 </BoardGrid>
               </div>
             </div>
-            <div className="flex w-full max-w-xs flex-col gap-3 rounded-2xl border border-cyan-400/20 bg-slate-950/60 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]">
+            <div className="flex w-full max-w-[228px] flex-col gap-2 rounded-xl border border-cyan-400/20 bg-slate-950/60 p-3">
               <button
                 type="button"
-                className="w-full rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 px-4 py-2 text-sm font-semibold uppercase tracking-wide shadow-lg transition hover:from-cyan-400 hover:to-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+                className="w-full rounded-lg border border-cyan-400/40 bg-slate-800 px-3 py-2 text-sm font-semibold text-cyan-100 hover:bg-slate-700"
                 onClick={randomize}
               >
                 Randomize Fleet
               </button>
               <button
                 type="button"
-                className="w-full rounded-xl border border-cyan-300/40 bg-slate-900/80 px-4 py-2 text-sm font-semibold uppercase tracking-wide text-cyan-200 transition hover:bg-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                className="order-first w-full rounded-lg bg-cyan-300 px-3 py-2 text-base font-semibold text-slate-950 shadow-lg transition hover:bg-cyan-200 disabled:opacity-60"
                 onClick={startBattle}
                 disabled={!placementShipsReady}
               >
@@ -492,14 +498,14 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                 Rotate Selected Ship (R)
               </button>
               <p className="text-xs text-white/60">
-                Tap a ship to select it, then tap the grid to place. Drag-and-drop still works on desktop.
+                Drag a ship or tap it, then tap a new spot on the grid.
               </p>
             </div>
           </div>
         )}
         {phase !== 'placement' && (
-          <div className="flex flex-col items-center gap-6">
-            <div className="w-full max-w-5xl rounded-2xl border border-cyan-400/20 bg-slate-950/70 p-4 text-xs text-white/80">
+          <div className="flex w-full flex-col items-center gap-2">
+            <div className="order-last w-full max-w-5xl rounded-2xl border border-cyan-400/20 bg-slate-950/70 p-4 text-xs text-white/80">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-xs uppercase tracking-wide text-cyan-200/80">Turn</p>
@@ -595,9 +601,9 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                 </div>
               </div>
             </div>
-            <div className="flex w-full flex-wrap justify-center gap-4">
-              <div className="rounded-[1.5rem] border border-cyan-500/30 bg-slate-950/70 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]">
-                <div className="mb-3 flex items-center justify-between text-xs uppercase tracking-wide text-cyan-200/80">
+            <div className="flex w-full flex-wrap justify-center gap-2">
+              <div className="rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2">
+                <div className="mb-1 flex items-center justify-between text-xs uppercase tracking-wide text-cyan-200/80">
                   <span>Your Fleet</span>
                   {isHotseat ? <span>Player {activePlayer + 1}</span> : null}
                 </div>
@@ -605,6 +611,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                   board={activePlayerState.board}
                   cellSize={cellSize}
                   label="Your fleet"
+                  fleet={activePlayerState.ships}
                   hideInfo={settings.fog && phase === 'battle'}
                   showHeatmap={settings.showAiHeat && settings.mode === 'ai'}
                   heatmap={aiHeat}
@@ -616,8 +623,8 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                   reducedMotion={prefersReduced}
                 />
               </div>
-              <div className="rounded-[1.5rem] border border-cyan-500/30 bg-slate-950/70 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]">
-                <div className="mb-3 text-xs uppercase tracking-wide text-cyan-200/80">Enemy Waters</div>
+              <div className="order-first rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2">
+                <div className="mb-1 text-xs uppercase tracking-wide text-cyan-200/80">Enemy Waters</div>
                 <BoardGrid
                   board={opponentState.board}
                   cellSize={cellSize}
@@ -638,14 +645,14 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
               </div>
             </div>
             {phase === 'battle' && (
-              <div className="flex flex-col items-center gap-2">
+              <div className="order-first flex flex-wrap items-center justify-center gap-2">
                 <div className="text-sm text-white/80">
                   Selected {selectedTargets.length}/{activeShotLimit}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
-                    className="rounded-xl bg-gradient-to-br from-rose-500 to-orange-500 px-4 py-2 text-sm font-semibold uppercase tracking-wide text-white shadow-lg transition hover:from-rose-400 hover:to-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="rounded-lg bg-orange-300 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-orange-200 disabled:opacity-60"
                     onClick={fireSelected}
                     disabled={!selectedTargets.length}
                   >
@@ -653,7 +660,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                   </button>
                   <button
                     type="button"
-                    className="rounded-xl border border-white/20 bg-slate-900/70 px-4 py-2 text-sm font-semibold uppercase tracking-wide text-white/70 transition hover:bg-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="rounded-lg border border-white/20 bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
                     onClick={() => setSelectedTargets([])}
                     disabled={!selectedTargets.length}
                   >

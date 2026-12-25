@@ -1,3 +1,4 @@
+import styles from './reversi.module.css';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   SIZE,
@@ -59,17 +60,13 @@ const SETTINGS_STORAGE_KEY = 'reversiSettings';
 const WINS_STORAGE_KEY = 'reversiWins';
 
 const BOARD_THEME = {
-  boardStart: '#1a463b',
-  boardMid: '#236457',
-  boardEnd: '#2f7d67',
+  boardStart: '#116256',
+  boardMid: '#197b6b',
+  boardEnd: '#126354',
   ambientHighlight: 'rgba(255, 255, 255, 0.15)',
   ambientShadow: 'rgba(0, 0, 0, 0.45)',
-  gridLight: 'rgba(255,255,255,0.35)',
-  gridDark: 'rgba(0,0,0,0.5)',
-  legalGlow: 'rgba(255, 240, 200, 0.45)',
-  legalCore: 'rgba(255, 255, 255, 0.75)',
-  hintGlow: 'rgba(120, 190, 255, 0.6)',
-  hintCore: 'rgba(210, 240, 255, 0.95)',
+  gridLight: '#125346',
+  gridDark: '#07392f',
   lastMove: 'rgba(255, 215, 0, 0.55)',
 };
 
@@ -192,9 +189,11 @@ const Reversi = ({ windowMeta } = {}) => {
     if (!el) return;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
+      const windowHeight = el.parentElement.clientHeight;
       if (!rect.width) return;
       const newSize = Math.min(
-        Math.max(rect.width - 16, MIN_BOARD_SIZE),
+        Math.max(Math.floor(rect.width) - 4, MIN_BOARD_SIZE),
+        Math.max(windowHeight - 66, MIN_BOARD_SIZE),
         MAX_BOARD_SIZE,
       );
       setBoardSize(newSize);
@@ -204,6 +203,7 @@ const Reversi = ({ windowMeta } = {}) => {
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(updateSize);
       observer.observe(el);
+      observer.observe(el.parentElement);
     } else {
       window.addEventListener('resize', updateSize);
     }
@@ -466,6 +466,7 @@ const Reversi = ({ windowMeta } = {}) => {
       const analysisProgress = aiProgressRef.current;
       const showAnalysis = aiThinkingRef.current && analysisProgress;
       const now = performance.now();
+      ctx.setTransform(2, 0, 0, 2, 0, 0);
       ctx.clearRect(0, 0, size, size);
 
       const boardGradient = ctx.createLinearGradient(0, 0, size, size);
@@ -488,7 +489,7 @@ const Reversi = ({ windowMeta } = {}) => {
       ctx.fillStyle = ambient;
       ctx.fillRect(0, 0, size, size);
 
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.2;
       for (let i = 0; i <= SIZE; i += 1) {
         const offset = i * cellSize;
         const horizontal = ctx.createLinearGradient(0, offset, size, offset);
@@ -576,20 +577,26 @@ const Reversi = ({ windowMeta } = {}) => {
         ctx.translate(x, y);
         ctx.scale(1, scaleY);
         ctx.translate(0, tilt);
-        const radius = cellSize / 2 - 6;
-        const gradient = ctx.createRadialGradient(0, -radius * 0.4, radius * 0.2, 0, 0, radius);
-        gradient.addColorStop(0, highlight ? '#ffffff' : '#f1f5f9');
-        gradient.addColorStop(0.4, color);
-        gradient.addColorStop(1, '#0f172a');
+        const radius = cellSize * 0.41;
+        const white = color === colors.W;
+        const gradient = ctx.createLinearGradient(-radius * 0.4, -radius, radius * 0.4, radius);
+        gradient.addColorStop(0, white ? '#ffffff' : highlight ? '#859eb8' : '#516179');
+        gradient.addColorStop(0.63, color);
+        gradient.addColorStop(1, white ? '#ccd5e0' : '#090e17');
         ctx.beginPath();
-        ctx.shadowColor = 'rgba(0,0,0,0.6)';
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetY = 4;
+        ctx.arc(0, radius * 0.095, radius, 0, Math.PI * 2);
+        ctx.fillStyle = white ? '#909fb4' : '#030710';
+        ctx.fill();
+        ctx.beginPath();
         ctx.arc(0, 0, radius, 0, Math.PI * 2);
         ctx.fillStyle = gradient;
         ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = themeRef.current === 'dark' ? '#0f172a' : '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = white ? '#ffffff' : '#090e17';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 0.85, 0, Math.PI * 2);
+        ctx.strokeStyle = white ? '#25325227' : '#ffffff29';
         ctx.stroke();
         ctx.restore();
       };
@@ -666,7 +673,7 @@ const Reversi = ({ windowMeta } = {}) => {
           ctx.arc(
             fc * cellSize + cellSize / 2,
             fr * cellSize + cellSize / 2,
-            cellSize / 2 - 6,
+            cellSize * 0.41,
             0,
             Math.PI * 2,
           );
@@ -679,19 +686,19 @@ const Reversi = ({ windowMeta } = {}) => {
           const [r, c] = key.split('-').map(Number);
           const cx = c * cellSize + cellSize / 2;
           const cy = r * cellSize + cellSize / 2;
-          const gradient = ctx.createRadialGradient(
-            cx,
-            cy,
-            cellSize * 0.1,
-            cx,
-            cy,
-            cellSize * 0.45,
-          );
+          if (previewRef.current?.r === r && previewRef.current?.c === c) return;
           const isHint = currentHint && currentHint.r === r && currentHint.c === c;
-          gradient.addColorStop(0, isHint ? BOARD_THEME.hintCore : BOARD_THEME.legalCore);
-          gradient.addColorStop(1, isHint ? BOARD_THEME.hintGlow : BOARD_THEME.legalGlow);
-          ctx.fillStyle = gradient;
-          ctx.fillRect(c * cellSize, r * cellSize, cellSize, cellSize);
+          ctx.beginPath();
+          ctx.arc(cx, cy, cellSize * (isHint ? 0.19 : 0.135), 0, Math.PI * 2);
+          ctx.fillStyle = isHint ? '#ffe69d' : '#b2ffe4';
+          ctx.fill();
+          if (isHint) {
+            ctx.beginPath();
+            ctx.strokeStyle = '#ffe69d';
+            ctx.lineWidth = 2;
+            ctx.arc(cx, cy, cellSize * 0.31, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         });
         if (focused && boardFocused) {
           const { r, c } = focused;
@@ -705,18 +712,6 @@ const Reversi = ({ windowMeta } = {}) => {
             cellSize - focusPadding * 2,
           );
         }
-        Object.keys(legalRef.current).forEach((key) => {
-          const [r, c] = key.split('-').map(Number);
-          if (currentHint && currentHint.r === r && currentHint.c === c) {
-            const cx = c * cellSize + cellSize / 2;
-            const cy = r * cellSize + cellSize / 2;
-            ctx.beginPath();
-            ctx.strokeStyle = 'rgba(120, 190, 255, 0.9)';
-            ctx.lineWidth = 2;
-            ctx.arc(cx, cy, cellSize / 2 - 10, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-        });
         ctx.restore();
       }
     };
@@ -1086,12 +1081,29 @@ const Reversi = ({ windowMeta } = {}) => {
   const instructionsId = 'reversi-instructions';
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-ub-cool-grey text-white">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:flex-row">
+    <div className={styles.table}>
+      <div className={styles.layout}>
         <div
           ref={containerRef}
-          className="flex flex-1 flex-col items-center gap-3"
+          className={styles.play}
         >
+          <div className="flex w-full items-center justify-between gap-2 text-sm font-semibold text-slate-100">
+            <span className="flex items-center gap-1">
+              <span
+                className={`h-3 w-3 rounded-full ring-1 ring-slate-400 ${diskTheme === 'dark' ? 'bg-slate-900' : 'bg-slate-600'}`}
+                aria-hidden="true"
+              />
+              You {score.black}
+            </span>
+            <span role="status" className="text-center text-emerald-200">{message}</span>
+            <span className="flex items-center gap-1">
+              <span
+                className={`h-3 w-3 rounded-full ring-1 ring-slate-400 ${diskTheme === 'dark' ? 'bg-slate-100' : 'bg-slate-300'}`}
+                aria-hidden="true"
+              />
+              AI {score.white}
+            </span>
+          </div>
           <div
             ref={boardWrapperRef}
             role="application"
@@ -1106,8 +1118,9 @@ const Reversi = ({ windowMeta } = {}) => {
           >
             <canvas
               ref={canvasRef}
-              width={boardSize}
-              height={boardSize}
+              width={boardSize * 2}
+              height={boardSize * 2}
+              style={{ width: boardSize, height: boardSize }}
               onPointerDown={focusBoard}
               onClick={handleClick}
               onMouseMove={handleMouseMove}
@@ -1145,26 +1158,12 @@ const Reversi = ({ windowMeta } = {}) => {
                 </div>
               </div>
             )}
-            <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-between text-xs font-semibold uppercase tracking-widest text-slate-200/80">
-              <span className="flex items-center gap-1">
-                <span
-                  className={`h-3 w-3 rounded-full ${diskTheme === 'dark' ? 'bg-slate-900' : 'bg-slate-600'}`}
-                  aria-hidden="true"
-                />
-                You {score.black}
-              </span>
-              <span className="flex items-center gap-1">
-                <span
-                  className={`h-3 w-3 rounded-full ${diskTheme === 'dark' ? 'bg-slate-100' : 'bg-slate-300'}`}
-                  aria-hidden="true"
-                />
-                AI {score.white}
-              </span>
-            </div>
             <p id={instructionsId} className="sr-only">
               Use arrow keys to move around the board and press Enter or Space to place a disk. Press H for a hint, U or Backspace to undo, R to reset, or P to pause. Click cells directly to play.
             </p>
           </div>
+        </div>
+        <div className={styles.stats}>
           <div className="w-full space-y-3 rounded-lg bg-slate-900/60 p-4 shadow-inner">
             <div className="text-sm font-semibold uppercase tracking-widest text-slate-200">
               Score Balance
@@ -1194,13 +1193,11 @@ const Reversi = ({ windowMeta } = {}) => {
             </div>
           </div>
         </div>
-        <div className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-slate-950/70 p-4 text-slate-100 shadow-lg">
+        <div className={styles.tools}>
           <div className="space-y-2">
             <div className="text-lg font-semibold tracking-wide text-slate-50">Reversi Control Center</div>
             {saveWarning && <p role="alert" className="text-sm text-amber-200">Storage unavailable. Wins and settings will only last for this session.</p>}
-            <div className="text-sm" role="status" aria-live="polite">
-              {message}
-            </div>
+            <p className="text-sm text-slate-300">Place a black disk on a mint dot to flip the white disks in between.</p>
             {paused && pendingAiMove && (
               <div className="text-xs text-amber-200" role="status" aria-live="polite">
                 AI move queued — resume to apply it.
@@ -1340,7 +1337,7 @@ const Reversi = ({ windowMeta } = {}) => {
                   </li>
                 ))
               ) : (
-                <li>No moves yet. Claim a corner to start strong!</li>
+                <li>No moves yet. Take a corner when you can.</li>
               )}
             </ul>
             {hintMove && (

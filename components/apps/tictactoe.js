@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import usePersistentState from '../../hooks/usePersistentState';
 import GameLayout from './GameLayout';
+import styles from './tictactoe.module.css';
 import {
   checkWinner,
   createBoard,
@@ -32,7 +33,6 @@ const TicTacToe = ({ paused }) => {
     : aiThinking ? 'AI thinking...' : `${SKINS[skin][player]}'s turn`;
   const [stats, setStats] = usePersistentState('tictactoeStats', {},
     (value) => value !== null && typeof value === 'object' && !Array.isArray(value));
-  const lineRef = useRef(null);
 
   const variantKey = `${mode}-${size}`;
   const recordResult = useCallback(
@@ -77,107 +77,98 @@ const TicTacToe = ({ paused }) => {
     return () => clearTimeout(timer);
   }, [ai, aiThinking, board, level, mode, paused, size]);
 
-  useEffect(() => {
-    if (winLine && lineRef.current?.getTotalLength) {
-      const line = lineRef.current;
-      const length = line.getTotalLength();
-      line.style.transition = 'none';
-      line.style.strokeDasharray = String(length);
-      line.style.strokeDashoffset = String(length);
-      const frame = requestAnimationFrame(() => {
-        line.style.transition = 'stroke-dashoffset 0.5s ease';
-        line.style.strokeDashoffset = '0';
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [winLine]);
-
   const currentSkin = SKINS[skin];
+  const mark = (symbol) => (
+    <span className={styles.mark} data-glyph={skin === 'classic' ? symbol : undefined}>
+      {currentSkin[symbol]}
+    </span>
+  );
+  const results = (
+    <div className="text-center text-xs text-slate-300">
+      <div>Stats for {mode} {size}×{size}:</div>
+      <div>
+        Wins: {stats[variantKey]?.wins || 0} | Losses: {stats[variantKey]?.losses || 0} | Draws: {stats[variantKey]?.draws || 0}
+      </div>
+    </div>
+  );
 
   if (player === null) {
     return (
-      <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white p-4">
-        <div className="mb-4">Size:
-          <select
-            aria-label="Board size"
-            value={size}
-            onChange={(e) => setSize(parseInt(e.target.value, 10))}
-            className="bg-gray-700 rounded p-1 ml-2"
-          >
-            <option value={3}>3×3</option>
-            <option value={4}>4×4</option>
-          </select>
+      <div className={styles.table}>
+        <div className="text-center text-lg font-semibold">Choose X or O</div>
+        <div className={styles.choices}>
+          {['X', 'O'].map((symbol) => (
+            <div key={symbol} className="grid gap-1 text-center text-sm">
+              <button type="button" className={styles.tile} onClick={() => startGame(symbol)}>
+                {mark(symbol)}
+              </button>
+              {symbol === 'X' ? 'Go first' : 'Go second'}
+            </div>
+          ))}
         </div>
-        <div className="mb-4">Mode:
-          <select
-            aria-label="Game mode"
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-            className="bg-gray-700 rounded p-1 ml-2"
-          >
-            <option value="classic">Classic</option>
-            <option value="misere">Misère ({size} in a row loses)</option>
-          </select>
-        </div>
-        <div className="mb-4">AI Level:
-          <select
-            aria-label="AI level"
-            value={level}
-            onChange={(e) => setLevel(e.target.value)}
-            className="bg-gray-700 rounded p-1 ml-2"
-          >
-            <option value="easy">Easy</option>
-            <option value="medium">Medium</option>
-            <option value="hard">Hard</option>
-          </select>
-        </div>
-        <div className="mb-4">Skin:
-          <select
-            aria-label="Skin"
-            value={skin}
-            onChange={(e) => setSkin(e.target.value)}
-            className="bg-gray-700 rounded p-1 ml-2"
-          >
-            {Object.keys(SKINS).map((k) => (
-              <option key={k} value={k}>
-                {k.charAt(0).toUpperCase() + k.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="mb-4">Choose X or O</div>
-        <div className="flex space-x-4">
-          <button
-            className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
-            onClick={() => startGame('X')}
-          >
-            {currentSkin.X}
-          </button>
-          <button
-            className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
-            onClick={() => startGame('O')}
-          >
-            {currentSkin.O}
-          </button>
-        </div>
-        <div className="mt-4 text-sm">
-          <div>Stats for {mode} {size}×{size}:</div>
-          <div>
-            Wins: {stats[variantKey]?.wins || 0} | Losses: {stats[variantKey]?.losses || 0} | Draws: {stats[variantKey]?.draws || 0}
+        <div className={styles.settings}>
+          <div>Size
+            <select
+              aria-label="Board size"
+              value={size}
+              onChange={(e) => setSize(parseInt(e.target.value, 10))}
+              className="bg-gray-700 rounded p-1 ml-2"
+            >
+              <option value={3}>3×3</option>
+              <option value={4}>4×4</option>
+            </select>
+          </div>
+          <div>Mode
+            <select
+              aria-label="Game mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+              className="bg-gray-700 rounded p-1 ml-2"
+            >
+              <option value="classic">Classic</option>
+              <option value="misere">Misère ({size} in a row loses)</option>
+            </select>
+          </div>
+          <div>AI Level
+            <select
+              aria-label="AI level"
+              value={level}
+              onChange={(e) => setLevel(e.target.value)}
+              className="bg-gray-700 rounded p-1 ml-2"
+            >
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div>Skin
+            <select
+              aria-label="Skin"
+              value={skin}
+              onChange={(e) => setSkin(e.target.value)}
+              className="bg-gray-700 rounded p-1 ml-2"
+            >
+              {Object.keys(SKINS).map((k) => (
+                <option key={k} value={k}>
+                  {k.charAt(0).toUpperCase() + k.slice(1)}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
+        {results}
       </div>
     );
   }
 
   return (
-    <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white p-4">
-      <div className="mb-2" aria-live="polite">
+    <div className={styles.table}>
+      <div className="text-lg font-semibold" aria-live="polite">
         {status}
       </div>
-      <div className="relative aspect-square max-w-full shrink-0" style={{ width: `${size * 4.5}rem` }}>
+      <div className={styles.board}>
         <div
-          className="absolute inset-0 grid gap-px bg-gray-500"
+          className="absolute inset-0 grid gap-1"
           style={{ gridTemplateColumns: `repeat(${size},1fr)`, gridTemplateRows: `repeat(${size},1fr)` }}
         >
           {board.map((cell, idx) => (
@@ -185,10 +176,11 @@ const TicTacToe = ({ paused }) => {
               key={idx}
               aria-label={`Row ${Math.floor(idx / size) + 1}, column ${idx % size + 1}, ${cell || 'empty'}`}
               disabled={Boolean(cell || aiThinking || winner || paused)}
-              className="w-full h-full flex items-center justify-center bg-gray-700 text-5xl"
+              className={styles.tile}
+              data-won={winLine?.includes(idx) || undefined}
               onClick={() => handleClick(idx)}
             >
-              {cell ? currentSkin[cell] : ''}
+              {cell && mark(cell)}
             </button>
           ))}
         </div>
@@ -206,12 +198,13 @@ const TicTacToe = ({ paused }) => {
               const ey = Math.floor(end / size) * 100 + 50;
               return (
                 <line
-                  ref={lineRef}
+                  pathLength="1"
+                  className={styles.line}
                   x1={sx}
                   y1={sy}
                   x2={ex}
                   y2={ey}
-                  stroke="red"
+                  stroke="#ffe390"
                   strokeWidth="10"
                   strokeLinecap="round"
                 />
@@ -220,7 +213,7 @@ const TicTacToe = ({ paused }) => {
           </svg>
         )}
       </div>
-      <div className="flex space-x-4 mt-4">
+      <div className="flex space-x-4">
         <button
           className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded"
           onClick={() => startGame(player)}
@@ -234,12 +227,7 @@ const TicTacToe = ({ paused }) => {
           Reset
         </button>
       </div>
-      <div className="mt-4 text-sm">
-        <div>Stats for {mode} {size}×{size}:</div>
-        <div>
-          Wins: {stats[variantKey]?.wins || 0} | Losses: {stats[variantKey]?.losses || 0} | Draws: {stats[variantKey]?.draws || 0}
-        </div>
-      </div>
+      {results}
     </div>
   );
 };

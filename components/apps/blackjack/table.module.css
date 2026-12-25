@@ -1,0 +1,86 @@
+.table {
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  user-select: none;
+  color: #f4fff8;
+  background: radial-gradient(ellipse at 50% 16%, #186452, #093c36 58%, #07242b);
+  box-shadow: inset 0 0 0 2px #d9b77561, inset 0 0 0 5px #071c2444;
+}
+.table :global(.text-kali-muted) { color: #c8e9df; }
+.table :global(.text-kali-control) { color: #ffeba3; font-weight: 600; }
+.table > * { flex-shrink: 0; }
+.balance {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.balance > div { padding-inline: 8px; }
+.card {
+  height: clamp(66px, 21cqh, 100px);
+  aspect-ratio: 5 / 7;
+  filter: drop-shadow(1px 3px 2px #00161577);
+}
+.card .front {
+  align-items: start;
+  justify-content: start;
+  padding: 2px 4px;
+  font: bold 16px/1.1 Georgia, serif;
+  box-shadow: inset 0 0 0 1px #aeaeae;
+}
+.front::after {
+  content: attr(data-suit);
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(24px, 9cqh, 42px);
+}
+.table .back {
+  border: 2px solid #f1ebdf;
+  color: white;
+  background: repeating-conic-gradient(#1f6391 0 25%, #18436a 25% 50%) 50% 50% / 8px 8px;
+  box-shadow: inset 0 0 0 2px #134064, inset 0 0 0 3px #92c8e6;
+  font-size: 22px;
+}
+.stack { border-radius: 50%; outline: 1px dashed #9ee1bb; }
+.table .chip {
+  --ink: #3c5774;
+  width: 42px;
+  height: 42px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: bold;
+  border-radius: 50%;
+  border: 1px solid #fff9;
+  background: radial-gradient(circle, var(--ink) 49%, #fffa 51%, var(--ink) 55%, transparent 57%),
+    repeating-conic-gradient(#fef8de 0deg 19deg, var(--ink) 19deg 45deg);
+  box-shadow: 0 2px 0 #06181e, 0 4px 5px #04171a55, inset 0 0 0 1px #0002;
+}
+.chip[data-value="5"] { --ink: #b12a49; }
+.chip[data-value="25"] { --ink: #15664e; }
+.chip[data-value="100"] { --ink: #322563; }
+.table .deal {
+  min-width: 84px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  background: linear-gradient(#ffe99e, #f7bf5c);
+  font-weight: bold;
+  color: #311f08;
+}
+.table button:disabled { opacity: .55; }
+.table .deal:enabled:hover, .table button.chip:enabled:hover { filter: brightness(1.18); }
+@media (prefers-reduced-motion: no-preference) {
+  .stack .chip:last-child { animation: drop .18s ease-out; }
+  @keyframes drop { from { transform: translateY(-10px); opacity: .45; } }
+}

@@ -1,0 +1,51 @@
+.table {
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse at top left, #223649, #0b1522 78%);
+  color: #f3f7ff;
+  accent-color: #72f4dd;
+}
+.layout {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  overflow: auto;
+}
+.board {
+  width: min(100%, 460px);
+  aspect-ratio: 1;
+  height: auto;
+  justify-self: center;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 0 0 3px #987557, 0 0 0 6px #382c2b, 0 12px 24px #0005;
+}
+.board:focus-visible { outline: 3px solid #70e4ff; outline-offset: 3px; }
+.panel {
+  width: min(100%, 460px);
+  justify-self: center;
+  display: grid;
+  align-content: center;
+  gap: 10px;
+}
+.panel button {
+  background: #1c3046;
+  border: 1px solid #516476;
+  border-radius: 9px;
+  min-height: 34px;
+}
+.panel button.hint { background: #72f4dd; color: #092429; font-weight: 700; }
+.panel button:enabled:hover { filter: brightness(1.18); }
+.panel button:disabled { opacity: .5; }
+@container (min-width: 535px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 184px;
+    align-items: safe center;
+    max-width: 900px;
+    margin: auto;
+  }
+  .board { width: min(100%, max(240px, 100cqh - 32px)); }
+}

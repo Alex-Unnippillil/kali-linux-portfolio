@@ -56,6 +56,30 @@ export const createDeck = (seed?: number): Card[] => {
   return deck;
 };
 
+// Build a legal path to the foundations, then deal it backwards. Each
+// suit is exposed ace first. A random interleaving of piles and stock
+// gives a different deal while keeping a provable solution in both modes.
+export const createWinnableDeck = (draw: 1 | 3, seed?: number): Card[] => {
+  const rand = seed === undefined ? Math.random : mulberry32(seed);
+  const next = new Map(suits.map((suit) => [suit, 1]));
+  const piles: Card[][] = Array.from({ length: 8 }, () => []);
+  const positions = [1, 2, 3, 4, 5, 6, 7, 24].flatMap((n, pile) => Array<number>(n).fill(pile));
+  const available = [...suits];
+  while (positions.length) {
+    const [pile] = positions.splice(Math.floor(rand() * positions.length), 1);
+    const index = Math.floor(rand() * available.length);
+    const suit = available[index];
+    const value = next.get(suit)!;
+    piles[pile].push({ suit, value, color: colors[suit], faceUp: false });
+    if (value === 13) available.splice(index, 1);
+    else next.set(suit, value + 1);
+  }
+  const stock = piles.pop()!;
+  const deck: Card[] = [];
+  for (let i = 0; i < stock.length; i += draw) deck.unshift(...stock.slice(i, i + draw));
+  return [...deck, ...piles.reverse().flat()];
+};
+
 export const initializeGame = (
   draw: 1 | 3 = 1,
   deck?: Card[],
@@ -116,6 +140,7 @@ export const drawFromStock = (state: GameState): GameState => {
   const remaining = state.stock.slice(0, state.stock.length - count);
   const drawn = state.stock
     .slice(-count)
+    .reverse()
     .map((c) => ({ ...c, faceUp: true }));
 
   return { ...state, stock: remaining, waste: [...state.waste, ...drawn] };
