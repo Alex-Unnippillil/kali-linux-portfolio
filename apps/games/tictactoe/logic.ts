@@ -73,7 +73,7 @@ export const getLegalMoves = (board: Board): number[] =>
   }, []);
 
 export const applyMove = (board: Board, index: number, player: Player): Board => {
-  if (index < 0 || index >= board.length) throw new Error('Illegal move');
+  if (!Number.isInteger(index) || index < 0 || index >= board.length) throw new Error('Illegal move');
   if (board[index]) throw new Error('Cell occupied');
   const next = board.slice();
   next[index] = player;
@@ -118,6 +118,12 @@ export const getPreferredMoveOrder = (size: number): number[] => {
   });
 };
 
+const moveOrders = new Map<number, number[]>();
+const orderedMoves = (board: Board, size: number) => {
+  if (!moveOrders.has(size)) moveOrders.set(size, getPreferredMoveOrder(size));
+  return moveOrders.get(size)!.filter((index) => !board[index]);
+};
+
 type MinimaxOptions = {
   size: number;
   mode: GameMode;
@@ -149,52 +155,18 @@ const heuristicScore = (board: Board, size: number, maximizeFor: Player, mode: G
   return score;
 };
 
-const minimaxCache = new Map<string, { score: number; index?: number }>();
-
-const fullSearch = (
-  board: Board,
-  toMove: Player,
-  ai: Player,
-  size: number,
-  mode: GameMode,
-): { index: number; score: number } => {
-  const { winner } = checkWinner(board, size, mode === 'misere');
-  if (winner) {
-    if (winner === 'draw') return { index: -1, score: 0 };
-    return { index: -1, score: winner === ai ? 1 : -1 };
-  }
-
-  const legalMoves = getLegalMoves(board);
-  const preferred = getPreferredMoveOrder(size).filter((i) => legalMoves.includes(i));
-  let best: { index: number; score: number } = {
-    index: -1,
-    score: toMove === ai ? -Infinity : Infinity,
-  };
-
-  for (const move of preferred) {
-    const nextBoard = applyMove(board, move, toMove);
-    const result = fullSearch(nextBoard, toMove === 'X' ? 'O' : 'X', ai, size, mode);
-    if (toMove === ai) {
-      if (result.score > best.score) best = { index: move, score: result.score };
-    } else if (result.score < best.score) {
-      best = { index: move, score: result.score };
-    }
-    if (best.score === (toMove === ai ? 1 : -1)) break;
-  }
-
-  return best;
-};
-
-export const minimax = (
+const search = (
   board: Board,
   toMove: Player,
   { size, mode, maximizeFor, depthLeft, alpha = -Infinity, beta = Infinity }: MinimaxOptions,
+  cache: Map<string, { index: number; score: number }>,
 ): { index: number; score: number } => {
   const { winner } = checkWinner(board, size, mode === 'misere');
   if (winner) {
     if (winner === 'draw') return { index: -1, score: 0 };
     const isWin = winner === maximizeFor;
-    const terminalScore = 10 + (depthLeft ?? 0);
+    // Even the strongest incomplete line heuristic must lose to a terminal win.
+    const terminalScore = (size * 2 + 2) * size ** 2 + 1 + (depthLeft ?? 0);
     return { index: -1, score: isWin ? terminalScore : -terminalScore };
   }
 
@@ -202,12 +174,11 @@ export const minimax = (
     return { index: -1, score: heuristicScore(board, size, maximizeFor, mode) };
   }
 
-  const key = `${mode}|${size}|${toMove}|${maximizeFor}|${depthLeft ?? 'inf'}|${boardKey(board)}`;
-  const cached = minimaxCache.get(key);
-  if (cached && cached.index !== undefined) return cached as { index: number; score: number };
+  const key = boardKey(board);
+  const cached = cache.get(key);
+  if (cached) return cached;
 
-  const legalMoves = getLegalMoves(board);
-  const preferred = getPreferredMoveOrder(size).filter((i) => legalMoves.includes(i));
+  const preferred = orderedMoves(board, size);
   let best: { index: number; score: number } = {
     index: -1,
     score: toMove === maximizeFor ? -Infinity : Infinity,
@@ -218,14 +189,14 @@ export const minimax = (
   for (const move of preferred) {
     const nextBoard = applyMove(board, move, toMove);
     const nextPlayer: Player = toMove === 'X' ? 'O' : 'X';
-    const result = minimax(nextBoard, nextPlayer, {
+    const result = search(nextBoard, nextPlayer, {
       size,
       mode,
       maximizeFor,
       depthLeft: depthLeft !== undefined ? depthLeft - 1 : undefined,
       alpha: currentAlpha,
       beta: currentBeta,
-    });
+    }, cache);
     if (toMove === maximizeFor) {
       if (result.score > best.score) best = { index: move, score: result.score };
       currentAlpha = Math.max(currentAlpha, result.score);
@@ -236,14 +207,18 @@ export const minimax = (
     if (currentBeta <= currentAlpha) break;
   }
 
-  minimaxCache.set(key, best);
+  // A cut-off yields a bound, not an exact result for a future search.
+  if (best.score > alpha && best.score < beta) cache.set(key, best);
   return best;
 };
+
+export const minimax = (board: Board, toMove: Player, options: MinimaxOptions) =>
+  search(board, toMove, options, new Map());
 
 export const chooseAiMove = (board: Board, ai: Player, opts: AiOptions): number => {
   const { size, mode, difficulty, rng = Math.random } = opts;
   const toMove = getTurn(board);
-  if (toMove !== ai) return -1;
+  if (toMove !== ai || checkWinner(board, size, mode === 'misere').winner) return -1;
 
   const depthTable: Record<number, Record<Difficulty, number>> = {
     3: { hard: size * size, medium: 5, easy: 2 },
@@ -256,18 +231,15 @@ export const chooseAiMove = (board: Board, ai: Player, opts: AiOptions): number 
   };
   const maxDepth = depthTable[size]?.[difficulty] ?? defaultDepth[difficulty];
 
-  const mistakeRates: Record<Difficulty, number> = { hard: 0, medium: 0.1, easy: 0.35 };
-  const mistakeRate = mistakeRates[difficulty];
-
+  if (difficulty === 'hard') {
+    return minimax(board, ai, { size, mode, maximizeFor: ai, depthLeft: maxDepth }).index;
+  }
+  const mistakeRate = difficulty === 'medium' ? 0.1 : 0.35;
   const legalMoves = getLegalMoves(board);
   const preferredOrder = getPreferredMoveOrder(size);
   const ranks = new Map<number, number>();
   preferredOrder.forEach((move, idx) => ranks.set(move, idx));
   const evaluated = legalMoves.map((move) => {
-    if (difficulty === 'hard' && size === 3) {
-      const result = fullSearch(applyMove(board, move, ai), ai === 'X' ? 'O' : 'X', ai, size, mode);
-      return { move, score: result.score };
-    }
     const nextBoard = applyMove(board, move, ai);
     const nextPlayer: Player = ai === 'X' ? 'O' : 'X';
     const result = minimax(nextBoard, nextPlayer, {

@@ -37,7 +37,9 @@ const HUMAN_COLOR_OPTIONS = [
 
 const buildKey = (row, col) => `${row}-${col}`;
 
-const Gomoku = () => {
+const Gomoku = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
+  const [paused, setPaused] = useState(false);
   const [stats, setStats] = usePersistentState(
     'gomoku:stats',
     createDefaultStats,
@@ -69,12 +71,11 @@ const Gomoku = () => {
   const [winner, setWinner] = useState(null);
   const [winningLine, setWinningLine] = useState([]);
   const [message, setMessage] = useState('Black to move');
-  const [aiThinking, setAiThinking] = useState(false);
   const [lastMove, setLastMove] = useState(null);
 
   const aiColor = mode === 'ai' ? oppositePlayer(humanColor) : null;
+  const aiThinking = currentPlayer === aiColor && !winner && isFocused && !paused;
   const audioRef = useRef(null);
-  const aiTimeout = useRef(null);
 
   const winningCells = useMemo(() => {
     if (!winningLine || winningLine.length === 0) return new Set();
@@ -84,18 +85,18 @@ const Gomoku = () => {
   const layoutScore = mode === 'ai' ? stats.ai.streak : undefined;
   const layoutHighScore = stats.ai.bestStreak;
 
-  const clearAiTimeout = useCallback(() => {
-    if (aiTimeout.current) {
-      clearTimeout(aiTimeout.current);
-      aiTimeout.current = null;
-    }
-  }, []);
+  useEffect(() => () => { audioRef.current?.close(); }, []);
 
   const playStoneSound = useCallback(() => {
     if (!soundEnabled || typeof window === 'undefined') return;
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
-    const ctx = audioRef.current || new Ctx();
+    let ctx;
+    try {
+      ctx = audioRef.current || new Ctx();
+    } catch {
+      return;
+    }
     audioRef.current = ctx;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -111,21 +112,17 @@ const Gomoku = () => {
 
   const resetBoard = useCallback(
     (nextPlayer = 'black') => {
-      clearAiTimeout();
       setBoard(createEmptyBoard());
       setCurrentPlayer(nextPlayer);
       setWinner(null);
       setWinningLine([]);
       setMessage(`${PLAYER_LABELS[nextPlayer]} to move`);
-      setAiThinking(false);
       setLastMove(null);
     },
-    [clearAiTimeout],
+    [],
   );
 
   useEffect(() => resetBoard('black'), [mode, humanColor, difficulty, resetBoard]);
-
-  useEffect(() => () => clearAiTimeout(), [clearAiTimeout]);
 
   const finishRound = useCallback(
     (result) => {
@@ -136,7 +133,6 @@ const Gomoku = () => {
         setMessage(`${PLAYER_LABELS[result]} wins!`);
       }
       setStats((prev) => applyResultToStats(prev, mode, result, humanColor));
-      setAiThinking(false);
     },
     [humanColor, mode, setStats],
   );
@@ -167,8 +163,7 @@ const Gomoku = () => {
     [aiColor, board, finishRound, humanColor, mode, playStoneSound, winner],
   );
 
-  const isHumanTurn =
-    mode === 'ai' ? currentPlayer === humanColor && !winner : !winner;
+  const isHumanTurn = !paused && !winner && currentPlayer !== aiColor;
 
   const handleClick = (row, col) => {
     if (!isHumanTurn || aiThinking) return;
@@ -176,22 +171,18 @@ const Gomoku = () => {
   };
 
   useEffect(() => {
-    if (mode !== 'ai' || !aiColor || winner) return;
-    if (currentPlayer !== aiColor) return;
-    if (aiThinking) return;
-    setAiThinking(true);
-    aiTimeout.current = setTimeout(() => {
+    if (!aiThinking) return;
+    const timer = setTimeout(() => {
       const move = chooseAiMove(board, aiColor, humanColor, difficulty);
       if (move) {
         handleMove(move.row, move.col, aiColor);
       }
-      setAiThinking(false);
     }, 350);
-    return () => clearAiTimeout();
-  }, [aiThinking, aiColor, board, clearAiTimeout, currentPlayer, difficulty, handleMove, humanColor, mode, winner]);
+    return () => clearTimeout(timer);
+  }, [aiThinking, aiColor, board, difficulty, handleMove, humanColor]);
 
   const boardStyle = useMemo(
-    () => ({ gridTemplateColumns: `repeat(${BOARD_SIZE}, minmax(1.75rem, 1fr))` }),
+    () => ({ gridTemplateColumns: `repeat(${BOARD_SIZE}, minmax(0, 1fr))` }),
     [],
   );
 
@@ -203,7 +194,7 @@ const Gomoku = () => {
       <button
         key={key}
         type="button"
-        className={`relative h-7 w-7 sm:h-8 sm:w-8 md:h-9 md:w-9 border border-black/30 flex items-center justify-center rounded-sm focus:outline-none focus:ring-2 focus:ring-yellow-300/70 transition-colors ${
+        className={`relative aspect-square w-full border border-black/30 flex items-center justify-center rounded-sm focus:outline-none focus:ring-2 focus:ring-yellow-300/70 transition-colors ${
           isWinning
             ? 'bg-yellow-500/40'
             : 'bg-amber-800/70 hover:bg-amber-700/80'
@@ -214,7 +205,7 @@ const Gomoku = () => {
       >
         {cell && (
           <div
-            className={`h-5 w-5 sm:h-6 sm:w-6 md:h-7 md:w-7 rounded-full shadow-inner ${
+            className={`h-4/5 w-4/5 rounded-full shadow-inner ${
               cell === 'black' ? 'bg-black' : 'bg-white'
             } ${isLastMove ? 'ring-2 ring-cyan-400' : ''}`}
           />
@@ -230,7 +221,7 @@ const Gomoku = () => {
   const aiSummary = `You (${PLAYER_LABELS[humanColor]}) vs AI (${PLAYER_LABELS[aiColor || 'white']})`;
 
   return (
-    <GameLayout gameId="gomoku" score={layoutScore} highScore={layoutHighScore}>
+    <GameLayout gameId="gomoku" score={layoutScore} highScore={layoutHighScore} isFocused={isFocused} onPauseChange={setPaused}>
       <div className="h-full w-full flex flex-col bg-ub-cool-grey text-white p-4 overflow-auto">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -316,9 +307,9 @@ const Gomoku = () => {
             <div className="text-sm text-yellow-300">AI is thinking…</div>
           )}
           <div
-            className="rounded-lg border border-black/40 bg-gradient-to-br from-amber-700 to-amber-900 p-3 shadow-inner"
+            className="w-full max-w-[38rem] rounded-lg border border-black/40 bg-gradient-to-br from-amber-700 to-amber-900 p-1 sm:p-3 shadow-inner"
           >
-            <div className="grid gap-[3px]" style={boardStyle}>
+            <div className="grid gap-px" style={boardStyle}>
               {board.map((row, rIdx) =>
                 row.map((cell, cIdx) => renderCell(cell, rIdx, cIdx)),
               )}

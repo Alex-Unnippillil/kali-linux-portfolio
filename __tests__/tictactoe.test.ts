@@ -36,6 +36,18 @@ const playPerfectGame = (firstMove: number) => {
 };
 
 describe('tic tac toe AI', () => {
+  it('refuses to play after a win, even with open spots remaining', () => {
+    expect(chooseAiMove(['X', 'X', 'X', 'O', 'O', null, null, null, null], 'O', {
+      size: 3, mode: 'classic', difficulty: 'hard',
+    })).toBe(-1);
+  });
+
+  it('takes the immediate win instead of an equally certain eventual win', () => {
+    expect(chooseAiMove(['X', 'X', null, 'O', null, null, 'O', null, null], 'X', {
+      size: 3, mode: 'classic', difficulty: 'hard',
+    })).toBe(2);
+  });
+
     it('AI never loses on hard mode', () => {
       const failures: number[] = [];
       for (let i = 0; i < 9; i++) {

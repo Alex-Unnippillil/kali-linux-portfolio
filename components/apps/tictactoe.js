@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import usePersistentState from '../../hooks/usePersistentState';
 import GameLayout from './GameLayout';
 import {
   checkWinner,
@@ -15,28 +16,23 @@ const SKINS = {
   fruits: { X: '🍎', O: '🍌' },
 };
 
-const TicTacToe = () => {
+const TicTacToe = ({ paused }) => {
   const [size, setSize] = useState(3);
   const [mode, setMode] = useState('classic');
   const [skin, setSkin] = useState('classic');
   const [level, setLevel] = useState('hard');
-  const [board, setBoard] = useState(createBoard(3));
+  const [board, setBoard] = useState(() => createBoard(3));
   const [player, setPlayer] = useState(null);
-  const [ai, setAi] = useState(null);
-  const [status, setStatus] = useState('Choose X or O');
-  const [winLine, setWinLine] = useState(null);
-  const [aiThinking, setAiThinking] = useState(false);
-  const [stats, setStats] = useState(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      return JSON.parse(localStorage.getItem('tictactoeStats') || '{}');
-    } catch {
-      return {};
-    }
-  });
-
+  const ai = player === 'X' ? 'O' : 'X';
+  const { winner, line } = checkWinner(board, Math.sqrt(board.length), mode === 'misere');
+  const winLine = line.length ? line : null;
+  const aiThinking = player && !winner && getTurn(board) === ai;
+  const status = winner === 'draw' ? 'Draw'
+    : winner ? `${SKINS[skin][winner]} wins`
+    : aiThinking ? 'AI thinking...' : `${SKINS[skin][player]}'s turn`;
+  const [stats, setStats] = usePersistentState('tictactoeStats', {},
+    (value) => value !== null && typeof value === 'object' && !Array.isArray(value));
   const lineRef = useRef(null);
-  const aiTimeoutRef = useRef(null);
 
   const variantKey = `${mode}-${size}`;
   const recordResult = useCallback(
@@ -51,111 +47,48 @@ const TicTacToe = () => {
             draws: res === 'draw' ? cur.draws + 1 : cur.draws,
           },
         };
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('tictactoeStats', JSON.stringify(updated));
-        }
         return updated;
       });
     },
-    [variantKey]
+    [variantKey, setStats]
   );
 
-  useEffect(() => {
-    setBoard(createBoard(size));
-    setPlayer(null);
-    setAi(null);
-    setStatus('Choose X or O');
-    setWinLine(null);
-    setAiThinking(false);
-    if (aiTimeoutRef.current) {
-      clearTimeout(aiTimeoutRef.current);
-      aiTimeoutRef.current = null;
-    }
-  }, [size, mode]);
-
-  useEffect(() => () => {
-    if (aiTimeoutRef.current) clearTimeout(aiTimeoutRef.current);
-  }, []);
-
   const startGame = (p) => {
-    const a = p === 'X' ? 'O' : 'X';
     setPlayer(p);
-    setAi(a);
     setBoard(createBoard(size));
-    setStatus(`${SKINS[skin][p]}'s turn`);
-    setWinLine(null);
   };
 
   const handleClick = (idx) => {
-    if (player === null) return;
-    if (aiThinking) return;
-    const { winner } = checkWinner(board, size, mode === 'misere');
-    if (winner) return;
-    const toMove = getTurn(board);
-    if (toMove !== player) return;
-    if (board[idx]) return;
-    try {
-      setBoard((prev) => applyMove(prev, idx, player));
-    } catch {
-      // ignore illegal move
-    }
+    if (!player || aiThinking || winner || board[idx] || paused) return;
+    setBoard(applyMove(board, idx, player));
   };
 
   useEffect(() => {
-    if (player === null || ai === null) return;
-    const { winner, line } = checkWinner(board, size, mode === 'misere');
-    if (winner) {
-      setStatus(winner === 'draw' ? 'Draw' : `${SKINS[skin][winner]} wins`);
-      setWinLine(line);
-      setAiThinking(false);
-      if (winner === 'draw') recordResult('draw');
-      else if (winner === player) recordResult('win');
-      else recordResult('loss');
-      return;
-    }
-
-    const toMove = getTurn(board);
-    if (toMove === ai && !aiThinking) {
-      setStatus('AI thinking...');
-      setAiThinking(true);
-      if (aiTimeoutRef.current) clearTimeout(aiTimeoutRef.current);
-      aiTimeoutRef.current = setTimeout(() => {
-        setBoard((current) => {
-          const currentWinner = checkWinner(current, size, mode === 'misere').winner;
-          if (currentWinner) return current;
-          const currentTurn = getTurn(current);
-          if (currentTurn !== ai) return current;
-          const move = chooseAiMove(current, ai, {
-            size,
-            mode: mode === 'misere' ? 'misere' : 'classic',
-            difficulty: level,
-            rng: Math.random,
-          });
-          if (move < 0 || current[move]) return current;
-          try {
-            return applyMove(current, move, ai);
-          } catch {
-            return current;
-          }
-        });
-        setAiThinking(false);
-      }, 200);
-    } else if (toMove === player && !aiThinking) {
-      setStatus(`${SKINS[skin][player]}'s turn`);
-    }
-  }, [ai, aiThinking, board, level, mode, player, recordResult, size, skin]);
+    if (!winner) return;
+    recordResult(winner === 'draw' ? 'draw' : winner === player ? 'win' : 'loss');
+  }, [winner, player, recordResult]);
 
   useEffect(() => {
-    if (winLine && lineRef.current) {
+    if (!aiThinking || paused) return;
+    const timer = setTimeout(() => {
+      const move = chooseAiMove(board, ai, { size, mode, difficulty: level });
+      if (move >= 0) setBoard(applyMove(board, move, ai));
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [ai, aiThinking, board, level, mode, paused, size]);
+
+  useEffect(() => {
+    if (winLine && lineRef.current?.getTotalLength) {
       const line = lineRef.current;
       const length = line.getTotalLength();
       line.style.transition = 'none';
       line.style.strokeDasharray = String(length);
       line.style.strokeDashoffset = String(length);
-      requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
         line.style.transition = 'stroke-dashoffset 0.5s ease';
         line.style.strokeDashoffset = '0';
       });
+      return () => cancelAnimationFrame(frame);
     }
   }, [winLine]);
 
@@ -163,9 +96,10 @@ const TicTacToe = () => {
 
   if (player === null) {
     return (
-      <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white p-4">
+      <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white p-4">
         <div className="mb-4">Size:
           <select
+            aria-label="Board size"
             value={size}
             onChange={(e) => setSize(parseInt(e.target.value, 10))}
             className="bg-gray-700 rounded p-1 ml-2"
@@ -176,16 +110,18 @@ const TicTacToe = () => {
         </div>
         <div className="mb-4">Mode:
           <select
+            aria-label="Game mode"
             value={mode}
             onChange={(e) => setMode(e.target.value)}
             className="bg-gray-700 rounded p-1 ml-2"
           >
             <option value="classic">Classic</option>
-            <option value="misere">Misère (three-in-a-row loses)</option>
+            <option value="misere">Misère ({size} in a row loses)</option>
           </select>
         </div>
         <div className="mb-4">AI Level:
           <select
+            aria-label="AI level"
             value={level}
             onChange={(e) => setLevel(e.target.value)}
             className="bg-gray-700 rounded p-1 ml-2"
@@ -197,6 +133,7 @@ const TicTacToe = () => {
         </div>
         <div className="mb-4">Skin:
           <select
+            aria-label="Skin"
             value={skin}
             onChange={(e) => setSkin(e.target.value)}
             className="bg-gray-700 rounded p-1 ml-2"
@@ -234,18 +171,20 @@ const TicTacToe = () => {
   }
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white p-4">
+    <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white p-4">
       <div className="mb-2" aria-live="polite">
         {status}
       </div>
-      <div className="relative" style={{ width: `${size * 4.5}rem`, height: `${size * 4.5}rem` }}>
+      <div className="relative aspect-square max-w-full shrink-0" style={{ width: `${size * 4.5}rem` }}>
         <div
           className="absolute inset-0 grid gap-px bg-gray-500"
-          style={{ gridTemplateColumns: `repeat(${size},1fr)` }}
+          style={{ gridTemplateColumns: `repeat(${size},1fr)`, gridTemplateRows: `repeat(${size},1fr)` }}
         >
           {board.map((cell, idx) => (
             <button
               key={idx}
+              aria-label={`Row ${Math.floor(idx / size) + 1}, column ${idx % size + 1}, ${cell || 'empty'}`}
+              disabled={Boolean(cell || aiThinking || winner || paused)}
               className="w-full h-full flex items-center justify-center bg-gray-700 text-5xl"
               onClick={() => handleClick(idx)}
             >
@@ -284,33 +223,13 @@ const TicTacToe = () => {
       <div className="flex space-x-4 mt-4">
         <button
           className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded"
-          onClick={() => {
-            if (aiTimeoutRef.current) {
-              clearTimeout(aiTimeoutRef.current);
-              aiTimeoutRef.current = null;
-            }
-            setBoard(createBoard(size));
-            setStatus(`${currentSkin[player]}'s turn`);
-            setWinLine(null);
-            setAiThinking(false);
-          }}
+          onClick={() => startGame(player)}
         >
           Restart
         </button>
         <button
           className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={() => {
-            if (aiTimeoutRef.current) {
-              clearTimeout(aiTimeoutRef.current);
-              aiTimeoutRef.current = null;
-            }
-            setPlayer(null);
-            setAi(null);
-            setBoard(createBoard(size));
-            setStatus('Choose X or O');
-            setWinLine(null);
-            setAiThinking(false);
-          }}
+          onClick={() => startGame(null)}
         >
           Reset
         </button>
@@ -327,10 +246,12 @@ const TicTacToe = () => {
 
 export { checkWinner, minimax } from '../../apps/games/tictactoe/logic';
 
-export default function TicTacToeApp() {
+export default function TicTacToeApp({ windowMeta } = {}) {
+  const isFocused = windowMeta?.isFocused ?? true;
+  const [paused, setPaused] = useState(false);
   return (
-    <GameLayout gameId="tictactoe">
-      <TicTacToe />
+    <GameLayout gameId="tictactoe" isFocused={isFocused} onPauseChange={setPaused}>
+      <TicTacToe paused={paused || !isFocused} />
     </GameLayout>
   );
 }

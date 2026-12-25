@@ -1,136 +1,41 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import GameLayout from './GameLayout';
 import usePersistedState from '../../hooks/usePersistedState';
+import usePersistentState from '../../hooks/usePersistentState';
 import {
-  createBoard,
-  getPieceMoves,
-  getAllMoves,
-  applyMove,
-  hasMoves,
-  evaluateBoard,
-  cloneBoard,
-} from './checkers/engine';
+  applyStep,
+  chooseMove,
+  createGameState,
+  getLegalMoves,
+} from '../../games/checkers/logic';
 
 const TILE = 50;
 const BOARD_PIXELS = TILE * 8;
 
-// transposition table for caching board evaluations
-const tt = new Map();
-
-const boardKey = (board, color, depth) =>
-  board
-    .map((row) =>
-      row
-        .map((p) =>
-          p ? `${p.color[0]}${p.king ? 'k' : 'm'}` : '.'
-        )
-        .join(''),
-    )
-    .join('') + `${color}${depth}`;
-
-// minimax with alpha-beta pruning and transposition table
-const minimax = (
-  board,
-  color,
-  depth,
-  enforceCapture,
-  alpha = -Infinity,
-  beta = Infinity,
-) => {
-  const key = boardKey(board, color, depth);
-  if (tt.has(key)) return tt.get(key);
-  if (depth === 0 || !hasMoves(board, color, enforceCapture)) {
-    const res = { score: evaluateBoard(board) };
-    tt.set(key, res);
-    return res;
-  }
-  const moves = getAllMoves(board, color, enforceCapture);
-  let best = null;
-  if (color === 'red') {
-    let max = -Infinity;
-    for (const m of moves) {
-      const { board: nb } = applyMove(board, m);
-      const { score } = minimax(nb, 'black', depth - 1, enforceCapture, alpha, beta);
-      if (score > max) {
-        max = score;
-        best = m;
-      }
-      alpha = Math.max(alpha, max);
-      if (beta <= alpha) break;
-    }
-    const res = { score: max, move: best };
-    tt.set(key, res);
-    return res;
-  }
-  let min = Infinity;
-  for (const m of moves) {
-    const { board: nb } = applyMove(board, m);
-    const { score } = minimax(nb, 'red', depth - 1, enforceCapture, alpha, beta);
-    if (score < min) {
-      min = score;
-      best = m;
-    }
-    beta = Math.min(beta, min);
-    if (beta <= alpha) break;
-  }
-  const res = { score: min, move: best };
-  tt.set(key, res);
-  return res;
-};
-
-const Checkers = () => {
+const Checkers = ({ paused }) => {
   const canvasRef = useRef(null);
-
-  const [board, setBoard] = useState(() => createBoard());
-  const boardRef = useRef(board);
-  useEffect(() => {
-    boardRef.current = board;
-  }, [board]);
-
-  const [turn, setTurn] = useState('red');
-  const turnRef = useRef(turn);
-  useEffect(() => {
-    turnRef.current = turn;
-  }, [turn]);
-
-  const [selected, setSelected] = useState(null);
-  const selectedRef = useRef(selected);
-  useEffect(() => {
-    selectedRef.current = selected;
-  }, [selected]);
-
-  const [moves, setMoves] = useState([]);
-  const movesRef = useRef(moves);
-  useEffect(() => {
-    movesRef.current = moves;
-  }, [moves]);
-
+  const audioRef = useRef(null);
+  const [requireCapture, setRequireCapture] = usePersistedState('checkersRequireCapture', true);
+  const mode = requireCapture ? 'forced' : 'relaxed';
+  const [game, setGame] = useState(() => createGameState(mode));
+  const [selection, setSelection] = useState(null);
+  const [cursor, setCursor] = useState(null);
   const [history, setHistory] = useState([]);
-  const historyRef = useRef(history);
-  useEffect(() => {
-    historyRef.current = history;
-  }, [history]);
-
-  const [hintMoves, setHintMoves] = useState([]);
-  const hintMovesRef = useRef(hintMoves);
-  useEffect(() => {
-    hintMovesRef.current = hintMoves;
-  }, [hintMoves]);
-
-  const [paused, setPaused] = useState(false);
+  const [hint, setHint] = useState(null);
   const [sound, setSound] = useState(true);
   const [difficulty, setDifficulty] = useState('hard');
-  const [wins, setWins] = useState({ player: 0, ai: 0 });
+  const [wins, setWins] = usePersistentState('checkersWins', { player: 0, ai: 0 },
+    (v) => Number.isInteger(v?.player) && Number.isInteger(v?.ai));
   const [winner, setWinner] = useState(null);
-  const [requireCapture, setRequireCapture] = usePersistedState(
-    'checkersRequireCapture',
-    true,
-  );
 
-  const capturesAvailable = getAllMoves(board, turn, requireCapture).filter(
-    (move) => move.captured,
-  ).length;
-  const movesToDraw = Math.max(0, 40 - history.length);
+  const { board, turnState: { turn, pendingCaptureFrom } } = game;
+  const selected = pendingCaptureFrom || selection;
+  const legal = useMemo(() => getLegalMoves(game), [game]);
+  const moves = useMemo(() => selected
+    ? legal.filter((move) => move.from[0] === selected[0] && move.from[1] === selected[1])
+    : [], [legal, selected]);
+  const capturesAvailable = legal.filter((move) => move.captured).length;
+  const movesToDraw = Math.max(0, 40 - game.noCaptureMoves);
   const redPiecesRemaining = board.reduce(
     (sum, row) => sum + row.filter((p) => p && p.color === 'red').length,
     0,
@@ -144,26 +49,12 @@ const Checkers = () => {
     black: Math.max(0, 12 - blackPiecesRemaining),
   };
 
-
-  
-  // load wins
-  useEffect(() => {
-    const stored = localStorage.getItem('checkersWins');
-    if (stored) {
-      try {
-        setWins(JSON.parse(stored));
-      } catch {}
-    }
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem('checkersWins', JSON.stringify(wins));
-  }, [wins]);
+  useEffect(() => () => { audioRef.current?.close(); }, []);
 
   const playBeep = useCallback(() => {
     if (!sound) return;
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = audioRef.current ??= new (window.AudioContext || window.webkitAudioContext)();
       const osc = ctx.createOscillator();
       osc.type = 'square';
       osc.frequency.value = 500;
@@ -183,24 +74,28 @@ const Checkers = () => {
           ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
         }
       }
-      const sel = selectedRef.current;
+      if (cursor) {
+        ctx.strokeStyle = 'white';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cursor[1] * TILE + 1, cursor[0] * TILE + 1, TILE - 2, TILE - 2);
+      }
+      const sel = selected;
       if (sel) {
         ctx.strokeStyle = 'yellow';
         ctx.lineWidth = 3;
         ctx.strokeRect(sel[1] * TILE + 2, sel[0] * TILE + 2, TILE - 4, TILE - 4);
-        for (const m of movesRef.current) {
+        for (const m of moves) {
           ctx.strokeStyle = 'lime';
           ctx.strokeRect(m.to[1] * TILE + 6, m.to[0] * TILE + 6, TILE - 12, TILE - 12);
         }
       }
-      if (hintMovesRef.current.length) {
+      if (hint) {
         ctx.strokeStyle = 'cyan';
-        for (const m of hintMovesRef.current) {
-          ctx.strokeRect(m.from[1] * TILE + 10, m.from[0] * TILE + 10, TILE - 20, TILE - 20);
-          ctx.strokeRect(m.to[1] * TILE + 10, m.to[0] * TILE + 10, TILE - 20, TILE - 20);
+        for (const [row, col] of [hint.from, hint.to]) {
+          ctx.strokeRect(col * TILE + 3, row * TILE + 3, TILE - 6, TILE - 6);
         }
       }
-      boardRef.current.forEach((row, r) => {
+      board.forEach((row, r) => {
         row.forEach((piece, c) => {
           if (piece) {
             ctx.beginPath();
@@ -229,7 +124,7 @@ const Checkers = () => {
         ctx.fillStyle = 'white';
         ctx.font = '32px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`${winner} wins`, BOARD_PIXELS / 2, BOARD_PIXELS / 2);
+        ctx.fillText(winner === 'draw' ? 'Draw' : `${winner} wins`, BOARD_PIXELS / 2, BOARD_PIXELS / 2);
       } else if (paused) {
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
         ctx.fillRect(0, 0, BOARD_PIXELS, BOARD_PIXELS);
@@ -239,153 +134,114 @@ const Checkers = () => {
         ctx.fillText('Paused', BOARD_PIXELS / 2, BOARD_PIXELS / 2);
       }
     },
-    [paused, winner]
+    [board, cursor, hint, moves, paused, selected, winner]
   );
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    let anim;
-    const render = () => {
-      draw(ctx);
-      anim = requestAnimationFrame(render);
-    };
-    render();
-    return () => cancelAnimationFrame(anim);
+    const context = canvasRef.current?.getContext('2d');
+    if (context) draw(context);
   }, [draw]);
 
-  const makeMove = useCallback(
-    (move) => {
-      setHistory((h) => [
-        ...h,
-        { board: cloneBoard(boardRef.current), turn: turnRef.current },
-      ]);
-      const { board: nb, capture } = applyMove(boardRef.current, move);
-      setBoard(nb);
-      boardRef.current = nb;
-      setHintMoves([]);
-      playBeep();
-      const next = turnRef.current === 'red' ? 'black' : 'red';
-      if (capture) {
-        const further = getPieceMoves(nb, move.to[0], move.to[1]).filter((m) => m.captured);
-        if (further.length) {
-          setSelected([move.to[0], move.to[1]]);
-          setMoves(further);
-          return;
-        }
-      }
-      setTurn(next);
-      setSelected(null);
-      setMoves([]);
-      if (!hasMoves(nb, next, requireCapture)) {
-        setWinner(turnRef.current);
-        if (turnRef.current === 'red')
-          setWins((w) => ({ ...w, player: w.player + 1 }));
-        else setWins((w) => ({ ...w, ai: w.ai + 1 }));
-      }
-    },
-    [playBeep, requireCapture]
-  );
-
-  const aiMove = useCallback(() => {
-    let move;
-    if (difficulty === 'easy') {
-      const moves = getAllMoves(boardRef.current, 'black', requireCapture);
-      move = moves[Math.floor(Math.random() * moves.length)];
-    } else if (difficulty === 'medium') {
-      tt.clear();
-      ({ move } = minimax(boardRef.current, 'black', 2, requireCapture));
-    } else {
-      tt.clear();
-      ({ move } = minimax(boardRef.current, 'black', 3, requireCapture));
+  const makeMove = useCallback((move) => {
+    const { next, events } = applyStep(game, move);
+    // Undo returns to the last human decision, before all jumps and the AI reply.
+    if (game.turnState.turn === 'red' && !game.turnState.pendingCaptureFrom) {
+      setHistory((h) => [...h, game]);
     }
-    if (move) makeMove(move);
-    else {
-      setWinner('red');
-      setWins((w) => ({ ...w, player: w.player + 1 }));
+    setGame(next);
+    setHint(null);
+    setSelection(null);
+    playBeep();
+    if (events.winner) {
+      const key = events.winner === 'red' ? 'player' : 'ai';
+      setWins((w) => ({ ...w, [key]: w[key] + 1 }));
+      setWinner(events.winner);
+    } else if (events.draw) {
+      setWinner('draw');
     }
-  }, [makeMove, difficulty, requireCapture]);
+  }, [game, playBeep, setWins]);
 
   useEffect(() => {
-    if (turn === 'black' && !winner && !paused) {
-      const id = setTimeout(aiMove, 400);
-      return () => clearTimeout(id);
-    }
-  }, [turn, winner, paused, aiMove]);
+    if (turn !== 'black' || winner || paused) return;
+    const timer = setTimeout(() => {
+      const move = difficulty === 'easy'
+        ? legal[Math.floor(Math.random() * legal.length)]
+        : chooseMove(game, difficulty === 'medium' ? 2 : 3);
+      if (move) makeMove(move);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [turn, winner, paused, game, legal, difficulty, makeMove]);
 
-  const handleClick = (e) => {
+  const activate = (r, c) => {
     if (paused || winner || turn !== 'red') return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const r = Math.floor(y / TILE);
-    const c = Math.floor(x / TILE);
-    setHintMoves([]);
-    const sel = selectedRef.current;
-    const piece = boardRef.current[r][c];
-    if (sel) {
-      const move = movesRef.current.find((m) => m.to[0] === r && m.to[1] === c);
-      if (move) {
-        makeMove(move);
-        return;
-      }
-    }
-    if (piece && piece.color === 'red') {
-      const all = getAllMoves(boardRef.current, 'red', false);
-      const pieceMoves = getPieceMoves(boardRef.current, r, c, false);
-      const mustCapture = requireCapture && all.some((m) => m.captured);
-      const filtered = mustCapture
-        ? pieceMoves.filter((m) => m.captured)
-        : pieceMoves;
-      setSelected([r, c]);
-      setMoves(filtered);
-    } else {
-      setSelected(null);
-      setMoves([]);
+    setHint(null);
+    const move = moves.find((m) => m.to[0] === r && m.to[1] === c);
+    if (move) {
+      makeMove(move);
+    } else if (!pendingCaptureFrom) {
+      const canSelect = legal.some((m) => m.from[0] === r && m.from[1] === c);
+      setSelection(canSelect ? [r, c] : null);
     }
   };
 
-  const showHint = () => {
-    if (turnRef.current !== 'red' || winner) return;
-    const moves = getAllMoves(boardRef.current, 'red', requireCapture);
-    setHintMoves(moves);
+  const handleClick = (event) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    setCursor(null);
+    activate(
+      Math.floor(8 * (event.clientY - rect.top) / rect.height),
+      Math.floor(8 * (event.clientX - rect.left) / rect.width),
+    );
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const [r, c] = cursor || selected || [5, 0];
+    const targets = {
+      ArrowUp: [Math.max(0, r - 1), c],
+      ArrowDown: [Math.min(7, r + 1), c],
+      ArrowLeft: [r, Math.max(0, c - 1)],
+      ArrowRight: [r, Math.min(7, c + 1)],
+    };
+    if (Object.hasOwn(targets, event.key)) setCursor(targets[event.key]);
+    else if (event.key === 'Enter' || event.key === ' ') activate(r, c);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   const undo = () => {
-    if (!historyRef.current.length) return;
-    const { board: prevBoard, turn: prevTurn } =
-      historyRef.current[historyRef.current.length - 1];
-    const newHist = historyRef.current.slice(0, -1);
-    setHistory(newHist);
-    boardRef.current = prevBoard;
-    setBoard(prevBoard);
-    setTurn(prevTurn);
-    setSelected(null);
-    setMoves([]);
+    if (!history.length) return;
+    if (winner && winner !== 'draw') {
+      const key = winner === 'red' ? 'player' : 'ai';
+      setWins((w) => ({ ...w, [key]: Math.max(0, w[key] - 1) }));
+    }
+    const previous = history[history.length - 1];
+    setGame(previous);
+    setRequireCapture(previous.rules.mode === 'forced');
+    setHistory((h) => h.slice(0, -1));
+    setSelection(null);
     setWinner(null);
-    setHintMoves([]);
+    setHint(null);
   };
 
   const reset = () => {
-    const b = createBoard();
-    setBoard(b);
-    boardRef.current = b;
-    setTurn('red');
-    setSelected(null);
-    setMoves([]);
+    setGame(createGameState(mode));
+    setSelection(null);
     setWinner(null);
     setHistory([]);
-    historyRef.current = [];
-    setHintMoves([]);
+    setHint(null);
   };
 
+  const status = winner === 'draw' ? 'Draw' : winner ? `${winner} wins`
+    : pendingCaptureFrom ? `${turn} must finish the capture.`
+    : `It's ${turn === 'red' ? "Red's" : "Black's"} move.`;
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white p-4">
+    <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white p-4">
       <div className="mb-4 w-full max-w-lg rounded border border-gray-700 bg-gray-900/50 p-3 text-sm">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-300">Match briefing</p>
-        <p className="mt-2">{`It's ${turn === 'red' ? "Red's" : "Black's"} move.`}</p>
-        <p className="mt-2 text-gray-300">Tap the Hint button to highlight a recommended capture sequence.</p>
+        <p className="mt-2" aria-live="polite">{status}</p>
+        <p className="mt-2 text-gray-300">You play red. Tap a piece and a destination, or use the arrow keys and Enter. Hint highlights a legal move.</p>
         {requireCapture && (
           <p className="mt-2 text-gray-300">Forced capture is active.</p>
         )}
@@ -418,21 +274,32 @@ const Checkers = () => {
         width={BOARD_PIXELS}
         height={BOARD_PIXELS}
         onClick={handleClick}
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+        onFocus={() => setCursor(selected || [5, 0])}
+        onBlur={() => setCursor(null)}
         role="img"
         aria-label="Checkers board"
-        className="mb-2"
+        className="mb-2 aspect-square w-full max-w-[400px] shrink-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400"
       />
       <label className="mb-2 text-sm">
         <input
           type="checkbox"
           aria-label="Require capture"
           checked={requireCapture}
-          onChange={(e) => setRequireCapture(e.target.checked)}
+          disabled={Boolean(pendingCaptureFrom || winner)}
+          onChange={(e) => {
+            const required = e.target.checked;
+            setRequireCapture(required);
+            setGame({ ...game, rules: { ...game.rules, mode: required ? 'forced' : 'relaxed' } });
+            setSelection(null);
+            setHint(null);
+          }}
           className="mr-1"
         />
         Require capture
       </label>
-      <div className="space-x-2 mb-2">
+      <div className="mb-2 flex flex-wrap justify-center gap-2">
         <button
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
           onClick={reset}
@@ -442,14 +309,9 @@ const Checkers = () => {
         <button
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
           onClick={undo}
+          disabled={!history.length}
         >
           Undo
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={() => setPaused((p) => !p)}
-        >
-          {paused ? 'Resume' : 'Pause'}
         </button>
         <button
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
@@ -459,7 +321,8 @@ const Checkers = () => {
         </button>
         <button
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={showHint}
+          disabled={Boolean(paused || turn !== 'red' || winner)}
+          onClick={() => setHint(chooseMove(game, 3))}
         >
           Hint
         </button>
@@ -469,10 +332,12 @@ const Checkers = () => {
   );
 };
 
-export default function CheckersApp() {
+export default function CheckersApp({ windowMeta } = {}) {
+  const [paused, setPaused] = useState(false);
+  const isFocused = windowMeta?.isFocused ?? true;
   return (
-    <GameLayout gameId="checkers">
-      <Checkers />
+    <GameLayout gameId="checkers" onPauseChange={setPaused} isFocused={isFocused}>
+      <Checkers paused={paused || !isFocused} />
     </GameLayout>
   );
 }

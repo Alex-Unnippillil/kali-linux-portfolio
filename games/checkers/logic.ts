@@ -222,7 +222,6 @@ const negamax = (
   depth: number,
   alpha: number,
   beta: number,
-  rootTurn: Color,
 ): { score: number; move: Move | null } => {
   const key = serializePosition(
     state.board,
@@ -231,25 +230,23 @@ const negamax = (
     state.rules.mode,
   );
   const repCount = state.positionCounts.get(key) ?? 0;
+  const legal = getLegalMoves(state);
+  if (!legal.length) return { score: -Infinity, move: null };
   if (repCount >= 3 || state.noCaptureMoves >= 40) return { score: 0, move: null };
 
-  const legal = getLegalMoves(state);
-  if (!legal.length) {
-    const score = state.turnState.turn === rootTurn ? -Infinity : Infinity;
-    return { score, move: null };
+  if (depth <= 0) {
+    return { score: evaluateFor(state.board, state.turnState.turn), move: legal[0] };
   }
 
-  if (depth === 0) {
-    return { score: evaluateFor(state.board, rootTurn), move: legal[0] };
-  }
-
-  let bestMove: Move | null = null;
+  let bestMove = legal[0];
   let bestScore = -Infinity;
   for (const move of legal) {
     const { next, events } = applyStep(state, move);
-    const nextDepth = events.turnEnded ? depth - 1 : depth;
-    const child = negamax(next, nextDepth, -beta, -alpha, rootTurn);
-    const score = -child.score;
+    // Scores are relative to the side to move. A jump within a chain
+    // keeps both the player and the search window unchanged.
+    const score = events.turnEnded
+      ? -negamax(next, depth - 1, -beta, -alpha).score
+      : negamax(next, depth, alpha, beta).score;
     if (score > bestScore) {
       bestScore = score;
       bestMove = move;
@@ -262,6 +259,6 @@ const negamax = (
 };
 
 export const chooseMove = (state: GameState, depth: number): Move | null => {
-  const { move } = negamax(state, depth, -Infinity, Infinity, state.turnState.turn);
+  const { move } = negamax(state, depth, -Infinity, Infinity);
   return move ?? null;
 };

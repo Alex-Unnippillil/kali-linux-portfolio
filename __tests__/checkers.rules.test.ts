@@ -1,4 +1,4 @@
-import { applyStep, createGameState, getForcedFromSquares, getLegalMoves } from '../games/checkers/logic';
+import { applyStep, chooseMove, createGameState, getForcedFromSquares, getLegalMoves } from '../games/checkers/logic';
 import { Board, Move, serializePosition } from '../components/apps/checkers/engine';
 
 const emptyBoard = (): Board =>
@@ -25,6 +25,30 @@ const primeState = (
 };
 
 describe('checkers rules', () => {
+  it('chooses a winning capture at either search depth and finishes its chain', () => {
+    const board = emptyBoard();
+    board[2][1] = { color: 'black', king: false };
+    board[3][2] = { color: 'red', king: false };
+    board[5][4] = { color: 'red', king: false };
+    const state = primeState(board, 'black', 'relaxed');
+    for (const depth of [1, 2, 3]) {
+      const first = chooseMove(state, depth);
+      expect(first?.to).toEqual([4, 3]);
+      const { next } = applyStep(state, first!);
+      const last = chooseMove(next, depth);
+      expect(last?.from).toEqual([4, 3]);
+      expect(applyStep(next, last!).events.winner).toBe('black');
+    }
+  });
+
+  it('plays the last legal move even when the next reply guarantees defeat', () => {
+    const board = emptyBoard();
+    board[1][0] = { color: 'black', king: false };
+    board[3][2] = { color: 'red', king: false };
+    const state = primeState(board, 'black');
+    expect(chooseMove(state, 2)).toEqual({ from: [1, 0], to: [2, 1] });
+  });
+
   test('capture priority in forced mode', () => {
     const board = emptyBoard();
     board[5][0] = { color: 'red', king: false };
