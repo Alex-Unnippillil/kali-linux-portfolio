@@ -476,18 +476,20 @@ const stopSpoof = () => {
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full bg-gray-900 text-white p-4 flex flex-col"
+      className="relative flex h-full w-full min-w-0 flex-col overflow-auto bg-gray-900 p-3 text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-11 [&_button]:focus-visible:ring-2"
     >
-      <div className="flex mb-4 space-x-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <input
-          className="flex-1 p-2 rounded text-black"
+          className="min-h-11 min-w-0 grow basis-32 rounded border border-slate-600 bg-slate-800 p-2 text-white placeholder:text-slate-300"
+          aria-label="Victim IP"
           placeholder="Victim IP"
           value={target1}
           onChange={(e) => setTarget1(e.target.value)}
           disabled={running}
         />
         <input
-          className="flex-1 p-2 rounded text-black"
+          className="min-h-11 min-w-0 grow basis-32 rounded border border-slate-600 bg-slate-800 p-2 text-white placeholder:text-slate-300"
+          aria-label="Gateway IP"
           placeholder="Gateway IP"
           value={target2}
           onChange={(e) => setTarget2(e.target.value)}
@@ -495,7 +497,7 @@ const stopSpoof = () => {
         />
         {!running ? (
           <button
-            className="px-4 py-2 bg-green-600 rounded"
+            className="grow basis-24 rounded bg-emerald-700 px-4 py-2 font-medium hover:bg-emerald-600"
             onClick={startSpoof}
             aria-label="start arp spoofing simulation"
           >
@@ -503,7 +505,7 @@ const stopSpoof = () => {
           </button>
         ) : (
           <button
-            className="px-4 py-2 bg-red-600 rounded"
+            className="grow basis-24 rounded bg-red-700 px-4 py-2 font-medium hover:bg-red-600"
             onClick={stopSpoof}
             aria-label="stop arp spoofing simulation"
           >
@@ -511,27 +513,27 @@ const stopSpoof = () => {
           </button>
         )}
       </div>
-      <div className="flex-1 relative flex items-center justify-around">
+      <div className="relative grid grid-cols-3 items-stretch gap-1">
         <div
           ref={attackerRef}
-          className="p-2 bg-gray-800 border border-white rounded text-center"
+          className="min-w-0 rounded border border-slate-600 bg-gray-800 p-1 text-center text-sm"
         >
           <div>Attacker</div>
-          <div className="font-mono text-xs">{attackerMac}</div>
+          <div className="mt-1 break-all font-mono text-[10px] text-slate-300">{attackerMac}</div>
         </div>
         <div
           ref={target1Ref}
-          className="p-2 bg-gray-800 border border-white rounded text-center"
+          className="min-w-0 rounded border border-slate-600 bg-gray-800 p-1 text-center text-sm"
         >
           <div>{target1 || 'Victim'}</div>
-          <div className="font-mono text-xs">{mac1 || '--:--:--:--:--:--'}</div>
+          <div className="mt-1 break-all font-mono text-[10px] text-slate-300">{mac1 || '--:--:--:--:--:--'}</div>
         </div>
         <div
           ref={target2Ref}
-          className="p-2 bg-gray-800 border border-white rounded text-center"
+          className="min-w-0 rounded border border-slate-600 bg-gray-800 p-1 text-center text-sm"
         >
           <div>{target2 || 'Gateway'}</div>
-          <div className="font-mono text-xs">{mac2 || '--:--:--:--:--:--'}</div>
+          <div className="mt-1 break-all font-mono text-[10px] text-slate-300">{mac2 || '--:--:--:--:--:--'}</div>
         </div>
         {running && (
           <svg className="absolute inset-0 pointer-events-none" aria-hidden="true">
@@ -589,7 +591,7 @@ const stopSpoof = () => {
         )}
       </div>
       <div
-        className="mt-4 bg-black text-green-400 p-2 font-mono h-32 overflow-auto"
+        className="mt-4 bg-black text-green-400 min-h-16 max-h-32 overflow-auto p-2 font-mono"
         aria-label="terminal log"
       >
         {logs.map((l, i) => (
@@ -599,10 +601,11 @@ const stopSpoof = () => {
       <div className="mt-4">
         <h2 className="font-semibold">Lab Storyboard</h2>
         <canvas
+          aria-label="Lab storyboard"
           ref={boardRef}
           width={300}
           height={200}
-          className="bg-gray-800 rounded mt-2 cursor-move"
+          className="mt-2 h-auto w-full max-w-[300px] rounded bg-gray-800 cursor-move"
         />
         <div className="mt-2 space-x-2">
           <button
@@ -623,12 +626,12 @@ const stopSpoof = () => {
             <div key={i}>{p}</div>
           ))}
         </div>
-        <div className="flex flex-col md:flex-row md:space-x-8 mt-4">
+        <div className="mt-4 flex flex-wrap justify-around gap-3">
           <div className="flex flex-col items-center">
             <h3 className="mb-2">Before</h3>
             {renderMini(steps[step].before)}
           </div>
-          <div className="flex flex-col items-center mt-4 md:mt-0">
+          <div className="flex flex-col items-center">
             <h3 className="mb-2">After</h3>
             {renderMini(steps[step].after)}
           </div>
@@ -637,10 +640,11 @@ const stopSpoof = () => {
       <div className="mt-4">
         <h2 className="font-semibold">Host Pairs</h2>
         <canvas
+          aria-label="Host pairs diagram"
           ref={canvasRef}
           width={300}
           height={200}
-          className="bg-gray-800 rounded mt-2"
+          className="mt-2 h-auto w-full max-w-[300px] rounded bg-gray-800"
         />
         <div className="text-xs mt-2">
           {flows[flowIndex]
@@ -650,7 +654,7 @@ const stopSpoof = () => {
       </div>
       <div className="mt-4">
         <h2 className="font-semibold">ARP Table</h2>
-        <table className="w-full text-left border-collapse mt-2">
+        <table className="mt-2 w-full table-fixed border-collapse text-left text-xs">
           <caption className="sr-only">Mock ARP entries</caption>
           <thead>
             <tr>
@@ -678,7 +682,7 @@ const stopSpoof = () => {
       </div>
       <div className="mt-4">
         <h2 className="font-semibold">Observed Flows</h2>
-        <table className="w-full text-left border-collapse mt-2">
+        <table className="mt-2 w-full table-fixed border-collapse text-left text-xs">
           <caption className="sr-only">Mock network flows</caption>
           <thead>
             <tr>
@@ -707,7 +711,8 @@ const stopSpoof = () => {
       <div className="mt-4">
         <h2 className="font-semibold">Filter Editor</h2>
         <select
-          className="mt-2 p-1 rounded text-black"
+          aria-label="Filter examples"
+          className="mt-2 min-h-11 max-w-full rounded bg-slate-800 p-2 text-white"
           onChange={(e) => setFilterText(filterExamples[e.target.value])}
         >
           {Object.keys(filterExamples).map((k) => (
@@ -715,7 +720,8 @@ const stopSpoof = () => {
           ))}
         </select>
         <textarea
-          className="w-full h-24 mt-2 p-2 rounded text-black font-mono"
+          aria-label="Filter text"
+          className="mt-2 box-border h-24 w-full max-w-full rounded bg-slate-800 p-2 font-mono text-white"
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
         />

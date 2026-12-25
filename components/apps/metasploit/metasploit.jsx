@@ -462,16 +462,17 @@ const MetasploitApp = ({
   }, [output]);
 
   return (
-    <div className="w-full h-full flex flex-col bg-ub-cool-grey text-white">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-auto bg-ub-cool-grey text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-10 [&_button]:focus-visible:ring-2 [&_input]:min-h-10 [&_select]:min-h-10">
       <SimulationBanner
         toolName="Metasploit"
+        className="[--color-muted:#bae6fd] [--color-text:#f8fafc] [&>span]:shrink-0 [&>span]:whitespace-nowrap"
         message="Module searches and console output are deterministic and stay inside this browser."
       />
       <div className="flex items-center gap-2 px-2 pb-2 text-xs text-white/80">
         <button
           type="button"
           onClick={() => setShowHelp((prev) => !prev)}
-          className="rounded border border-white/10 px-2 py-1 text-xs text-white/80 hover:text-white"
+          className="shrink-0 rounded border border-slate-600 px-2 py-1 text-xs text-white/90 hover:bg-slate-800"
           aria-expanded={showHelp}
         >
           {showHelp ? 'Hide' : 'About this tool'}
@@ -501,7 +502,7 @@ const MetasploitApp = ({
       <div className="flex flex-wrap items-center gap-2 px-2 pb-2 text-xs text-white/80">
         <span className="font-semibold uppercase tracking-wide">Scenario lab</span>
         <select
-          className="bg-ub-grey text-white p-1 rounded"
+          className="min-w-0 max-w-full rounded border border-slate-600 bg-ub-grey p-1 text-white"
           value={activeScenarioId}
           onChange={(e) => setActiveScenarioId(e.target.value)}
           aria-label="Select Metasploit scenario"
@@ -520,7 +521,7 @@ const MetasploitApp = ({
         </button>
         <button
           onClick={runScenario}
-          className="px-2 py-1 bg-ub-orange rounded text-black"
+          className="px-2 py-1 bg-sky-700 rounded text-white"
         >
           Run Guided Steps
         </button>
@@ -528,9 +529,9 @@ const MetasploitApp = ({
           <span className="text-white/70">{activeScenario.intro}</span>
         )}
       </div>
-      <div className="flex p-2">
+      <div className="flex flex-wrap gap-2 p-2">
         <input
-          className="flex-grow bg-ub-grey text-white p-1 rounded"
+          className="min-w-0 grow basis-36 rounded border border-slate-600 bg-ub-grey px-2 py-1 text-white placeholder:text-slate-300"
           value={command}
           onChange={(e) => setCommand(e.target.value)}
           onKeyDown={(e) => {
@@ -542,20 +543,20 @@ const MetasploitApp = ({
         />
         <button
           onClick={runCommand}
-          className="ml-2 px-2 py-1 bg-ub-orange rounded"
+          className="rounded bg-sky-700 px-3 py-1 text-white"
         >
           Run
         </button>
         <button
           onClick={runDemo}
-          className="ml-2 px-2 py-1 bg-green-600 text-black rounded"
+          className="rounded bg-emerald-700 px-2 py-1 text-white"
         >
           Run Demo
         </button>
       </div>
-      <div className="flex p-2">
+      <div className="flex min-w-0 flex-wrap items-start gap-3 p-2">
         <aside
-          className="w-40 pr-2 border-r space-y-1.5 text-xs"
+          className="min-w-0 grow basis-28 space-y-1.5 rounded border border-slate-700 p-2 text-xs"
           style={{ borderColor: 'var(--color-primary)' }}
         >
           <h3 className="text-sm font-bold">Sessions</h3>
@@ -581,10 +582,10 @@ const MetasploitApp = ({
             <p className="text-xs">No sessions</p>
           )}
         </aside>
-        <div className="flex-1 px-2">
-          <div className="flex mb-2">
+        <div className="min-w-0 grow-[4] basis-80">
+          <div className="mb-2 flex flex-wrap gap-2">
             <input
-              className="flex-grow bg-ub-grey text-white p-1 rounded"
+              className="min-w-0 grow basis-36 rounded border border-slate-600 bg-ub-grey px-2 py-1 text-white placeholder:text-slate-300"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search modules"
@@ -592,7 +593,7 @@ const MetasploitApp = ({
               spellCheck={false}
             />
             <select
-              className="ml-2 bg-ub-grey text-white p-1 rounded"
+              className="min-w-0 max-w-full rounded border border-slate-600 bg-ub-grey p-1 text-white"
               value={searchField}
               onChange={(e) => setSearchField(e.target.value)}
               aria-label="Search field"
@@ -620,7 +621,7 @@ const MetasploitApp = ({
           <div className="mt-4">
             <div className="mb-2">
               <select
-                className="bg-ub-grey text-white p-1 rounded"
+                className="min-w-0 max-w-full rounded border border-slate-600 bg-ub-grey p-1 text-white"
                 value={selectedTag}
                 onChange={(e) => setSelectedTag(e.target.value)}
                 aria-label="Filter by tag"
@@ -635,7 +636,7 @@ const MetasploitApp = ({
             </div>
             <div className="mb-2">
               <select
-                className="bg-ub-grey text-white p-1 rounded"
+                className="min-w-0 max-w-full rounded border border-slate-600 bg-ub-grey p-1 text-white"
                 value={selectedPlatform}
                 onChange={(e) => setSelectedPlatform(e.target.value)}
                 aria-label="Filter by platform"
@@ -650,7 +651,7 @@ const MetasploitApp = ({
             </div>
             <div className="mb-2">
               <input
-                className="bg-ub-grey text-white p-1 rounded w-full"
+                className="w-full rounded border border-slate-600 bg-ub-grey p-2 text-white placeholder:text-slate-300"
                 value={cveFilter}
                 onChange={(e) => setCveFilter(e.target.value)}
                 placeholder="Filter by CVE"
@@ -658,13 +659,13 @@ const MetasploitApp = ({
                 spellCheck={false}
               />
             </div>
-            <div className="flex flex-wrap mb-2">
+            <div className="mb-3 flex flex-wrap gap-2">
               {severities.map((s) => (
                 <button
                   key={s}
                   onClick={() => setSelectedSeverity(s)}
                   aria-pressed={selectedSeverity === s}
-                  className={`px - 2 py - 1 rounded - full text - xs font - bold mr - 2 mb - 2 focus: outline - none ${severityStyles[s]} ${selectedSeverity === s
+                  className={`rounded-md px-2 py-1 text-xs font-semibold focus-visible:outline focus-visible:outline-2 ${severityStyles[s]} ${selectedSeverity === s
                       ? 'ring-2 ring-white motion-safe:transition-transform motion-safe:duration-300 motion-safe:scale-110 motion-reduce:transition-none motion-reduce:scale-100'
                       : ''
                     } `}
@@ -678,28 +679,28 @@ const MetasploitApp = ({
                 <h3 className="text-sm font-bold capitalize">{type}</h3>
                 <div
                   style={animationStyle}
-                  className="grid grid-cols-2 gap-2 max-h-32 overflow-auto text-xs"
+                  className="mt-1 grid max-h-56 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2 overflow-auto text-xs"
                 >
                   {(modulesByType[type] || []).map((m) => (
                     <button
                       key={m.name}
                       type="button"
                       onClick={() => showModule(m)}
-                      aria-label={`Select module $ { m.name } `}
-                      className="p-2 text-left bg-ub-grey rounded flex"
+                      aria-label={`Select module ${m.name}`}
+                      className="flex min-w-0 rounded border border-slate-700 bg-ub-grey p-2 text-left hover:border-sky-400"
                     >
                       <svg
-                        className="w-6 h-6 mr-2"
+                        className="mr-2 h-3 w-3 shrink-0 text-slate-500"
                         viewBox="0 0 24 24"
                         fill="currentColor"
                         aria-hidden="true"
                       >
                         <circle cx="12" cy="12" r="10" />
                       </svg>
-                      <div>
-                        <div className="flex items-center mb-1">
+                      <div className="min-w-0">
+                        <div className="mb-1 flex flex-wrap items-center gap-1">
                           <span
-                            className={`px - 1 rounded mr - 1 ${severityStyles[m.severity]} `}
+                            className={`rounded px-1 ${severityStyles[m.severity]} `}
                           >
                             {m.severity}
                           </span>
@@ -716,7 +717,7 @@ const MetasploitApp = ({
           <div className="mt-4">
             <button
               onClick={startReplay}
-              className="px-2 py-1 bg-ub-orange rounded text-black"
+              className="px-2 py-1 bg-sky-700 rounded text-white"
             >
               Replay Mock Exploit
             </button>
@@ -778,7 +779,7 @@ const MetasploitApp = ({
             )}
           </div>
         </div>
-        <aside className="w-1/3 bg-ub-grey p-2 overflow-auto text-xs">
+        <aside className="min-w-0 grow basis-56 overflow-auto rounded bg-ub-grey p-2 text-xs">
           {selectedModule ? (
             <>
               <h3 className="font-bold mb-1">{selectedModule.name}</h3>

@@ -94,14 +94,14 @@ export default function ReportTemplates() {
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-2 mb-2">
+    <div className="flex min-h-52 min-w-0 flex-1 flex-col">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <label htmlFor="template">Template</label>
         <select
           id="template"
           value={templateKey}
           onChange={(e) => setTemplate(e.target.value)}
-          className="bg-gray-800 px-2 py-1"
+          className="min-h-11 min-w-0 grow basis-36 rounded bg-gray-800 px-2 py-1"
         >
           {Object.entries(templateData).map(([key, t]) => (
             <option key={key} value={key}>
@@ -128,16 +128,17 @@ export default function ReportTemplates() {
         {report}
       </pre>
       {showDialog && (
-        <dialog open className="p-4 bg-gray-800 text-white rounded max-w-md">
+        <dialog open className="max-h-full w-full max-w-md overflow-auto rounded bg-gray-800 p-4 text-white">
           <p className="mb-2">Import templates (JSON)</p>
-          <input type="file" accept="application/json" onChange={handleImport} />
+          <input aria-label="Import templates (JSON)" type="file" accept="application/json" onChange={handleImport} />
           <p className="mt-4 mb-2">Share templates</p>
           <textarea
+            aria-label="Share templates"
             readOnly
             value={shareJson}
-            className="w-full h-40 p-1 text-black"
+            className="h-40 w-full rounded bg-gray-900 p-2 text-white"
           />
-          <div className="flex gap-2 mt-2">
+          <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={copyShare}

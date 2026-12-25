@@ -495,8 +495,8 @@ const ReconNG = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-gray-900 text-white p-4">
-      <div className="flex gap-2 mb-2">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-auto bg-gray-900 p-3 text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-11 [&_button]:rounded [&_button]:focus-visible:ring-2 [&_input]:max-w-full">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         {workspaces.map((ws, i) => (
           <button
             key={ws.name}
@@ -507,7 +507,7 @@ const ReconNG = () => {
             {ws.name}
           </button>
         ))}
-        <button type="button" onClick={addWorkspace} className="px-2 py-1 bg-green-700">
+        <button type="button" onClick={addWorkspace} aria-label="Add workspace" className="min-w-11 bg-green-700 px-2 py-1">
           +
         </button>
         <button
@@ -518,7 +518,7 @@ const ReconNG = () => {
           Reset Session
         </button>
       </div>
-      <div className="flex gap-2 mb-4">
+      <div className="mb-3 flex flex-wrap gap-2 border-b border-slate-700 pb-3 [&_button]:grow">
         <button
           type="button"
           onClick={() => setView('run')}
@@ -557,11 +557,12 @@ const ReconNG = () => {
       </div>
       {view === 'run' && (
         <>
-          <div className="flex gap-2 mb-2">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
             <select
               value={selectedModule}
               onChange={(e) => setSelectedModule(e.target.value)}
-              className="bg-gray-800 px-2 py-1"
+              aria-label="Recon-ng module"
+              className="min-h-11 min-w-0 grow basis-40 rounded border border-slate-600 bg-gray-800 px-2 py-1"
             >
               {allModules.map((m) => (
                 <option key={m} value={m}>
@@ -574,21 +575,21 @@ const ReconNG = () => {
               value={target}
               onChange={(e) => setTarget(e.target.value)}
               placeholder="Target"
-              className="flex-1 bg-gray-800 px-2 py-1"
+              className="min-h-11 min-w-0 grow basis-32 rounded border border-slate-600 bg-gray-800 px-2 py-1 placeholder:text-slate-300"
               aria-label="Recon-ng target"
             />
-            <span className="rounded border border-emerald-400/30 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-200">
+            <span className="whitespace-nowrap rounded border border-emerald-400/30 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-200">
               Offline demo data
             </span>
             <button
               type="button"
               onClick={runModule}
-              className="bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded"
+              className="grow basis-20 rounded bg-blue-600 px-3 py-1 font-semibold hover:bg-blue-500"
             >
               Run
             </button>
           </div>
-          <pre className="flex-1 bg-black p-2 overflow-auto whitespace-pre-wrap mb-2">{output}</pre>
+          <pre className="mb-2 min-h-32 flex-1 overflow-auto whitespace-pre-wrap rounded bg-black p-2">{output}</pre>
           {currentWorkspace.graph.length > 0 && (
             <div
               className="bg-black p-2 mb-2"
@@ -611,7 +612,7 @@ const ReconNG = () => {
           {Object.entries(currentWorkspace.entities).map(([type, set]) => (
             <div key={type} className="mb-2">
               <h3 className={`font-bold ${type === 'ip' ? 'uppercase' : 'capitalize'}`}>{type}</h3>
-              <table className="w-full text-sm">
+              <table className="w-full table-fixed text-sm">
                 <tbody>
                   {Array.from(set).map((label) => (
                     <tr key={label}>
@@ -623,7 +624,7 @@ const ReconNG = () => {
             </div>
           ))}
           {currentWorkspace.graph.length > 0 && (
-            <div className="flex gap-2 mt-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" onClick={exportCSV} className="bg-gray-800 px-2 py-1">
                 Export CSV
               </button>
@@ -657,7 +658,7 @@ const ReconNG = () => {
       )}
       {view === 'reports' && <ReportTemplates />}
       {view === 'settings' && (
-        <div className="flex-1 overflow-auto">
+        <div className="min-h-40 flex-1 overflow-auto">
           {allModules.map((m) => (
             <div key={m} className="mb-2">
               <label className="block mb-1">{`${m} API Key`}</label>
@@ -666,7 +667,7 @@ const ReconNG = () => {
                   type={showApiKeys[m] ? 'text' : 'password'}
                   value={apiKeys[m] || ''}
                   onChange={(e) => setApiKeys({ ...apiKeys, [m]: e.target.value })}
-                  className="flex-1 bg-gray-800 px-2 py-1"
+                  className="min-h-11 min-w-0 grow basis-32 rounded border border-slate-600 bg-gray-800 px-2 py-1 placeholder:text-slate-300"
                   placeholder={`${m} API Key`}
                   aria-label={`${m} API key`}
                 />
@@ -688,7 +689,7 @@ const ReconNG = () => {
         <ul className="list-disc pl-5">
           {marketplace.map((m) => (
             <li key={m} className="mb-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span>{m}</span>
                 <input
                   type="text"
