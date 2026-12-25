@@ -15,6 +15,49 @@ describe('Shoe mechanics', () => {
 });
 
 describe('Game actions', () => {
+  test.each([0, -1, NaN, Infinity, 0.5])('invalid stake %s leaves bankroll intact', (stake) => {
+    const game = new BlackjackGame({ bankroll: 1000 });
+    expect(() => game.startRound(stake)).toThrow();
+    expect(game.bankroll).toBe(1000);
+  });
+
+  test('draws lock opening actions and the active wager', () => {
+    const game = new BlackjackGame({ bankroll: 1000 });
+    game.startRound(100, ['5','5','7','10','2'].map(card));
+    game.hit();
+    expect(() => game.double()).toThrow();
+    expect(() => game.split()).toThrow();
+    expect(() => game.startRound(100)).toThrow();
+    expect(game.bankroll).toBe(900);
+    expect(game.playerHands[0].cards).toHaveLength(3);
+  });
+
+  test('split 21 pays even money and settlement is idempotent', () => {
+    const game = new BlackjackGame({ bankroll: 1000 });
+    game.startRound(100, ['A','A','7','10','K','K'].map(card));
+    game.split();
+    game.stand();
+    game.stand();
+    expect(game.bankroll).toBe(1200);
+    game.dealerPlayAndSettle();
+    expect(game.bankroll).toBe(1200);
+    expect(game.history).toHaveLength(1);
+  });
+
+  test('dealer natural beats a drawn 21', () => {
+    const game = new BlackjackGame({ bankroll: 1000 });
+    game.startRound(100, ['5','6','A','K','10'].map(card));
+    game.hit();
+    game.stand();
+    expect(game.bankroll).toBe(900);
+  });
+
+  test('aces counted as one follow hard strategy, and paired eights split before surrender', () => {
+    expect(basicStrategy(['A','5','10'].map(card), card('6'))).toBe('stand');
+    expect(basicStrategy(['A','5'].map(card), card('10'), { canSurrender: true })).toBe('hit');
+    expect(basicStrategy(['8','8'].map(card), card('10'), { canSplit: true, canSurrender: true })).toBe('split');
+  });
+
   test('hit and bust', () => {
     const game = new BlackjackGame({ decks: 1, bankroll: 1000 });
     const deck = [card('10'), card('6'), card('9'), card('7'), card('9')];

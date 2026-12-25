@@ -13,6 +13,21 @@ describe('Blackjack UI', () => {
     expect(screen.getByText(/Bet: 0/)).toBeInTheDocument();
   });
 
+  test('each action executes once, updates visible cards and permits repeat betting', () => {
+    const deck = ['2','3','8','10','5','K'].map(card);
+    render(<React.StrictMode><Blackjack testDeck={deck} windowMeta={{ isFocused: true }} /></React.StrictMode>);
+    fireEvent.click(screen.getByLabelText('Add 1 chip'));
+    fireEvent.click(screen.getByText('Deal'));
+    fireEvent.click(screen.getByText('Hit'));
+    expect(screen.getByText('Double')).toBeDisabled();
+    expect(screen.getByText('Surrender')).toBeDisabled();
+    fireEvent.click(screen.getByText('Stand'));
+    expect(screen.getByText(/Results: P1 LOSE/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Repeat 1'));
+    fireEvent.click(screen.getByText('Deal'));
+    expect(screen.getByText('Hit')).toBeInTheDocument();
+  });
+
   test('insurance button only appears when dealer shows an ace', () => {
     const deckWithAce = [card('10'), card('9'), card('A'), card('5')];
     render(<Blackjack testDeck={deckWithAce} windowMeta={{ isFocused: true }} />);

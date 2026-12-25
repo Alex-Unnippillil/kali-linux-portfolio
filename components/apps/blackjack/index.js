@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useReducer, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { logEvent } from '../../../utils/analytics';
 import GameLayout from '../GameLayout';
 import VirtualPad from '../Games/common/VirtualPad';
@@ -112,7 +112,8 @@ const BetChips = ({ amount }) => {
     if (!prefersReduced.current && stackRef.current) {
       const last = stackRef.current.lastElementChild;
       if (last) {
-        requestAnimationFrame(() => last.classList.add('chip-pop'));
+        const frame = requestAnimationFrame(() => last.classList.add('chip-pop'));
+        return () => cancelAnimationFrame(frame);
       }
     }
   }, [chips]);
@@ -136,39 +137,6 @@ const BetChips = ({ amount }) => {
       ))}
     </div>
   );
-};
-
-// simple reducer so that game actions can be dispatched and extended easily
-const gameReducer = (state, action) => {
-  const game = state.gameRef.current;
-  try {
-    switch (action.type) {
-      case 'hit':
-        game.hit();
-        break;
-      case 'stand':
-        game.stand();
-        logEvent({ category: 'Blackjack', action: 'stand' });
-        break;
-      case 'double':
-        game.double();
-        logEvent({ category: 'Blackjack', action: 'double' });
-        break;
-      case 'split':
-        game.split();
-        logEvent({ category: 'Blackjack', action: 'split' });
-        break;
-      case 'surrender':
-        game.surrender();
-        break;
-      default:
-        break;
-    }
-  } catch (e) {
-    state.setMessage(e.message);
-  }
-  // trigger re-render by bumping version
-  return { ...state, version: state.version + 1 };
 };
 
 const Blackjack = ({ windowMeta, testDeck } = {}) => {
@@ -262,17 +230,12 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
     settingsRef.current = { penetration, deckCount, hitSoft17 };
   }, [penetration, deckCount, hitSoft17]);
 
-  const [, dispatch] = useReducer(gameReducer, {
-    gameRef,
-    setMessage,
-    version: 0,
-  });
-
   const bankroll = gameRef.current.bankroll;
-  const inPlay = playerHands.length
+  const roundActive = current < playerHands.length;
+  const inPlay = roundActive
     ? playerHands.reduce((sum, hand) => sum + hand.bet, 0)
     : 0;
-  const reservedBet = playerHands.length === 0 ? bet : 0;
+  const reservedBet = roundActive ? 0 : bet;
   const availableBankroll = Math.max(0, bankroll - reservedBet);
   const totalBankroll = bankroll + inPlay;
   const maxBet = Math.floor(bankroll);
@@ -347,6 +310,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
     setShowInsurance(false);
     setStats(gameRef.current.stats);
     setShuffling(false);
+    setDealerPeeking(false);
     setRunningCount(gameRef.current.shoe.runningCount);
     setShoeComposition({ ...gameRef.current.shoe.composition });
     setHistory([]);
@@ -424,6 +388,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
       presetDeckRef.current = null;
       gameRef.current.startRound(bet, preset, 1);
       setLastBet(bet);
+      setBet(0);
       logEvent({ category: 'Blackjack', action: 'hand_start', value: bet });
       setMessage('');
       setShowInsurance(gameRef.current.dealerHand[0].value === 'A');
@@ -451,12 +416,22 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
   const act = useCallback(
     (type) => {
       if (paused) return;
+      const game = gameRef.current;
+      if (!game.currentHand()) return;
       const rec = recommended();
+      // Mutate the shoe once per user action, before copying its new state for React.
+      // A React reducer may run twice in Strict Mode and cannot safely draw cards.
+      try {
+        game[type]();
+      } catch (error) {
+        setMessage(error.message);
+        return;
+      }
+      logEvent({ category: 'Blackjack', action: type });
       if (rec && rec !== type) {
         logEvent({ category: 'Blackjack', action: 'deviation', label: `${rec}->${type}` });
       }
       setShowInsurance(false);
-      dispatch({ type });
       setMessage('');
       update();
       if (type === 'hit' || type === 'double' || type === 'split') {
@@ -503,7 +478,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
 
   useEffect(() => {
     gameRef.current.shoe.penetration = penetration;
-    gameRef.current.shoe.shufflePoint = Math.floor(gameRef.current.shoe.cards.length * penetration);
+    gameRef.current.shoe.shufflePoint = Math.floor(gameRef.current.shoe.decks * 52 * penetration);
   }, [penetration]);
 
   useEffect(() => {
@@ -512,6 +487,10 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
 
   useEffect(() => {
     return () => {
+      if (audioRef.current) {
+        audioRef.current.close().catch(() => {});
+        audioRef.current = null;
+      }
       if (shuffleTimeoutRef.current) {
         clearTimeout(shuffleTimeoutRef.current);
       }
@@ -528,7 +507,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
       const key = e.key;
       const lowerKey = key.toLowerCase();
       let handled = false;
-      if (playerHands.length === 0 && bet >= 0) {
+      if (!roundActive) {
         if (lowerKey === mapping.chip1.toLowerCase()) {
           adjustBet(CHIP_VALUES[0]);
           handled = true;
@@ -550,7 +529,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
           handled = true;
         }
       }
-      if (playerHands.length > 0) {
+      if (roundActive) {
         if (lowerKey === mapping.hit.toLowerCase()) {
           act('hit');
           handled = true;
@@ -578,7 +557,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [act, adjustBet, bet, isFocused, mapping, paused, playerHands.length, practice, start]);
+  }, [act, adjustBet, bet, isFocused, mapping, paused, roundActive, practice, start]);
 
   const bustProbabilities = useMemo(
     () => playerHands.map((hand) => calculateBustProbability(hand.cards, shoeComposition)),
@@ -651,7 +630,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
     if (hand.surrendered) return 'Surrender';
     if (hand.busted) return 'Bust';
     const total = handValue(hand.cards);
-    const blackjack = hand.cards.length === 2 && total === 21 && hand.result === 'win';
+    const blackjack = !hand.fromSplit && hand.cards.length === 2 && total === 21 && hand.result === 'win';
     if (blackjack) return 'Blackjack';
     if (hand.result === 'win') return 'Win';
     if (hand.result === 'push') return 'Push';
@@ -662,19 +641,20 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
   const recentHistory = useMemo(() => history.slice(-5).reverse(), [history]);
 
   const actionState = (hand) => ({
-    hit: !hand.finished,
+    hit: !hand.finished && handValue(hand.cards) < 21,
     stand: !hand.finished,
     double:
       hand.cards.length === 2 &&
       !hand.finished &&
       !hand.doubled &&
+      handValue(hand.cards) < 21 &&
       gameRef.current.bankroll >= hand.bet,
     split:
       hand.cards.length === 2 &&
       !hand.finished &&
       cardValue(hand.cards[0]) === cardValue(hand.cards[1]) &&
       gameRef.current.bankroll >= hand.bet,
-    surrender: hand.cards.length === 2 && !hand.finished && !hand.surrendered,
+    surrender: hand.cards.length === 2 && handValue(hand.cards) < 21 && !hand.finished && !hand.surrendered,
   });
 
   const currentHand = playerHands[current];
@@ -802,7 +782,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
   const handlePadDirection = useCallback(
     ({ x, y }) => {
       if (practice || paused) return;
-      if (playerHands.length === 0) {
+      if (!roundActive) {
         if (x > 0) adjustBet(1);
         if (x < 0) adjustBet(-1);
         if (y > 0) adjustBet(-5);
@@ -817,13 +797,13 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
       else if (currentActions?.double && x > 0) act('double');
       else if (currentActions?.surrender && x < 0) act('surrender');
     },
-    [act, adjustBet, bet, currentActions, paused, playerHands.length, practice, start],
+    [act, adjustBet, bet, currentActions, paused, roundActive, practice, start],
   );
 
   const handlePadButton = useCallback(
     (button) => {
       if (practice || paused) return;
-      if (playerHands.length === 0) {
+      if (!roundActive) {
         if (button === 'A' && bet > 0) start();
         if (button === 'B') adjustBet(5);
         return;
@@ -831,7 +811,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
       if (button === 'A' && currentActions?.hit) act('hit');
       else if (button === 'B' && currentActions?.stand) act('stand');
     },
-    [act, adjustBet, bet, currentActions, paused, playerHands.length, practice, start],
+    [act, adjustBet, bet, currentActions, paused, roundActive, practice, start],
   );
 
   const practiceView = (
@@ -856,7 +836,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
             <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
               Bankroll: {totalBankroll}
             </div>
-            {playerHands.length === 0 ? (
+            {!roundActive ? (
               <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
                 Reserved: {reservedBet}
               </div>
@@ -944,7 +924,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
               <span>{(penetration * 100).toFixed(0)}%</span>
             </label>
           </div>
-          {playerHands.length === 0 ? (
+          {!roundActive ? (
             <div className="flex w-full max-w-xl flex-col items-center gap-3">
               <div className="flex flex-wrap items-center justify-center gap-3" aria-live="polite" role="status">
                 <span>
@@ -985,7 +965,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                   <button
                     key={v}
                     type="button"
-                    className={`chip transition ${CHIP_COLORS[v]} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus ${bet + v > maxBet
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-full border-2 border-current transition ${CHIP_COLORS[v]} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus ${bet + v > maxBet
                         ? 'cursor-not-allowed opacity-40'
                         : 'hover:scale-105 hover:bg-kali-primary hover:text-kali-inverse hover:shadow-[0_0_18px_rgba(15,148,210,0.45)]'
                       }`}
@@ -1038,8 +1018,14 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                   Deal
                 </button>
               </div>
+              {maxBet < minBet && (
+                <button type="button" className={`${CONTROL_BUTTON_BASE} px-3 py-2`} onClick={resetGame}>
+                  Restart with 1,000 chips
+                </button>
+              )}
             </div>
-          ) : (
+          ) : null}
+          {dealerHand.length > 0 && (
             <div className="flex w-full max-w-xl flex-col items-center gap-2 text-center">
               <div className="text-sm uppercase tracking-wide text-kali-control">Dealer</div>
               {renderHand({
@@ -1116,17 +1102,19 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
               </div>
             );
           })}
-          {showInsurance && current < playerHands.length && (
+          {showInsurance && roundActive && (
             <button
               type="button"
               className={`${CONTROL_BUTTON_BASE} px-3 py-1 text-sm font-medium`}
               onClick={takeInsurance}
+              disabled={gameRef.current.bet < 2 || bankroll < Math.floor(gameRef.current.bet / 2)}
             >
               Take Insurance
             </button>
           )}
           <div className="mt-2 text-center text-base sm:text-lg" aria-live="polite" role="status">
             {displayMessage}
+            {showInsurance && gameRef.current.bet < 2 && ' Insurance requires a wager of at least two chips.'}
           </div>
           {roundSummary && (
             <div className="text-center text-xs uppercase tracking-wide text-kali-control">

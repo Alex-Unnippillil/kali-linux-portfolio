@@ -22,6 +22,8 @@ const shuffleArray = (array) => {
 
 export class Shoe {
   constructor(decks = 6, penetration = 0.75) {
+    if (!Number.isSafeInteger(decks) || decks < 1 || decks > 8) throw new Error('Invalid deck count');
+    if (!Number.isFinite(penetration) || penetration <= 0 || penetration > 1) throw new Error('Invalid penetration');
     this.decks = decks;
     this.penetration = penetration;
     this.shuffleCount = 0;
@@ -36,7 +38,7 @@ export class Shoe {
       this.cards.push(...buildDeck());
     }
     shuffleArray(this.cards);
-    this.shufflePoint = Math.floor(this.cards.length * this.penetration);
+    this.shufflePoint = Math.max(2, Math.floor(this.cards.length * this.penetration));
     this.dealt = 0;
     this.shuffleCount += 1;
     this.runningCount = 0;
@@ -48,8 +50,9 @@ export class Shoe {
     this.draw();
   }
 
-  draw() {
-    if (this.dealt >= this.shufflePoint || this.cards.length === 0) {
+  draw(inRound = false) {
+    // The cut card calls for a shuffle before the next round, never mid-hand.
+    if ((!inRound && this.dealt >= this.shufflePoint) || this.cards.length === 0) {
       this.shuffle();
     }
     this.dealt += 1;
@@ -116,9 +119,9 @@ export function basicStrategy(playerCards, dealerUpCard, options = {}) {
   const values = playerCards.map((c) => c.value);
   const total = handValue(playerCards);
   const pair = values.length === 2 && cardValue(playerCards[0]) === cardValue(playerCards[1]);
-  const soft = values.includes('A') && total <= 21;
+  const soft = isSoft(playerCards);
 
-  if (canSurrender) {
+  if (canSurrender && !soft && !(pair && canSplit && values[0] === '8')) {
     if (total === 16 && [9, 10, 11].includes(up)) return 'surrender';
     if (total === 15 && up === 10) return 'surrender';
   }
@@ -130,10 +133,6 @@ export function basicStrategy(playerCards, dealerUpCard, options = {}) {
     if (v === 6 && up >= 2 && up <= 6) return 'split';
     if (v === 9 && [2, 3, 4, 5, 6, 8, 9].includes(up)) return 'split';
     if (v === 4 && [5, 6].includes(up)) return 'split';
-    if (v === 2 && [2, 3, 4, 5, 6, 7].includes(up)) return 'split';
-    if (v === 3 && [2, 3, 4, 5, 6, 7].includes(up)) return 'split';
-    if (v === 7 && [2, 3, 4, 5, 6, 7].includes(up)) return 'split';
-    if (v === 6 && [2, 3, 4, 5, 6].includes(up)) return 'split';
     if (v === 5) {
       // treat as hard 10
       if (canDouble && up >= 2 && up <= 9) return 'double';
@@ -142,7 +141,10 @@ export function basicStrategy(playerCards, dealerUpCard, options = {}) {
   }
 
   if (soft) {
-    if (total <= 17) return canDouble && up >= 3 && up <= 6 ? 'double' : 'hit';
+    if (total <= 17) {
+      const minimum = total <= 14 ? 5 : total <= 16 ? 4 : 3;
+      return canDouble && up >= minimum && up <= 6 ? 'double' : 'hit';
+    }
     if (total === 18) {
       if (canDouble && up >= 3 && up <= 6) return 'double';
       if (up >= 9 || up === 11) return 'hit';
@@ -179,10 +181,17 @@ export class BlackjackGame {
     this.insuranceBet = 0;
     this.dealerBlackjack = false;
     this.insuranceResolved = false;
+    this.settled = false;
   }
 
   startRound(bet, presetDeck, hands = 1) {
+    if (this.currentHand()) throw new Error('Finish the current round first');
+    if (!Number.isSafeInteger(bet) || bet <= 0) throw new Error('Invalid bet');
+    if (!Number.isSafeInteger(hands) || hands < 1 || 2 * (hands + 1) > this.shoe.decks * 52 - 1) throw new Error('Invalid hand count');
     if (bet * hands > this.bankroll) throw new Error('Bet exceeds bankroll');
+    if (this.shoe.dealt >= this.shoe.shufflePoint || this.shoe.cards.length < 2 * (hands + 1)) {
+      this.shoe.shuffle();
+    }
     this.resetRound();
     this.bet = bet;
     this.bankroll -= bet * hands;
@@ -191,13 +200,13 @@ export class BlackjackGame {
       this.shoe.cards = this.shoe.cards.concat(presetDeck.slice().reverse());
     }
     const players = Array.from({ length: hands }, () => ({
-      cards: [this.shoe.draw(), this.shoe.draw()],
+      cards: [this.shoe.draw(true), this.shoe.draw(true)],
       bet,
       finished: false,
       doubled: false,
       surrendered: false,
     }));
-    const dealer = [this.shoe.draw(), this.shoe.draw()];
+    const dealer = [this.shoe.draw(true), this.shoe.draw(true)];
     this.playerHands = players;
     this.dealerHand = dealer;
     this.dealerBlackjack = handValue(dealer) === 21;
@@ -210,7 +219,8 @@ export class BlackjackGame {
 
   hit() {
     const hand = this.currentHand();
-    hand.cards.push(this.shoe.draw());
+    if (!hand || hand.finished || handValue(hand.cards) >= 21) throw new Error('Cannot hit');
+    hand.cards.push(this.shoe.draw(true));
     if (handValue(hand.cards) > 21) {
       hand.finished = true;
       hand.busted = true;
@@ -220,17 +230,21 @@ export class BlackjackGame {
 
   stand() {
     const hand = this.currentHand();
+    if (!hand || hand.finished) throw new Error('Cannot stand');
     hand.finished = true;
     this.nextHand();
   }
 
   double() {
     const hand = this.currentHand();
+    if (!hand || hand.finished || hand.cards.length !== 2 || handValue(hand.cards) >= 21) {
+      throw new Error('Cannot double');
+    }
     if (this.bankroll < hand.bet) throw new Error('Not enough bankroll');
     this.bankroll -= hand.bet;
     hand.bet *= 2;
     hand.doubled = true;
-    hand.cards.push(this.shoe.draw());
+    hand.cards.push(this.shoe.draw(true));
     hand.finished = true;
     if (handValue(hand.cards) > 21) hand.busted = true;
     this.nextHand();
@@ -238,19 +252,21 @@ export class BlackjackGame {
 
   split() {
     const hand = this.currentHand();
+    if (!hand || hand.finished || hand.cards.length !== 2) throw new Error('Cannot split');
     const card1 = hand.cards[0];
     const card2 = hand.cards[1];
     if (cardValue(card1) !== cardValue(card2)) throw new Error('Cannot split');
     if (this.bankroll < hand.bet) throw new Error('Not enough bankroll');
     this.bankroll -= hand.bet;
-    const newHand = { cards: [card2, this.shoe.draw()], bet: hand.bet, finished: false, doubled: false, surrendered: false };
-    hand.cards = [card1, this.shoe.draw()];
+    hand.fromSplit = true;
+    const newHand = { fromSplit: true, cards: [card2, this.shoe.draw(true)], bet: hand.bet, finished: false, doubled: false, surrendered: false };
+    hand.cards = [card1, this.shoe.draw(true)];
     this.playerHands.splice(this.current + 1, 0, newHand);
   }
 
   surrender() {
     const hand = this.currentHand();
-    if (hand.cards.length !== 2 || hand.finished) throw new Error('Cannot surrender');
+    if (!hand || hand.cards.length !== 2 || hand.finished || handValue(hand.cards) >= 21) throw new Error('Cannot surrender');
     hand.finished = true;
     hand.surrendered = true;
     this.bankroll += Math.floor(hand.bet / 2);
@@ -258,9 +274,13 @@ export class BlackjackGame {
   }
 
   takeInsurance() {
-    if (this.dealerHand[0].value !== 'A') throw new Error('Insurance not offered');
+    const hand = this.currentHand();
+    if (!hand || this.current !== 0 || hand.cards.length !== 2 || hand.fromSplit || this.dealerHand[0].value !== 'A') {
+      throw new Error('Insurance not offered');
+    }
     if (this.insuranceResolved) return;
     const bet = Math.floor((this.bet * this.playerHands.length) / 2);
+    if (bet < 1) throw new Error('Insurance requires a bet of at least two chips');
     if (bet > this.bankroll) throw new Error('Not enough bankroll');
     this.bankroll -= bet;
     this.insuranceBet = bet;
@@ -281,12 +301,15 @@ export class BlackjackGame {
   }
 
   dealerPlayAndSettle() {
-    if (!this.dealerBlackjack) {
+    if (this.settled || !this.playerHands.length || this.playerHands.some((hand) => !hand.finished)) return;
+    this.settled = true;
+    const needsComparison = this.playerHands.some((hand) => !hand.busted && !hand.surrendered);
+    if (!this.dealerBlackjack && needsComparison) {
       while (
         handValue(this.dealerHand) < 17 ||
         (this.hitSoft17 && handValue(this.dealerHand) === 17 && isSoft(this.dealerHand) && this.dealerHand.some((c) => c.value === 'A'))
       ) {
-        this.dealerHand.push(this.shoe.draw());
+        this.dealerHand.push(this.shoe.draw(true));
       }
     }
     const dealerTotal = handValue(this.dealerHand);
@@ -298,8 +321,8 @@ export class BlackjackGame {
         return;
       }
       const playerTotal = handValue(hand.cards);
-      const blackjack = hand.cards.length === 2 && playerTotal === 21;
-      if (hand.busted || (!this.dealerBlackjack && dealerTotal > playerTotal && dealerTotal <= 21)) {
+      const blackjack = !hand.fromSplit && hand.cards.length === 2 && playerTotal === 21;
+      if (hand.busted || (this.dealerBlackjack && !blackjack)) {
         this.stats.losses += 1;
         hand.result = 'lose';
       } else if (blackjack && !this.dealerBlackjack) {

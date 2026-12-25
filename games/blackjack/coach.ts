@@ -21,7 +21,7 @@ export interface Hand {
 export function recommendAction(hand: Hand, dealerCard: Card, bankroll: number): string {
   if (!hand || !dealerCard) return '';
   return basicStrategy(hand.cards, dealerCard, {
-    canDouble: bankroll >= hand.bet,
+    canDouble: hand.cards.length === 2 && bankroll >= hand.bet,
     canSplit:
       hand.cards.length === 2 &&
       cardValue(hand.cards[0]) === cardValue(hand.cards[1]) &&
