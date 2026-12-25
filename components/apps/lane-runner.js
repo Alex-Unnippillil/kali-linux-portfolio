@@ -1,8 +1,10 @@
+import arcadeCss from './compactArcade.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import useCanvasResize from '../../hooks/useCanvasResize';
 import usePersistentState from '../../hooks/usePersistentState';
 import useGameHaptics from '../../hooks/useGameHaptics';
+import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import GameLayout from './GameLayout';
 import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 import useGameLoop from './Games/common/useGameLoop';
@@ -129,7 +131,9 @@ const LaneRunner = ({ windowMeta } = {}) => {
 
   // Settings (exported)
   const [settingsMessage, setSettingsMessage] = useState('');
-  const [control, setControl] = usePersistentState('lane-runner:control', 'keys', validators.control);
+  const isTouch = useIsTouchDevice();
+  const [controlPreference, setControl] = usePersistentState('lane-runner:control', null, validators.control);
+  const control = controlPreference ?? (isTouch ? 'touch' : 'keys');
   const [curve, setCurve] = usePersistentState('lane-runner:curve', 'linear', validators.curve);
   const [difficulty, setDifficulty] = usePersistentState(
     'lane-runner:difficulty',
@@ -848,7 +852,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
       onRestart={resetGame}
       settingsPanel={settings}
     >
-      <div className="relative flex h-full min-h-48 w-full flex-col items-center bg-gradient-to-b from-slate-950 to-indigo-950">
+      <div className={`${arcadeCss.surface} relative flex h-full min-h-0 w-full flex-col items-center bg-gradient-to-b from-slate-950 to-indigo-950`}>
         <div className="flex min-h-0 w-full flex-1 items-center justify-center">
           <canvas
             ref={canvasRef}
@@ -864,7 +868,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
           </div>
         )}
         {control === 'touch' && (
-          <div className="shrink-0 py-1">
+          <div className={`${arcadeCss.sidePad} shrink-0 py-1`}>
             <VirtualPad
               horizontalOnly
               onDirection={({ x }) => {

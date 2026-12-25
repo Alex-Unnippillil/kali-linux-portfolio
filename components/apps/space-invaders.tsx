@@ -1,3 +1,4 @@
+import arcadeCss from './compactArcade.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GameLayout, { useInputRecorder } from './GameLayout';
 import useInputMapping from './Games/common/input-remap/useInputMapping';
@@ -1018,7 +1019,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     >
       <div
         ref={containerRef}
-        className="relative flex flex-col items-center justify-center h-full min-h-44 w-full bg-slate-950 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+        className={`${arcadeCss.surface} relative flex flex-col items-center justify-center h-full min-h-0 w-full bg-slate-950 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300`}
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
@@ -1129,7 +1130,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
           </div>
         )}
         {touchControls && (status === 'playing' || status === 'countdown') && (
-          <div className="relative z-20 shrink-0 py-1">
+          <div className={`${arcadeCss.sidePad} relative z-20 shrink-0 py-1`}>
             <VirtualPad
               horizontalOnly
               buttons={{ A: status === 'countdown' ? 'Start now' : 'Fire' }}

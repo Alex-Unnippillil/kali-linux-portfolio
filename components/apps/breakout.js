@@ -1,5 +1,6 @@
 "use client";
 
+import arcadeCss from './compactArcade.module.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import seedrandom from 'seedrandom';
 import GameLayout, { useInputRecorder } from './GameLayout';
@@ -638,7 +639,7 @@ export default function Breakout({ windowMeta } = {}) {
 
     const drawHud = () => {
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = '11px monospace';
+      ctx.font = canvas.clientWidth < 320 ? 'bold 14px sans-serif' : '11px monospace';
       ctx.textBaseline = 'top';
       ctx.fillText(selectionRef.current.label || 'Custom', 8, 5, 180);
       ctx.save();
@@ -675,10 +676,10 @@ export default function Breakout({ windowMeta } = {}) {
     const drawReadyHint = () => {
       ctx.save();
       ctx.fillStyle = '#152c46';
-      drawRoundedRect(WIDTH / 2 - 80, HEIGHT - 94, 160, 26, 13);
+      drawRoundedRect(WIDTH / 2 - 96, HEIGHT - 94, 192, 26, 13);
       ctx.fill();
       ctx.fillStyle = '#a5f3fc';
-      ctx.font = 'bold 12px sans-serif';
+      ctx.font = canvas.clientWidth < 320 ? 'bold 15px sans-serif' : 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('Tap or Space to launch', WIDTH / 2, HEIGHT - 81);
@@ -1138,7 +1139,7 @@ export default function Breakout({ windowMeta } = {}) {
   );
 
   const editorPanel = (
-    <div className={showEditor ? 'absolute inset-0 z-30 overflow-auto bg-slate-950 p-3 text-white' : 'shrink-0 py-1 text-white'}>
+    <div className={showEditor ? 'absolute inset-0 z-30 overflow-auto bg-slate-950 p-3 text-white' : `${arcadeCss.sidePad} ${arcadeCss.levelTools} shrink-0 py-1 text-white`}>
       <div className="flex flex-wrap justify-center gap-2">
         <button
           type="button"
@@ -1192,7 +1193,7 @@ export default function Breakout({ windowMeta } = {}) {
           onClose={() => setSelecting(false)}
         />
       )}
-      <div className="relative flex h-full w-full flex-col bg-slate-950">
+      <div className={`${arcadeCss.surface} relative flex h-full w-full flex-col bg-slate-950`}>
         <div className="flex min-h-0 w-full flex-1 items-center justify-center">
           <canvas
             ref={canvasRef}

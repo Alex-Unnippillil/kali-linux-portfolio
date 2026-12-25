@@ -1,5 +1,6 @@
 "use client";
 
+import arcadeCss from '../../components/apps/compactArcade.module.css';
 import React, { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import { GameState } from './gameLogic';
@@ -296,7 +297,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
 
         this.player.setFixedRotation();
         this.coinText = this.add
-          .text(16, 16, 'Coins  0 / 2', { fontSize: '24px', color: '#ffedaa', backgroundColor: '#112340', padding: { x: 12, y: 8 } })
+          .text(16, 16, 'Coins  0 / ' + level.coins.length, { fontSize: '24px', color: '#ffedaa', backgroundColor: '#112340', padding: { x: 12, y: 8 } })
           .setScrollFactor(0);
 
         // Camera dead-zone
@@ -441,11 +442,11 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
   };
 
   return (
-    <div className="flex h-full flex-wrap content-start gap-3 overflow-auto bg-slate-950 p-2 text-white">
-      <div className="min-w-0 grow basis-[360px] self-start">
+    <div className={`${arcadeCss.surface} relative flex h-full flex-wrap content-start gap-3 overflow-auto bg-slate-950 p-2 text-white`}>
+      <div className={`${arcadeCss.labStage} min-w-0 grow basis-[360px] self-start`}>
         <div
           ref={containerRef}
-          className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#182650] focus-visible:ring-2 focus-visible:ring-cyan-300"
+          className={`${arcadeCss.labBoard} relative aspect-[4/3] overflow-hidden rounded-xl bg-[#182650] focus-visible:ring-2 focus-visible:ring-cyan-300`}
           tabIndex={0}
           role="group"
           aria-label="Physics Lab playfield"
@@ -456,15 +457,16 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             </div>
           )}
         </div>
-        <div className="mt-2 flex touch-none items-center gap-2">
+        <div className={`${arcadeCss.labActions} mt-2 flex touch-none items-center gap-2`}>
           {actions.map(({ action, label }) => (
             <button
               key={action}
               type="button"
               aria-label={action === 'jump' ? label : 'Move ' + action}
+              disabled={paused || completed || !!waiting}
               className={action === 'jump'
-                ? 'ml-auto h-12 rounded-lg bg-cyan-300 px-6 font-bold text-slate-950 active:bg-cyan-100'
-                : 'h-12 w-16 rounded-lg border border-slate-600 bg-slate-800 text-xl active:bg-slate-600'}
+                ? 'ml-auto h-12 rounded-lg bg-cyan-300 px-6 font-bold text-slate-950 active:bg-cyan-100 disabled:opacity-50'
+                : 'h-12 w-16 rounded-lg border border-slate-600 bg-slate-800 text-xl active:bg-slate-600 disabled:opacity-50'}
               {...bind(action)}
             >
               {action === 'left' ? '◀' : action === 'right' ? '▶' : 'Jump ↑'}
@@ -472,7 +474,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
           ))}
         </div>
       </div>
-      <aside className="w-full grow basis-60 space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-white">
+      <aside className={`${arcadeCss.labSettings} w-full grow basis-60 space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-white`}>
         <p role="status">{completed ? 'Level complete!' : 'Collect both coins. Jump over the red barrier.'} {coins}/{level.coins.length}</p>
         <div className="flex gap-3">
           <button className="rounded bg-slate-700 px-3 py-2" disabled={completed} onClick={() => { setPaused(!paused); containerRef.current?.focus(); }}>{paused ? 'Resume' : 'Pause'}</button>

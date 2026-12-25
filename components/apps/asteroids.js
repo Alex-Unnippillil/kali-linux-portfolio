@@ -1,3 +1,4 @@
+import arcadeCss from './compactArcade.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GameLoop from './Games/common/loop/GameLoop';
 import InputRemap from './Games/common/input-remap/InputRemap';
@@ -804,8 +805,8 @@ const Asteroids = ({ windowMeta } = {}) => {
       onRestart={restartGame}
     >
       {selectingLevel && (
-        <div className="absolute inset-0 z-40 flex flex-col overflow-auto bg-slate-950/30 px-4 py-3 text-white">
-          <div className="m-auto w-full max-w-xs space-y-2">
+        <div className={`${arcadeCss.surface} absolute inset-0 z-40 flex flex-col overflow-auto bg-slate-950/30 px-3 py-1 text-white`}>
+          <div className={`${arcadeCss.difficultyList} m-auto flex w-full max-w-xs flex-col gap-2`}>
             <div className="flex items-center justify-center gap-3">
               <svg width="38" height="38" viewBox="-18 -18 36 36" aria-hidden="true">
                 <g transform="rotate(-30)">
@@ -821,11 +822,11 @@ const Asteroids = ({ windowMeta } = {}) => {
               {isTouch ? 'Drag left to steer and thrust · Hold Fire to shoot' :
                 '← → Turn · ↑ Thrust · Hold Space to fire · H Warp'}
             </p>
-            <div className="flex justify-between text-xs uppercase tracking-wider text-slate-300">
+            <div className={`${arcadeCss.difficultyCaption} flex justify-between text-xs uppercase tracking-wider text-slate-300`}>
               <span>Difficulty</span><span>Best</span>
             </div>
             {DIFFICULTIES.map((d) => (
-              <div key={d.level} className="flex items-center justify-between gap-3">
+              <div key={d.level} className={`${arcadeCss.difficultyChoice} flex items-center justify-between gap-3`}>
                 <button
                   type="button"
                   onClick={() => {

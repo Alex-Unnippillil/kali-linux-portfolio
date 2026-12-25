@@ -1,0 +1,139 @@
+/* Match the game window, which can be much shorter than the browser. */
+.surface {
+  container: motion-game / size;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pongOptions { display: contents; }
+
+@container motion-game (min-width: 500px) and (max-height: 325px) {
+  /* Keep the track full height, with instruments on the left and steering
+     on the right. Let the user tap anywhere on the uncovered track. */
+  .surface .road { min-height: 0; }
+  .surface .raceScore {
+    position: absolute;
+    z-index: 2;
+    left: 2%;
+    top: 50%;
+    transform: translateY(-50%);
+    flex-direction: column;
+    align-items: flex-start;
+    width: 23%;
+    pointer-events: none;
+  }
+  .surface .speedBar {
+    position: absolute;
+    z-index: 2;
+    bottom: 6%;
+    left: 3%;
+    width: 18%;
+    pointer-events: none;
+  }
+  .surface .raceControls {
+    position: absolute;
+    top: 50%;
+    right: 1%;
+    transform: translateY(-50%);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: clamp(156px, 27%, 230px);
+    padding: 4px;
+  }
+  .raceControls button { font-size: 12px; padding: 3px; }
+  .raceControls button:last-child { grid-column: span 2; }
+  .surface .paintMenu {
+    height: 100%;
+    left: auto;
+    right: 2%;
+    width: 30%;
+    gap: 4px;
+    background: none;
+  }
+
+  /* Leave the short side of the screen to the playfield. */
+  .surface .sidePad {
+    position: absolute;
+    right: 3%;
+    top: 50%;
+    transform: translateY(-50%);
+    margin: 0;
+    max-width: 24%;
+  }
+  .sidePad > div { flex-wrap: wrap; }
+  .surface .levelTools { width: 20%; }
+  .levelTools > div:first-child { flex-direction: column; }
+  .levelTools button { min-height: 40px; }
+  .surface .snakeField { min-height: 0; }
+  .surface .snakeStart { bottom: 5%; }
+  .surface .sidePad button { max-width: 100%; }
+  .surface .pongField, .surface .runnerField {
+    position: absolute;
+    inset: 6px auto 6px 6px;
+    width: 53%;
+    min-height: 0;
+  }
+  .surface .pongOptions {
+    position: absolute;
+    inset: 6px 6px 6px 55%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: 6px;
+    overflow: auto;
+  }
+  .surface .runnerField { width: 59%; padding: 0; }
+  .surface .runnerStats, .surface .runnerPad {
+    position: absolute;
+    inset: 6px 6px auto 61%;
+    justify-content: center;
+  }
+  .runnerStats > div:last-child { margin-left: 0; }
+  .surface .runnerPad { top: auto; bottom: 4px; }
+  .runnerPad > div:last-child { display: none; }
+  .runnerPad button { min-width: 44px; margin-left: 0; }
+  .runnerPad button:first-child { padding-inline: 10px; }
+  .surface .runnerHint { font-size: 10px; }
+}
+
+@container motion-game (min-width: 565px) and (max-height: 392px) {
+  .surface .labStage {
+    height: 100%;
+    flex: 1 1 49%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  .surface .labBoard {
+    height: 100%;
+    flex: 1;
+    min-width: 0;
+    aspect-ratio: auto;
+    max-width: calc(133.33cqh - 24px);
+  }
+  .surface .labActions {
+    margin: 0;
+    width: 76px;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .labActions button { width: 100%; padding-inline: 4px; }
+  .surface .labSettings { flex: 1 1 34%; height: 100%; overflow: auto; }
+}
+
+@container motion-game (min-width: 590px) and (max-height: 300px) {
+  .surface .difficultyList {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    max-width: 660px;
+    gap: 5px;
+  }
+  .surface .difficultyList > * { grid-column: 1 / -1; margin: 0; }
+  .surface .difficultyList > .difficultyChoice { grid-column: auto; flex-direction: column; gap: 1px; }
+  .surface .difficultyChoice button { width: 100%; text-align: center; padding-inline: 4px; }
+  .surface .difficultyChoice span { width: auto; }
+  .difficultyChoice span::before { content: 'Best '; }
+  .surface .difficultyCaption { display: none; }
+}

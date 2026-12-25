@@ -1,3 +1,4 @@
+import arcadeCss from './compactArcade.module.css';
 import React, { useRef, useEffect, useState } from 'react';
 import useGameLoop from './Games/common/useGameLoop';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
@@ -343,8 +344,8 @@ const CarRacer = ({ windowMeta } = {}) => {
   }, running, 60);
 
   return (
-    <div className="relative flex h-full min-h-0 w-full flex-col overflow-auto bg-slate-950 text-white select-none">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 p-2 text-sm tabular-nums">
+    <div className={`${arcadeCss.surface} relative flex h-full min-h-0 w-full flex-col overflow-auto bg-slate-950 text-white select-none`}>
+      <div className={`${arcadeCss.raceScore} flex shrink-0 flex-wrap items-center justify-between gap-2 p-2 text-sm tabular-nums`}>
         <span>Score: {score}</span>
         <span>High: {highScore}</span>
         {getMedal(score) && <span data-testid="medal-display">Medal: {getMedal(score)}</span>}
@@ -352,10 +353,10 @@ const CarRacer = ({ windowMeta } = {}) => {
         {driftCombo > 1 && <span>Drift ×{driftCombo}</span>}
         <span>{speed} px/s</span>
       </div>
-      <div className="h-1 shrink-0 bg-slate-700">
+      <div className={`${arcadeCss.speedBar} h-1 shrink-0 bg-slate-700`}>
         <div className="h-full bg-green-500" style={{ width: speed / (SPEED * 2) * 100 + '%' }} />
       </div>
-      <div className="relative min-h-60 flex-1 bg-gradient-to-r from-slate-950 via-slate-800 to-slate-950">
+      <div className={`${arcadeCss.road} relative min-h-60 flex-1 bg-gradient-to-r from-slate-950 via-slate-800 to-slate-950`}>
         <div ref={hostRef} className="absolute inset-0 touch-none"
           onPointerDown={(event) => {
             if (event.button !== 0 || !event.isPrimary || !running) return;
@@ -364,7 +365,7 @@ const CarRacer = ({ windowMeta } = {}) => {
           }}
         />
         {phase === 'menu' && (
-          <div className="absolute inset-x-0 top-0 flex h-3/4 flex-col items-center justify-center gap-2 bg-gradient-to-b from-slate-950/90 via-slate-950/80 to-transparent text-center">
+          <div className={`${arcadeCss.paintMenu} absolute inset-x-0 top-0 flex h-3/4 flex-col items-center justify-center gap-2 bg-gradient-to-b from-slate-950/90 via-slate-950/80 to-transparent text-center`}>
             <h2 className="text-xl font-bold tracking-tight">Choose your ride</h2>
             <div className="flex gap-3" role="group" aria-label="Paint color">
               {CAR_SKINS.map((s) => (
@@ -395,7 +396,7 @@ const CarRacer = ({ windowMeta } = {}) => {
         {phase === 'paused' && <div className="absolute inset-0 grid place-items-center bg-black/60">Paused</div>}
       </div>
       {phase !== 'menu' && (
-        <div className="flex shrink-0 flex-wrap justify-center gap-1 p-2">
+        <div className={`${arcadeCss.raceControls} flex shrink-0 flex-wrap justify-center gap-1 p-2`}>
           <button className={buttonStyle} aria-label="Steer left" onClick={() => steer(-1)} disabled={!running}>←</button>
           <button className={buttonStyle} aria-label="Steer right" onClick={() => steer(1)} disabled={!running}>→</button>
           <button className={buttonStyle + ' text-cyan-200'} onClick={triggerBoost} disabled={!running || boost}>Boost</button>

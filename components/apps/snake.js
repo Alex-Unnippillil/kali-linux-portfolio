@@ -1,3 +1,4 @@
+import arcadeCss from './compactArcade.module.css';
 import React, {
   useRef,
   useEffect,
@@ -227,11 +228,12 @@ const Snake = ({ windowMeta } = {}) => {
     remove: removeReplay,
   } = useSaveSlots('snake-replay');
   const [selectedReplay, setSelectedReplay] = useState('');
-  const [showTouchControls, setShowTouchControls] = usePersistentState(
+  const [touchPreference, setShowTouchControls] = usePersistentState(
     'snake:touchControls',
-    isTouch,
-    (v) => typeof v === 'boolean',
+    null,
+    (v) => v === null || typeof v === 'boolean',
   );
+  const showTouchControls = touchPreference ?? isTouch;
   const [lastReplayName, setLastReplayName] = usePersistentState(
     'snake:lastReplay',
     '',
@@ -1242,11 +1244,11 @@ const Snake = ({ windowMeta } = {}) => {
       settingsPanel={settingsPanel}
       isFocused={isFocused}
     >
-      <div className="flex h-full min-h-52 w-full flex-col items-center bg-ub-cool-grey px-3 pb-2 text-white select-none">
+      <div className={`${arcadeCss.surface} flex h-full min-h-0 w-full flex-col items-center bg-ub-cool-grey px-3 pb-2 text-white select-none`}>
         <p id="snake-instructions" className="sr-only">
           Use arrow keys or swipe to move. Press Space to pause and R to restart.
         </p>
-        <div className="relative flex w-full min-h-48 flex-1 items-center justify-center">
+        <div className={`${arcadeCss.snakeField} relative flex w-full min-h-48 flex-1 items-center justify-center`}>
           <canvas
             ref={canvasRef}
             className="touch-none bg-gray-900/80 border border-gray-700/70 shadow-xl w-full h-full rounded"
@@ -1257,7 +1259,7 @@ const Snake = ({ windowMeta } = {}) => {
           {waiting && running && !reducedMotionPaused && (
             <button
               type="button"
-              className="absolute bottom-[12%] rounded-full border border-emerald-300/40 bg-slate-950/95 px-4 py-2 text-sm font-medium text-emerald-200 shadow-lg hover:bg-slate-800 focus-visible:ring"
+              className={`${arcadeCss.snakeStart} absolute bottom-[12%] rounded-full border border-emerald-300/40 bg-slate-950/95 px-4 py-2 text-sm font-medium text-emerald-200 shadow-lg hover:bg-slate-800 focus-visible:ring`}
               onClick={() => enqueueDirection({ x: 1, y: 0 })}
             >
               {isTouch ? 'Tap or swipe to start' : 'Play • ↑ ↓ → to start'}
@@ -1363,7 +1365,7 @@ const Snake = ({ windowMeta } = {}) => {
           )}
         </div>
         {showTouchControls && (
-          <div className="mt-4 grid grid-cols-3 gap-2 text-lg">
+          <div className={`${arcadeCss.sidePad} mt-4 grid grid-cols-3 gap-2 text-lg`}>
             <div />
             <button
               type="button"

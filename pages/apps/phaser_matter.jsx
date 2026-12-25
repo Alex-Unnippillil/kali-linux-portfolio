@@ -7,5 +7,9 @@ const PhaserMatter = dynamic(() => import('../../apps/phaser_matter'), {
 });
 
 export default function PhaserMatterPage() {
-  return <PhaserMatter getDailySeed={() => getDailySeed('phaser_matter')} />;
+  return (
+    <main style={{ height: '100dvh' }}>
+      <PhaserMatter getDailySeed={() => getDailySeed('phaser_matter')} />
+    </main>
+  );
 }

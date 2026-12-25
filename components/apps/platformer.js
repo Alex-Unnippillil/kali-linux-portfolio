@@ -1,3 +1,4 @@
+import arcadeCss from './compactArcade.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TILE_SIZE, cameraDefaults, parseLevel, step } from '../../games/platformer/logic';
 import { loadPlatformerPBs, savePlatformerPBs, updatePB } from '../../games/platformer/bestTimes';
@@ -552,8 +553,8 @@ export default function PlatformerApp({ windowMeta } = {}) {
   };
 
   return (
-    <div className="relative w-full h-full min-w-0 flex flex-col overflow-auto bg-slate-950 text-slate-100">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs bg-slate-900 border-b border-slate-800">
+    <div className={`${arcadeCss.surface} relative w-full h-full min-w-0 flex flex-col overflow-auto bg-slate-950 text-slate-100`}>
+      <div className={`${arcadeCss.runnerStats} flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs bg-slate-900 border-b border-slate-800`}>
         <div className="font-semibold">{ui.level}</div>
         <div>Time: {formatTime(ui.time)}</div>
         <div>
@@ -588,7 +589,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
           )}
         </div>
       </div>
-      <div className="flex min-h-44 min-w-0 flex-1 items-center justify-center p-2">
+      <div className={`${arcadeCss.runnerField} flex min-h-44 min-w-0 flex-1 items-center justify-center p-2`}>
         <div
           className="relative h-full w-full max-w-5xl overflow-hidden rounded border border-slate-800 bg-slate-900"
         >
@@ -602,7 +603,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
             onPointerUp={isTouch ? handleJumpRelease : undefined}
             onPointerCancel={isTouch ? handleJumpRelease : undefined}
           />
-          <div className="pointer-events-none absolute bottom-1 left-1 max-w-full rounded bg-slate-950/90 px-2 py-1 text-xs text-slate-100">
+          <div className={`${arcadeCss.runnerHint} pointer-events-none absolute bottom-1 left-1 max-w-full rounded bg-slate-950/90 px-2 py-1 text-xs text-slate-100`}>
             {isTouch ? 'Jump to the green exit →' : '← → or A/D to move · Space, W or ↑ to jump · Reach the green exit →'}
           </div>
           {ui.status === 'complete' && lastRunSummary && (
@@ -655,7 +656,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
         </div>
       </div>
       {isTouch && (
-        <div className="mb-1 flex flex-wrap items-center justify-center gap-2">
+        <div className={`${arcadeCss.runnerPad} mb-1 flex flex-wrap items-center justify-center gap-2`}>
           <div className="flex touch-none gap-2 text-lg">
             <button
               type="button"
