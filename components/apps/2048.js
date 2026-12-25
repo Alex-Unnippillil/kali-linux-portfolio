@@ -256,6 +256,9 @@ const Game2048 = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const isTouch = useIsTouchDevice();
   const boardRef = useRef(null);
+  const celebrationRef = useRef(null);
+  const [demoSpeed, setDemoSpeed] = useState(1);
+  const [feedbackMuted, setFeedbackMuted] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [replayFrame, setReplayFrame] = useState(null);
   const [seed, setSeedState] = usePersistentState('2048-seed', '', (v) => typeof v === 'string');
@@ -266,7 +269,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   const [moves, setMoves] = usePersistentState('2048-moves', 0, (v) => Number.isSafeInteger(v) && v >= 0);
   const [rngState, setRngState] = usePersistentState('2048-rng', '', (v) => typeof v === 'string');
   const [hardMode, setHardMode] = usePersistentState('2048-hard', false, (v) => typeof v === 'boolean');
-  const [skin, setSkin] = usePersistentState('2048-skin', 'classic', (v) => typeof v === 'string');
+  const [skin, setSkin] = usePersistentState('2048-skin', 'classic', (v) => typeof v === 'string' && Object.hasOwn(SKINS, v));
   const [animCells, setAnimCells] = useState(new Set());
   const [mergeCells, setMergeCells] = useState(new Set());
   const [score, setScore] = usePersistentState(
@@ -308,23 +311,21 @@ const Game2048 = ({ windowMeta } = {}) => {
   const suspended = paused || overlayOpen || !isFocused || replaying;
   const outcomeLoggedRef = useRef(false);
   useEffect(() => () => disposeConfetti.current?.(), []);
+  useEffect(() => {
+    if (suspended) disposeConfetti.current?.();
+  }, [suspended]);
   const triggerConfetti = useCallback(() => {
-    if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const host = celebrationRef.current;
+    if (!host || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     disposeConfetti.current?.();
     const confettiContainer = document.createElement('div');
-    confettiContainer.style.position = 'fixed';
-    confettiContainer.style.top = '0';
-    confettiContainer.style.left = '0';
-    confettiContainer.style.width = '100%';
-    confettiContainer.style.height = '100%';
-    confettiContainer.style.pointerEvents = 'none';
-    confettiContainer.style.overflow = 'hidden';
-    confettiContainer.style.zIndex = '9999';
-    document.body.appendChild(confettiContainer);
+    confettiContainer.dataset.boardCelebration = '';
+    confettiContainer.className = 'absolute inset-0 overflow-hidden';
+    host.appendChild(confettiContainer);
 
     const colors = ['#FFC107', '#8BC34A', '#03A9F4', '#E91E63'];
-    const count = 100;
-    const duration = 3000;
+    const count = 36;
+    const duration = 1350;
     const maxDelay = 220;
     const pieces = [];
 
@@ -344,23 +345,25 @@ const Game2048 = ({ windowMeta } = {}) => {
       confetto.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
       confetto.style.transitionDelay = `${delay}ms`;
       confettiContainer.appendChild(confetto);
-      pieces.push({ element: confetto, delay });
+      pieces.push(confetto);
     }
 
     const frame = requestAnimationFrame(() => {
-      pieces.forEach(({ element }) => {
-        const drift = (Math.random() - 0.5) * window.innerWidth * 0.5;
+      const { width, height } = host.getBoundingClientRect();
+      pieces.forEach((element) => {
+        const drift = (Math.random() - 0.5) * width * 0.5;
         const rotation = Math.random() * 720;
-        element.style.transform = `translate3d(${drift}px, ${window.innerHeight + 80}px, 0) rotate(${rotation}deg)`;
+        element.style.transform = `translate3d(${drift}px, ${height + 8}px, 0) rotate(${rotation}deg)`;
         element.style.opacity = '0';
       });
     });
 
-    const timer = setTimeout(() => confettiContainer.remove(), duration + maxDelay + 200);
+    const timer = setTimeout(() => disposeConfetti.current?.(), duration + maxDelay + 200);
     disposeConfetti.current = () => {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       confettiContainer.remove();
+      disposeConfetti.current = null;
     };
   }, []);
 
@@ -539,7 +542,7 @@ const Game2048 = ({ windowMeta } = {}) => {
         setGlowCells(highlight);
         setMilestoneValue(hi);
       }
-      if (merged) vibrate(50);
+      if (merged && !feedbackMuted) vibrate(50);
       if (mergedCells.length > 1) {
         setCombo((c) => c + 1);
         triggerConfetti();
@@ -578,6 +581,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       setGlowCells,
       setMilestoneValue,
       triggerConfetti,
+      feedbackMuted,
     ],
   );
 
@@ -607,12 +611,13 @@ const Game2048 = ({ windowMeta } = {}) => {
         return;
       }
       handleDirection(dirMap[hint]);
-    }, 400);
+    }, 400 / demoSpeed);
     return () => clearTimeout(id);
-  }, [demo, hint, handleDirection, suspended, lost, won]);
+  }, [demo, demoSpeed, hint, handleDirection, suspended, lost, won]);
 
   const reset = useCallback(() => {
     if (suspended) return;
+    disposeConfetti.current?.();
     clear();
     setDemo(false);
     resetRng(seed || today);
@@ -946,6 +951,19 @@ const Game2048 = ({ windowMeta } = {}) => {
       onOverlayChange={setOverlayOpen} recorder={recorder}>
       <GameShell
         game="2048"
+        speedLabel="Demo speed"
+        muteTarget="vibration"
+        onSpeedChange={setDemoSpeed}
+        onMuteChange={setFeedbackMuted}
+        preferences={{ hardMode, coach, skin }}
+        applyPreferences={(values) => {
+          if (typeof values.hardMode !== 'boolean' || typeof values.coach !== 'boolean'
+            || typeof values.skin !== 'string' || !Object.hasOwn(SKINS, values.skin)) return false;
+          setHardMode(values.hardMode);
+          setCoach(values.coach);
+          setSkin(values.skin);
+          return true;
+        }}
         controls={controls}
         settings={settingsPanel}
         onPause={() => setPaused(true)}
@@ -1008,6 +1026,7 @@ const Game2048 = ({ windowMeta } = {}) => {
           </div>
           <div className="order-1 flex min-w-0 max-w-md flex-[1_1_20rem] flex-col items-center gap-3">
             <div className={boardContainerClass} ref={boardRef}>
+              <div ref={celebrationRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10" />
               <div
                 className="grid h-full w-full grid-rows-4 gap-2 sm:gap-3"
                 role="grid"

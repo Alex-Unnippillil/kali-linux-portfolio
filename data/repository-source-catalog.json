@@ -1413,6 +1413,7 @@
     "tests/desktop-effects.spec.ts",
     "tests/desktop-workflows.spec.ts",
     "tests/game-workflows.ts",
+    "tests/game2048-settings.spec.ts",
     "tests/helpers/pinball-world-mock.ts",
     "tests/jsdom-environment.cjs",
     "tests/node/audit-security.test.cjs",

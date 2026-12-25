@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+
+test('2048 transfers real preferences and rejects an invalid file without altering play', async ({ page }) => {
+  await page.goto('/?app=2048');
+  const game = page.locator('[data-window-state][id="2048"]');
+  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  const shell = game.locator('.game-shell');
+  const press = (name: string) => shell.getByRole('button', { name, exact: true }).click();
+  await press('Settings');
+  const hard = shell.getByLabel('Toggle hard mode');
+  const skin = shell.getByLabel('Skin');
+  await hard.check();
+  await skin.selectOption('neon');
+  await shell.getByRole('combobox', { name: /speed/i }).selectOption('2');
+  await shell.getByRole('button', { name: /^Mute/ }).click();
+  const waiting = page.waitForEvent('download');
+  await press('Export Settings');
+  const download = await waiting;
+  expect(download.suggestedFilename()).toBe('2048-settings.json');
+  await hard.uncheck();
+  await skin.selectOption('classic');
+  await shell.getByRole('combobox', { name: /speed/i }).selectOption('1');
+  await shell.getByRole('button', { name: /^Unmute/ }).click();
+  const file = shell.getByLabel('Import settings file');
+  await file.setInputFiles(await download.path());
+  await expect(hard).toBeChecked();
+  await expect(skin).toHaveValue('neon');
+  await expect(shell.getByRole('combobox', { name: /speed/i })).toHaveValue('2');
+  await expect(shell.getByRole('button', { name: /^Unmute/ })).toBeVisible();
+  await file.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('null') });
+  await expect(shell.getByRole('alert')).toContainText(/settings/i);
+  await expect(hard).toBeChecked();
+  await expect(skin).toHaveValue('neon');
+  await expect(shell.getByText(/Moves: 0/).first()).toBeVisible();
+});
+
+test('2048 celebrations stay inside the board and stop on pause', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    localStorage.setItem('2048-seed', JSON.stringify(new Date().toISOString().slice(0, 10)));
+    localStorage.setItem('2048-board', JSON.stringify([[2, 2, 0, 0], [2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]));
+  });
+  await page.goto('/?app=2048');
+  const game = page.locator('[data-window-state][id="2048"]');
+  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(game.locator('[data-value="2"]')).toHaveCount(4);
+  await page.keyboard.press('ArrowLeft');
+  const effect = game.locator('[data-board-celebration]');
+  await expect(effect).toBeVisible();
+  const cells = game.getByRole('gridcell');
+  await expect(cells.nth(0)).toHaveAttribute('data-value', '4');
+  await expect(cells.nth(4)).toHaveAttribute('data-value', '4');
+  await game.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(effect).toHaveCount(0);
+  await expect(game.getByRole('button', { name: 'Resume', exact: true })).toBeInViewport();
+});
