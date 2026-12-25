@@ -10,7 +10,7 @@ const response = (title: string) =>
 afterEach(() => jest.restoreAllMocks());
 test("a credential-free export resolves without a request or an error prompt", async () => {
   const env = process.env;
-  process.env = { ...env, NEXT_PUBLIC_STATIC_EXPORT: "true" };
+  process.env = { ...env, NEXT_PUBLIC_STATIC_EXPORT: "true", NEXT_PUBLIC_YOUTUBE_API_KEY: "" };
   try {
     const requests = jest.spyOn(global, "fetch");
     const { result } = renderHook(() => useYouTubeLibrary("channel"));
@@ -37,6 +37,26 @@ test("a missing integration is distinct from a temporary outage", async () => {
   expect(result.current.directoryError).toBeNull();
   expect(requests).toHaveBeenCalledTimes(3);
 });
+
+test("a public key never causes the server build to retry through Google in the browser", async () => {
+  const env = process.env;
+  process.env = { ...env, NEXT_PUBLIC_STATIC_EXPORT: "false", NEXT_PUBLIC_YOUTUBE_API_KEY: "fixture" };
+  try {
+    const requests = jest.spyOn(global, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify({ error: "Retry later" }), { status: 503 }));
+    const { result } = renderHook(() => useYouTubeLibrary("channel"));
+    await waitFor(() => expect(result.current.directoryError).toBe("Retry later"));
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(String(requests.mock.calls[0][0])).toMatch(/^\/api\/youtube\/directory\?/);
+    await act(async () => result.current.loadPage("list"));
+    expect(result.current.pages.list.error).toBe("Retry later");
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(String(requests.mock.calls[1][0])).toMatch(/^\/api\/youtube\/playlist-items\?/);
+  } finally {
+    process.env = env;
+  }
+});
+
 test("ignores a stale directory response when switching channels", async () => {
   let resolveFirst!: (value: Response) => void;
   const pending = new Promise<Response>((resolve) => {

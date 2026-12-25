@@ -477,6 +477,10 @@ test("opening YouTube loads immediately despite an old network opt-out, includin
 
 test("YouTube keeps local videos available when the channel cannot load", async ({ page }) => {
   const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /connect-src|Content Security Policy/i.test(message.text()))
+      errors.push("Browser blocked the library request");
+  });
   page.on("pageerror", (error) => errors.push(error.message));
   await fixture(page);
   await page.route("**/api/youtube/directory?**", (route) =>

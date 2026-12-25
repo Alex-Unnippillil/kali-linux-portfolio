@@ -16,8 +16,6 @@ import {
   type PlaylistItemsState,
 } from "../utils/youtube-library";
 
-// Server API routes are preferred. Retain the existing restricted-key fallback for static exports.
-const CLIENT_KEY = process.env.NEXT_PUBLIC_YOUTUBE_API_KEY ?? "";
 type DirectoryPayload = {
   summary: YouTubeChannelSummary | null;
   directory: YouTubePlaylistDirectory;
@@ -35,11 +33,6 @@ const errorText = (error: unknown) =>
     : "YouTube could not be reached. Please try again.";
 
 async function readResponse<T>(url: string, signal: AbortSignal): Promise<T> {
-  // Static exports have no /api routes. The caller can still use a configured
-  // client key or show the channel link and locally saved videos.
-  if (process.env.NEXT_PUBLIC_STATIC_EXPORT === "true") {
-    throw new Error("The live library is unavailable in this export. Use the channel link or Watch later.");
-  }
   const request = new AbortController();
   let timedOut = false;
   const abort = () => request.abort();
@@ -79,6 +72,10 @@ async function readResponse<T>(url: string, signal: AbortSignal): Promise<T> {
 
 // Opening this app starts its requests, independently of unrelated apps' network preferences.
 export default function useYouTubeLibrary(channelId: string) {
+  // The server routes already resolve both key types. Its CSP forbids direct
+  // provider requests, even after an outage. Only a static host needs a key here.
+  const staticHost = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+  const clientKey = staticHost ? (process.env.NEXT_PUBLIC_YOUTUBE_API_KEY ?? "").trim() : "";
   const [directory, setDirectory] = useState<YouTubePlaylistDirectory | null>(
     null,
   );
@@ -110,35 +107,21 @@ export default function useYouTubeLibrary(channelId: string) {
 
     void (async () => {
       try {
-        // A host without an API or public key can still play local bookmarks.
-        // Retrying an absent integration cannot change its configuration.
-        if (process.env.NEXT_PUBLIC_STATIC_EXPORT === "true" && !CLIENT_KEY) return;
         let payload: DirectoryPayload;
-        try {
+        if (staticHost) {
+          if (!clientKey) return;
+          const [channel, listings] = await Promise.all([
+            fetchYouTubeChannelSummary(channelId, clientKey, controller.signal),
+            fetchYouTubePlaylistDirectoryByChannelId(channelId, clientKey, controller.signal),
+          ]);
+          payload = { summary: channel, directory: listings };
+        } else {
           const result = await readResponse<DirectoryPayload | Availability>(
             `/api/youtube/directory?channelId=${encodeURIComponent(channelId)}&includeAvailability=1`,
             controller.signal,
           );
-          if ("configured" in result) {
-            if (!CLIENT_KEY) return;
-            throw new Error("The live library is not configured. Use the channel link or Watch later.");
-          }
+          if ("configured" in result) return;
           payload = result;
-        } catch (error) {
-          if (controller.signal.aborted || !CLIENT_KEY) throw error;
-          const [channel, listings] = await Promise.all([
-            fetchYouTubeChannelSummary(
-              channelId,
-              CLIENT_KEY,
-              controller.signal,
-            ),
-            fetchYouTubePlaylistDirectoryByChannelId(
-              channelId,
-              CLIENT_KEY,
-              controller.signal,
-            ),
-          ]);
-          payload = { summary: channel, directory: listings };
         }
         const normalized = normalizePlaylistDirectory(payload.directory);
         if (controller.signal.aborted || generation.current !== epoch) return;
@@ -170,10 +153,11 @@ export default function useYouTubeLibrary(channelId: string) {
       requests.forEach((request) => request.abort());
       requests.clear();
     };
-  }, [channelId, revision]);
+  }, [channelId, revision, staticHost, clientKey]);
 
   const loadPage = useCallback(
     async (playlistId: string, append = false) => {
+      if (staticHost && !clientKey) return;
       const previous = pageCache.current[playlistId] ?? emptyPage();
       if (
         previous.loading ||
@@ -193,20 +177,19 @@ export default function useYouTubeLibrary(channelId: string) {
       const pageToken = append ? previous.nextPageToken : undefined;
       try {
         let payload: PagePayload;
-        try {
+        if (staticHost) {
+          payload = await fetchYouTubePlaylistItems(playlistId, clientKey, {
+            pageToken,
+            maxResults: 50,
+            signal: controller.signal,
+          });
+        } else {
           const query = new URLSearchParams({ playlistId, maxResults: "50" });
           if (pageToken) query.set("pageToken", pageToken);
           payload = await readResponse<PagePayload>(
             `/api/youtube/playlist-items?${query}`,
             controller.signal,
           );
-        } catch (error) {
-          if (controller.signal.aborted || !CLIENT_KEY) throw error;
-          payload = await fetchYouTubePlaylistItems(playlistId, CLIENT_KEY, {
-            pageToken,
-            maxResults: 50,
-            signal: controller.signal,
-          });
         }
         if (!Array.isArray(payload.items))
           throw new Error(
@@ -225,7 +208,7 @@ export default function useYouTubeLibrary(channelId: string) {
           requests.delete(playlistId);
       }
     },
-    [],
+    [staticHost, clientKey],
   );
 
   const loadAll = useCallback(
