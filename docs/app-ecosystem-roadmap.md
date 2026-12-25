@@ -19,6 +19,11 @@ Each table groups the entries declared in `apps.config.js` and captures current 
 
 | App ID | Display Name | Owner | Status | Key Dependencies / Notes |
 | --- | --- | --- | --- | --- |
+| notepad | Notepad | Core maintainers | Local notes and file export | Browser storage |
+| timer_stopwatch | Timer & Stopwatch | Core maintainers | Desktop and standalone | Local clock |
+| password_generator | Password Generator | Core maintainers | Desktop and standalone | Web Crypto |
+| color-picker | Color Picker | Core maintainers | Session swatches | Native color input |
+| phaser_matter | Physics Lab | Core maintainers | Desktop and standalone | Phaser |
 | terminal | Terminal | Core maintainers | **Ready** – session manager, command registry, and xterm fit wiring shipped | `@xterm/xterm`, FitAddon |
 | vscode | VsCode | Core maintainers | **Needs polish** – StackBlitz iframe embed flow requires validation | StackBlitz embed permissions |
 | firefox | Firefox | Core maintainers | **In progress** – rebuild around iframe shell with persisted URL | Browser iframe, storage |
@@ -33,7 +38,7 @@ Each table groups the entries declared in `apps.config.js` and captures current 
 | settings | Settings | Core maintainers | **In progress** – theme picker, wallpaper selector, reset desktop | `settingsStore.js`, localStorage |
 | resource_monitor | Resource Monitor | Core maintainers | **In progress** – memory/FPS display and synthetic CPU graph | `performance` APIs |
 | screen-recorder | Screen Recorder | Core maintainers | **Needs polish** – permission prompts, storage strategy | MediaRecorder API |
-| clipboard-manager | Clipboard Manager | Core maintainers | **Ready** – permission UX, fallbacks, and status telemetry covered | Clipboard API |
+| clipboard-manager | Clipboard Manager | Core maintainers | On-demand read and copy with window-only history and a manual paste fallback | Clipboard API |
 | figlet | Figlet | Core maintainers | **In progress** – font selector, copy action, IndexedDB caching | Font assets, IndexedDB |
 | weather | Weather | Core maintainers | **In progress** – city groups refresh from Open-Meteo; surface settings tie-ins for alerts | Demo data, settings |
 | weather_widget | Weather Widget | Core maintainers | **Ready** – shares Open-Meteo data, respects Settings, and ships offline fallback | Settings integration |
@@ -55,8 +60,8 @@ Each table groups the entries declared in `apps.config.js` and captures current 
 
 #### Clipboard Manager QA Update (May 2024)
 
-- Permission preflight now surfaces clear read/write status, fallback messaging, and retry guidance directly in the app UI.
-- Automated coverage exercises clipboard availability, permission denial handling, and history reuse via `__tests__/ClipboardManager.test.tsx`.
+- Reading requires a user action. Denial leaves manual paste available. Closing the window discards clipboard history.
+- Automated coverage exercises clipboard availability, permission denial handling, and history reuse via `__tests__/registryCoverage.test.tsx`.
 - Browser compatibility focus areas:
 
 | Browser | Minimum version | Notes |

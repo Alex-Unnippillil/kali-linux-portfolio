@@ -1,4 +1,5 @@
-if (isBrowser) {
+function startColorPicker() {
+  if (typeof document === 'undefined') return;
   const colorInput = document.getElementById('color-input');
   const swatches = document.getElementById('swatches');
   const hexOutput = document.getElementById('hex-output');
@@ -9,6 +10,8 @@ if (isBrowser) {
     initializeColorPicker(colorInput, swatches, hexOutput);
   }
 }
+
+startColorPicker();
 
 function initializeColorPicker(colorInput, swatches, hexOutput) {
   if (!(colorInput instanceof HTMLInputElement)) {

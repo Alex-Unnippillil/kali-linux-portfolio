@@ -4254,7 +4254,7 @@ export class Desktop extends Component {
         const editing = target instanceof Element && Boolean(
             target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="textbox"]'),
         );
-        if (editing && (e.key === 'Meta' || e.metaKey)) return;
+        if (editing && ((e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v') || e.key === 'Meta' || e.metaKey)) return;
 
         if (e.altKey && e.key === 'Tab') {
             e.preventDefault();
@@ -4265,10 +4265,7 @@ export class Desktop extends Component {
             e.preventDefault();
             this.openApp('clipboard-manager');
         }
-        else if (e.altKey && e.key === 'Tab') {
-            e.preventDefault();
-            this.cycleApps(e.shiftKey ? -1 : 1);
-        }
+
         else if (e.altKey && (e.key === '`' || e.key === '~')) {
             e.preventDefault();
             this.cycleAppWindows(e.shiftKey ? -1 : 1);
@@ -5521,28 +5518,21 @@ export class Desktop extends Component {
 
         // if app is already open, focus it instead of spawning a new window
         if (this.state.closed_windows[objId] === false) {
-            // if it's minimised, restore its last position
-            if (this.state.minimized_windows[objId]) {
+            const reopen = () => {
                 this.focus(objId);
-                var r = document.querySelector("#" + objId);
-                r.style.transform = `translate(${r.style.getPropertyValue("--window-transform-x")},${r.style.getPropertyValue("--window-transform-y")}) scale(1)`;
+                if (!this.state.minimized_windows[objId]) {
+                    this.saveSession();
+                    return;
+                }
+                // Numeric and slash-containing registry IDs are valid HTML IDs
+                // but cannot be interpolated into an unescaped CSS selector.
+                const frame = document.getElementById(objId);
+                if (frame) {
+                    const { style } = frame;
+                    style.transform = `translate(${style.getPropertyValue("--window-transform-x")},${style.getPropertyValue("--window-transform-y")}) scale(1)`;
+                }
                 const minimized_windows = { ...this.state.minimized_windows, [objId]: false };
                 this.setWorkspaceState({ minimized_windows }, this.saveSession);
-
-            }
-
-            const reopen = () => {
-                // if it's minimised, restore its last position
-                if (this.state.minimized_windows[objId]) {
-                    this.focus(objId);
-                    var r = document.querySelector("#" + objId);
-                    r.style.transform = `translate(${r.style.getPropertyValue("--window-transform-x")},${r.style.getPropertyValue("--window-transform-y")}) scale(1)`;
-                    const minimized_windows = { ...this.state.minimized_windows, [objId]: false };
-                    this.setWorkspaceState({ minimized_windows }, this.saveSession);
-                } else {
-                    this.focus(objId);
-                    this.saveSession();
-                }
             };
             if (context) {
                 this.setState({ window_context: contextState }, reopen);
@@ -5553,6 +5543,7 @@ export class Desktop extends Component {
         } else {
             let frequentApps = [];
             try { frequentApps = JSON.parse(safeLocalStorage?.getItem('frequentApps') || '[]'); } catch (e) { frequentApps = []; }
+            frequentApps = Array.isArray(frequentApps) ? frequentApps.filter((entry) => entry && typeof entry.id === 'string' && Number.isFinite(entry.frequency)) : [];
             var currentApp = frequentApps.find(app => app.id === objId);
             if (currentApp) {
                 frequentApps.forEach((app) => {

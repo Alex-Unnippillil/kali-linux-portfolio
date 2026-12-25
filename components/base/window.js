@@ -2073,6 +2073,9 @@ export class Window extends Component {
     }
 
     handleKeyDown = (e) => {
+        if (e.defaultPrevented || e.nativeEvent?.isComposing) return;
+        const inEditor = e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
+        if (inEditor || (e.key === 'Escape' && e.target !== e.currentTarget && !e.target?.closest?.('[data-window-titlebar]'))) return;
         if (e.key === 'Escape') {
             this.closeWindow();
         } else if (e.key === 'Tab') {
@@ -2241,6 +2244,8 @@ export class Window extends Component {
                         role="dialog"
                         data-window-state={compact && !this.props.minimized ? 'compact' : windowState}
                         data-window-compact={compact ? 'true' : undefined}
+                        data-window-focused={this.props.isFocused ? 'true' : 'false'}
+                        inert={this.props.minimized || undefined}
                         aria-hidden={this.props.minimized ? true : false}
                         aria-label={this.props.title}
                         tabIndex={0}

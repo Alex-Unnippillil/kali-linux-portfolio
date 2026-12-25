@@ -32,7 +32,7 @@ const metadataOverrides: Partial<Record<string, Partial<AppMetadata>>> = {
     keyboard: ['Ctrl+L — Focus address bar', 'Enter — Navigate to URL'],
   },
   vscode: {
-    description: 'VS Code remote workspace embedded via StackBlitz iframe for quick code editing.',
+    description: 'Browse the repository and edit a private, in-memory copy with Monaco.',
     keyboard: [
       'Ctrl+P — Quick open files',
       'Ctrl+Shift+P — Command palette',
@@ -74,7 +74,7 @@ export const buildAppMetadata = (app: AppEntry): AppMetadata => {
     icon: app.icon,
     description:
       override.description ?? `Launch the ${app.title} demo environment.`,
-    path: override.path ?? `/apps/${app.id}`,
+    path: override.path ?? `/?app=${encodeURIComponent(app.id)}`,
     keyboard: override.keyboard ?? DEFAULT_KEYBOARD_HINTS,
   };
 };

@@ -110,7 +110,7 @@ const withCategoryDefaults = (app) => {
 
 // Dynamic applications and games
 const TerminalApp = createDynamicApp(() => import('./components/apps/terminal'), 'Terminal');
-// VSCode app uses a Stack iframe, so no editor dependencies are required
+// The repository workspace loads Monaco only when the editor is opened.
 const VsCodeApp = createDynamicApp(() => import('./components/apps/vscode'), 'VsCode');
 const YouTubeApp = createDynamicApp(() => import('./components/apps/youtube'), 'YouTube');
 const CalculatorApp = createDynamicApp(() => import('./components/apps/calculator'), 'Calculator');
@@ -166,6 +166,11 @@ const GhidraApp = createDynamicApp(() => import('./components/apps/ghidra'), 'Gh
 
 const StickyNotesApp = createDynamicApp(() => import('./components/apps/sticky_notes'), 'Sticky Notes');
 const NotepadApp = createDynamicApp(() => import('./components/apps/notepad'), 'Notepad');
+const ClipboardApp = createDynamicApp(() => import('./components/apps/clipboard-manager'), 'Clipboard Manager');
+const ColorPickerApp = createDynamicApp(() => import('./apps/color_picker'), 'Color Picker');
+const TimerApp = createDynamicApp(() => import('./apps/timer_stopwatch'), 'Timer & Stopwatch');
+const PasswordApp = createDynamicApp(() => import('./apps/password_generator'), 'Password Generator');
+const PhysicsApp = createDynamicApp(() => import('./apps/phaser_matter'), 'Physics Lab');
 const TrashApp = createDynamicApp(() => import('./components/apps/trash'), 'Trash');
 const SerialTerminalApp = createDynamicApp(() => import('./components/apps/serial-terminal'), 'Serial Terminal');
 
@@ -327,6 +332,46 @@ const displayCamera = createDisplay(CameraApp);
 // Utilities list used for the "Utilities" folder on the desktop
 const utilityList = [
   {
+    id: 'clipboard-manager',
+    title: 'Clipboard Manager',
+    icon: '/themes/Yaru/apps/clipboard-manager.svg',
+    disabled: false,
+    favourite: false,
+    desktop_shortcut: true,
+    screen: createDisplay(ClipboardApp),
+    category: 'utilities',
+  },
+  {
+    id: 'color-picker',
+    title: 'Color Picker',
+    icon: '/themes/Yaru/apps/color-picker.svg',
+    disabled: false,
+    favourite: false,
+    desktop_shortcut: true,
+    screen: createDisplay(ColorPickerApp),
+    category: 'utilities',
+  },
+  {
+    id: 'password_generator',
+    title: 'Password Generator',
+    icon: '/apps/password_generator/icon.svg',
+    disabled: false,
+    favourite: false,
+    desktop_shortcut: true,
+    screen: createDisplay(PasswordApp),
+    category: 'utilities',
+  },
+  {
+    id: 'timer_stopwatch',
+    title: 'Timer & Stopwatch',
+    icon: '/themes/Yaru/apps/timer_stopwatch.svg',
+    disabled: false,
+    favourite: false,
+    desktop_shortcut: true,
+    screen: createDisplay(TimerApp),
+    category: 'utilities',
+  },
+  {
     id: 'qr',
     title: 'QR Tool',
     icon: '/themes/Yaru/apps/qr.svg',
@@ -420,6 +465,15 @@ export const gameDefaults = {
 
 // Games list used for the "Games" folder on the desktop
 const gameList = [
+  {
+    id: 'phaser_matter',
+    title: 'Physics Lab',
+    icon: '/themes/Yaru/apps/game.svg',
+    disabled: false,
+    favourite: false,
+    desktop_shortcut: true,
+    screen: createDisplay(PhysicsApp),
+  },
   {
     id: '2048',
     title: '2048',
@@ -760,6 +814,18 @@ const folderApps = DEFAULT_DESKTOP_FOLDERS.map((folder) => ({
 
 const apps = [
   ...folderApps,
+  {
+    id: 'notepad',
+    title: 'Notepad',
+    icon: '/themes/Yaru/apps/gedit.png',
+    disabled: false,
+    favourite: false,
+    desktop_shortcut: true,
+    screen: displayNotepad,
+    category: 'productivity',
+    responsiveWidth: { mobile: 95, desktop: 65 },
+    responsiveHeight: { mobile: 90, desktop: 75 },
+  },
   {
     id: 'firefox',
     title: 'Firefox',

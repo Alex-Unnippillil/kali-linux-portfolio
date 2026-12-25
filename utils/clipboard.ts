@@ -8,10 +8,15 @@ export const copyToClipboard = async (text: string): Promise<boolean> => {
       textarea.style.position = 'fixed';
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
-      textarea.focus();
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
+      const previous = document.activeElement;
+      try {
+        textarea.focus();
+        textarea.select();
+        return document.execCommand('copy') === true;
+      } finally {
+        textarea.remove();
+        if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+      }
     }
     return true;
   } catch {
