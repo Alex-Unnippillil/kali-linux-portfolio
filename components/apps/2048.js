@@ -2,6 +2,7 @@ import { useEffect, useCallback, useState, useRef, useMemo } from 'react';
 import usePersistentState from '../../hooks/usePersistentState';
 import useOPFS from '../../hooks/useOPFSJson';
 import GameLayout, { useInputRecorder } from './GameLayout';
+import { findHint, scoreMoves } from '../../apps/games/_2048/ai';
 import useGameControls from './useGameControls';
 import { vibrate } from './Games/common/haptics';
 import {
@@ -42,10 +43,7 @@ const addRandomTile = (board, hard, count = 1) => {
       }),
     );
     if (empty.length === 0) return added;
-    const choiceIndex =
-      process.env.NODE_ENV === 'test'
-        ? empty.length - 1
-        : Math.floor(random() * empty.length);
+    const choiceIndex = Math.floor(random() * empty.length);
     const [r, c] = empty[choiceIndex];
     board[r][c] = hard ? 4 : random() < 0.9 ? 2 : 4;
     added.push(`${r}-${c}`);
@@ -138,7 +136,7 @@ const moveDown = (board) => {
 const boardsEqual = (a, b) =>
   a.every((row, r) => row.every((cell, c) => cell === b[r][c]));
 
-const checkWin = (board) => board.some((row) => row.some((cell) => cell === 2048));
+const checkWin = (board) => board.some((row) => row.some((cell) => cell >= 2048));
 
 const hasMoves = (board) => {
   for (let r = 0; r < SIZE; r++) {
@@ -257,13 +255,16 @@ const validateBoard = (b) =>
 const Game2048 = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const isTouch = useIsTouchDevice();
-  const isTestEnv = typeof jest !== 'undefined';
+  const boardRef = useRef(null);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [replayFrame, setReplayFrame] = useState(null);
   const [seed, setSeedState] = usePersistentState('2048-seed', '', (v) => typeof v === 'string');
   const [board, setBoard] = usePersistentState('2048-board', initBoard, validateBoard);
   const [won, setWon] = usePersistentState('2048-won', false, (v) => typeof v === 'boolean');
   const [lost, setLost] = usePersistentState('2048-lost', false, (v) => typeof v === 'boolean');
   const [history, setHistory] = useState([]);
-  const [moves, setMoves] = useState(0);
+  const [moves, setMoves] = usePersistentState('2048-moves', 0, (v) => Number.isSafeInteger(v) && v >= 0);
+  const [rngState, setRngState] = usePersistentState('2048-rng', '', (v) => typeof v === 'string');
   const [hardMode, setHardMode] = usePersistentState('2048-hard', false, (v) => typeof v === 'boolean');
   const [skin, setSkin] = usePersistentState('2048-skin', 'classic', (v) => typeof v === 'string');
   const [animCells, setAnimCells] = useState(new Set());
@@ -290,21 +291,26 @@ const Game2048 = ({ windowMeta } = {}) => {
   const [coach, setCoach] = usePersistentState('2048-coach', false, (v) => typeof v === 'boolean');
   const [moveScores, setMoveScores] = useState(null);
   const [bestMap, setBestMap, bestReady] = useOPFS('2048-best.json', {});
-  const [best, setBest] = useState(0);
+  const best = Number(bestMap[seed]) || 0;
   const [undosLeft, setUndosLeft] = useState(UNDO_LIMIT);
   const [glowCells, setGlowCells] = useState(new Set());
   const [milestoneValue, setMilestoneValue] = useState(0);
   const [paused, setPaused] = useState(false);
   const [shareFeedback, setShareFeedback] = useState('');
-  const focusPausedRef = useRef(false);
+  const initializedDay = useRef(null);
   const moveLock = useRef(false);
-  const moveUnlockRef = useRef(null);
+  const disposeConfetti = useRef(null);
+  const [fallbackAI, setFallbackAI] = useState(false);
   const workerRef = useRef(null);
   const { highContrast } = useSettings();
-  const { record, registerReplay } = useInputRecorder();
+  const recorder = useInputRecorder({ restoreRng: false, snapshotPlayback: true });
+  const { record, registerReplay, replaying, clear } = recorder;
+  const suspended = paused || overlayOpen || !isFocused || replaying;
   const outcomeLoggedRef = useRef(false);
+  useEffect(() => () => disposeConfetti.current?.(), []);
   const triggerConfetti = useCallback(() => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    disposeConfetti.current?.();
     const confettiContainer = document.createElement('div');
     confettiContainer.style.position = 'fixed';
     confettiContainer.style.top = '0';
@@ -341,7 +347,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       pieces.push({ element: confetto, delay });
     }
 
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       pieces.forEach(({ element }) => {
         const drift = (Math.random() - 0.5) * window.innerWidth * 0.5;
         const rotation = Math.random() * 720;
@@ -350,99 +356,38 @@ const Game2048 = ({ windowMeta } = {}) => {
       });
     });
 
-    setTimeout(() => {
+    const timer = setTimeout(() => confettiContainer.remove(), duration + maxDelay + 200);
+    disposeConfetti.current = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
       confettiContainer.remove();
-    }, duration + maxDelay + 200);
+    };
   }, []);
 
   const highestTile = useMemo(() => Math.max(...board.flat()), [board]);
 
   useEffect(() => {
-    if (animCells.size > 0) {
-      if (isTestEnv) {
-        const t = setTimeout(() => setAnimCells(new Set()), 200);
-        return () => clearTimeout(t);
-      }
-      let frame;
-      const clearAnimations = () => setAnimCells(new Set());
-      if (process.env.NODE_ENV === 'test') {
-        const t = setTimeout(clearAnimations, 200);
-        return () => clearTimeout(t);
-      }
-      const t = setTimeout(() => {
-        const clear = () => setAnimCells(new Set());
-        if (process.env.NODE_ENV === 'test' || typeof requestAnimationFrame !== 'function') {
-          clear();
-        } else {
-          frame = requestAnimationFrame(clear);
-        }
-      }, 200);
-      return () => {
-        clearTimeout(t);
-      };
-    }
-  }, [animCells, isTestEnv]);
+    if (!animCells.size) return;
+    const timer = setTimeout(() => setAnimCells(new Set()), 200);
+    return () => clearTimeout(timer);
+  }, [animCells]);
 
   useEffect(() => {
-    if (mergeCells.size > 0) {
-      if (isTestEnv) {
-        const t = setTimeout(() => setMergeCells(new Set()), 400);
-        return () => clearTimeout(t);
-      }
-      let frame;
-      const clearMerges = () => setMergeCells(new Set());
-      if (process.env.NODE_ENV === 'test') {
-        const t = setTimeout(clearMerges, 400);
-        return () => clearTimeout(t);
-      }
-      const t = setTimeout(() => {
-        const clear = () => setMergeCells(new Set());
-        if (process.env.NODE_ENV === 'test' || typeof requestAnimationFrame !== 'function') {
-          clear();
-        } else {
-          frame = requestAnimationFrame(clear);
-        }
-      }, 400);
-      return () => {
-        clearTimeout(t);
-      };
-    }
-  }, [mergeCells, isTestEnv]);
+    if (!mergeCells.size) return;
+    const timer = setTimeout(() => setMergeCells(new Set()), 400);
+    return () => clearTimeout(timer);
+  }, [mergeCells]);
 
   useEffect(() => {
-    if (scorePop) {
-      let frame;
-      const t = setTimeout(() => {
-        const clear = () => setScorePop(false);
-        if (process.env.NODE_ENV === 'test' || typeof requestAnimationFrame !== 'function') {
-          clear();
-        } else {
-          frame = requestAnimationFrame(clear);
-        }
-      }, 300);
-      return () => {
-        clearTimeout(t);
-        frame && cancelAnimationFrame(frame);
-      };
-    }
+    if (!scorePop) return;
+    const timer = setTimeout(() => setScorePop(false), 300);
+    return () => clearTimeout(timer);
   }, [scorePop]);
 
   useEffect(() => {
-    if (glowCells.size > 0) {
-      let frame;
-      const t = setTimeout(() => {
-        const clear = () => setGlowCells(new Set());
-        if (process.env.NODE_ENV === 'test' || typeof requestAnimationFrame !== 'function') {
-          clear();
-        } else {
-          frame = requestAnimationFrame(clear);
-        }
-      }, 900);
-      return () => {
-        clearTimeout(t);
-        frame && cancelAnimationFrame(frame);
-      };
-    }
+    if (!glowCells.size) return;
+    const timer = setTimeout(() => setGlowCells(new Set()), 900);
+    return () => clearTimeout(timer);
   }, [glowCells]);
 
   useEffect(() => {
@@ -451,34 +396,33 @@ const Game2048 = ({ windowMeta } = {}) => {
     }
   }, [animCells, mergeCells]);
 
-  useEffect(() => {
-    const unlockTimer = moveUnlockRef.current;
-    return () => {
-      if (unlockTimer !== null) {
-        clearTimeout(unlockTimer);
-      }
-    };
-  }, []);
-
   const today = typeof window !== 'undefined' ? new Date().toISOString().slice(0, 10) : '';
 
   useEffect(() => {
-    if (typeof Worker !== 'function') return;
-    workerRef.current = new Worker(new URL('./2048.worker.js', import.meta.url));
-    workerRef.current.onmessage = (e) => {
-      const { type, move, scores } = e.data;
-      if (type === 'hint') setHint(move);
-      else if (type === 'score') setMoveScores(scores);
-    };
-    return () => workerRef.current?.terminate();
+    try {
+      const worker = new Worker(new URL('./2048.worker.js', import.meta.url));
+      workerRef.current = worker;
+      worker.onerror = () => setFallbackAI(true);
+      worker.onmessage = (e) => {
+        const { type, move, scores } = e.data;
+        if (type === 'hint') setHint(move);
+        else if (type === 'score') setMoveScores(scores);
+      };
+      return () => worker.terminate();
+    } catch {
+      setFallbackAI(true);
+    }
   }, []);
 
   useEffect(() => {
-    if (!bestReady) return;
+    if (!bestReady || initializedDay.current === today) return;
+    initializedDay.current = today;
+    resetRng(today);
     if (seed !== today) {
-      resetRng(today);
+      clear();
       setSeedState(today);
       setBoard(initBoard(hardMode));
+      setRngState(serializeRng());
       setHistory([]);
       setMoves(0);
       setWon(false);
@@ -487,34 +431,42 @@ const Game2048 = ({ windowMeta } = {}) => {
       setMergeCells(new Set());
       setScore(0);
       setUndosLeft(UNDO_LIMIT);
-      setBest(bestMap[today] || 0);
       setGlowCells(new Set());
       setMilestoneValue(0);
       setCombo(0);
       setPaused(false);
       outcomeLoggedRef.current = false;
     } else {
-      resetRng(seed);
-      setBest(bestMap[seed] || 0);
+      outcomeLoggedRef.current = won || lost;
+      if (rngState) {
+        try {
+          const saved = JSON.parse(rngState);
+          if (Array.isArray(saved?.S) && saved.S.length === 256) deserializeRng(rngState);
+        } catch {
+          // Older or damaged saves can still resume their board using the daily seed.
+        }
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bestReady, seed, hardMode, bestMap]);
+  }, [bestReady, seed, today, hardMode, setSeedState, setBoard, setMoves, setWon, setLost, setScore,
+    rngState, setRngState, won, lost, clear]);
 
   useEffect(() => {
+    if (fallbackAI) {
+      setHint(findHint(board));
+      setMoveScores(coach ? scoreMoves(board) : null);
+      return;
+    }
     if (!workerRef.current) return;
     workerRef.current.postMessage({ type: 'hint', board });
     if (coach) workerRef.current.postMessage({ type: 'score', board });
     else setMoveScores(null);
-  }, [board, coach]);
+  }, [board, coach, fallbackAI]);
 
   useEffect(() => {
-    if (highestTile > best) {
-      setBest(highestTile);
-      if (bestReady && seed) {
-        setBestMap({ ...bestMap, [seed]: highestTile });
-      }
+    if (bestReady && seed === today && highestTile > best) {
+      setBestMap({ ...bestMap, [seed]: highestTile });
     }
-  }, [highestTile, best, seed, bestReady, bestMap, setBestMap]);
+  }, [highestTile, best, seed, today, bestReady, bestMap, setBestMap]);
 
   useEffect(() => {
     if (!won && !lost) {
@@ -523,7 +475,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   }, [won, lost]);
 
   useEffect(() => {
-    if ((won || lost) && !outcomeLoggedRef.current) {
+    if (bestReady && seed === today && (won || lost) && !outcomeLoggedRef.current) {
       outcomeLoggedRef.current = true;
       const entry = {
         score,
@@ -537,12 +489,11 @@ const Game2048 = ({ windowMeta } = {}) => {
           .slice(0, 5),
       );
     }
-  }, [won, lost, score, highestTile, moves, setScoreHistory]);
+  }, [bestReady, seed, today, won, lost, score, highestTile, moves, setScoreHistory]);
 
   const handleDirection = useCallback(
     ({ x, y }) => {
-      if (won || lost || moveLock.current || paused) return;
-      record({ x, y });
+      if (won || lost || moveLock.current || suspended || !bestReady) return;
       let result;
       if (x === -1) result = moveLeft(board);
       else if (x === 1) result = moveRight(board);
@@ -551,63 +502,56 @@ const Game2048 = ({ windowMeta } = {}) => {
       else return;
       const { board: moved, merged, score: gained, mergedCells } = result;
       if (boardsEqual(board, moved)) {
-        if (isTestEnv) {
-          setMoves((m) => m + 1);
-        }
+        if (!hasMoves(board)) setLost(true);
         return;
       }
-      if (!boardsEqual(board, moved)) {
-        moveLock.current = true;
-        if (isTestEnv) {
-          setTimeout(() => {
-            moveLock.current = false;
-          }, 0);
-        }
-        const rngState = serializeRng();
-        const added = addRandomTile(moved, hardMode, hardMode ? 2 : 1);
-        setHistory((h) => [
-          ...h,
-          { board: cloneBoard(board), score, moves, rng: rngState },
-        ]);
-        setAnimCells(new Set(added));
-        setMergeCells(new Set(mergedCells));
-        if (gained > 0) {
-          const newScore = score + gained;
-          setScore(newScore);
-          setScorePop(true);
-          if (newScore > highScore) {
-            setHighScore(newScore);
-            triggerConfetti();
-          }
-        }
-        setBoard(cloneBoard(moved));
-        setMoves((m) => m + 1);
-        const hi = Math.max(...moved.flat());
-        if (hi > best) {
-          setBest(hi);
-          if (bestReady && seed) {
-            setBestMap({ ...bestMap, [seed]: hi });
-          }
-        }
-        if (MILESTONES.includes(hi) && hi > milestoneValue) {
-          const highlight = new Set();
-          moved.forEach((row, r) =>
-            row.forEach((val, c) => {
-              if (val === hi) highlight.add(`${r}-${c}`);
-            }),
-          );
-          setGlowCells(highlight);
-          setMilestoneValue(hi);
-        }
-        if (merged) vibrate(50);
-        if (mergedCells.length > 1) {
-          setCombo((c) => c + 1);
+      moveLock.current = true;
+      // Snapshot the pre-move state. Watching a replay must never change a saved run.
+      record({ board, score, moves, combo, highestTile });
+      const rngBefore = serializeRng();
+      const added = addRandomTile(moved, hardMode, hardMode ? 2 : 1);
+      setHistory((h) => [
+        ...h.slice(1 - UNDO_LIMIT),
+        { board, score, moves, rng: rngBefore },
+      ]);
+      setRngState(serializeRng());
+      setAnimCells(new Set(added));
+      setMergeCells(new Set(mergedCells));
+      if (gained > 0) {
+        const newScore = score + gained;
+        setScore(newScore);
+        setScorePop(true);
+        if (newScore > highScore) {
+          setHighScore(newScore);
           triggerConfetti();
-        } else {
-          setCombo(0);
         }
-        if (checkWin(moved)) setWon(true);
-        else if (!hasMoves(moved)) setLost(true);
+      }
+      setBoard(cloneBoard(moved));
+      setMoves((m) => m + 1);
+      const hi = Math.max(...moved.flat());
+      if (MILESTONES.includes(hi) && hi > milestoneValue) {
+        const highlight = new Set();
+        moved.forEach((row, r) =>
+          row.forEach((val, c) => {
+            if (val === hi) highlight.add(`${r}-${c}`);
+          }),
+        );
+        setGlowCells(highlight);
+        setMilestoneValue(hi);
+      }
+      if (merged) vibrate(50);
+      if (mergedCells.length > 1) {
+        setCombo((c) => c + 1);
+        triggerConfetti();
+      } else {
+        setCombo(0);
+      }
+      if (!checkWin(board) && checkWin(moved)) {
+        setWon(true);
+        setDemo(false);
+      } else if (!hasMoves(moved)) {
+        setLost(true);
+        setDemo(false);
       }
     },
     [
@@ -615,7 +559,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       won,
       lost,
       hardMode,
-      paused,
+      suspended,
       score,
       moves,
       setBoard,
@@ -624,38 +568,33 @@ const Game2048 = ({ windowMeta } = {}) => {
       setScore,
       highScore,
       setHighScore,
-      best,
-      setBest,
       bestReady,
-      seed,
-      bestMap,
-      setBestMap,
+      setRngState,
+      setMoves,
+      combo,
+      highestTile,
       record,
       milestoneValue,
       setGlowCells,
       setMilestoneValue,
       triggerConfetti,
-      isTestEnv,
     ],
   );
 
-  useGameControls(handleDirection, '2048', {
+  const handlePlayerDirection = useCallback((direction) => {
+    setDemo(false);
+    handleDirection(direction);
+  }, [handleDirection]);
+
+  useGameControls(handlePlayerDirection, '2048', {
     preventDefault: true,
     isFocused,
+    enabled: !suspended && bestReady,
+    targetRef: boardRef,
   });
 
   useEffect(() => {
-    const stop = (event) => {
-      if (!shouldHandleGameKey(event, { isFocused })) return;
-      consumeGameKey(event);
-      setDemo(false);
-    };
-    window.addEventListener('keydown', stop);
-    return () => window.removeEventListener('keydown', stop);
-  }, [isFocused]);
-
-  useEffect(() => {
-    if (!demo || !hint || paused) return;
+    if (!demo || !hint || suspended || lost || won) return;
     const dirMap = {
       ArrowLeft: { x: -1, y: 0 },
       ArrowRight: { x: 1, y: 0 },
@@ -670,35 +609,15 @@ const Game2048 = ({ windowMeta } = {}) => {
       handleDirection(dirMap[hint]);
     }, 400);
     return () => clearTimeout(id);
-  }, [demo, hint, handleDirection, paused]);
-
-  useEffect(() => {
-    if (!isFocused && !paused) {
-      focusPausedRef.current = true;
-      setPaused(true);
-      return;
-    }
-    if (isFocused && focusPausedRef.current) {
-      focusPausedRef.current = false;
-      setPaused(false);
-    }
-  }, [isFocused, paused]);
-
-  useEffect(() => {
-    const esc = (e) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
-      if (e.key === 'Escape') {
-        consumeGameKey(e);
-        document.getElementById('close-2048')?.click();
-      }
-    };
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [isFocused]);
+  }, [demo, hint, handleDirection, suspended, lost, won]);
 
   const reset = useCallback(() => {
+    if (suspended) return;
+    clear();
+    setDemo(false);
     resetRng(seed || today);
     setBoard(initBoard(hardMode));
+    setRngState(serializeRng());
     setHistory([]);
     setMoves(0);
     setWon(false);
@@ -714,6 +633,9 @@ const Game2048 = ({ windowMeta } = {}) => {
     outcomeLoggedRef.current = false;
   }, [
     hardMode,
+    suspended,
+    clear,
+    setRngState,
     seed,
     today,
     setBoard,
@@ -732,20 +654,23 @@ const Game2048 = ({ windowMeta } = {}) => {
   ]);
 
   useEffect(() => {
-    registerReplay((dir, idx) => {
-      if (idx === 0) reset();
-      handleDirection(dir);
+    registerReplay((frame) => {
+      setDemo(false);
+      setReplayFrame(frame);
     });
-  }, [registerReplay, handleDirection, reset]);
+  }, [registerReplay]);
 
   const undo = useCallback(() => {
-    if (!history.length || undosLeft === 0) return;
+    if (suspended || !history.length || undosLeft === 0) return;
+    clear();
+    setDemo(false);
     const prev = history[history.length - 1];
     deserializeRng(prev.rng);
+    setRngState(prev.rng);
     setBoard(cloneBoard(prev.board));
     setScore(prev.score);
     setMoves(prev.moves);
-    setWon(checkWin(prev.board));
+    setWon(false);
     setLost(!hasMoves(prev.board));
     setAnimCells(new Set());
     setMergeCells(new Set());
@@ -757,6 +682,9 @@ const Game2048 = ({ windowMeta } = {}) => {
     setPaused(false);
   }, [
     history,
+    suspended,
+    clear,
+    setRngState,
     undosLeft,
     setBoard,
     setScore,
@@ -791,8 +719,8 @@ const Game2048 = ({ windowMeta } = {}) => {
 
     if (typeof document === 'undefined') return false;
 
+    const textarea = document.createElement('textarea');
     try {
-      const textarea = document.createElement('textarea');
       textarea.value = fullText;
       textarea.setAttribute('readonly', '');
       textarea.style.position = 'fixed';
@@ -800,11 +728,11 @@ const Game2048 = ({ windowMeta } = {}) => {
       document.body.appendChild(textarea);
       textarea.focus();
       textarea.select();
-      const copied = document.execCommand('copy');
-      document.body.removeChild(textarea);
-      return copied;
+      return document.execCommand('copy');
     } catch {
       return false;
+    } finally {
+      textarea.remove();
     }
   }, []);
 
@@ -830,12 +758,12 @@ const Game2048 = ({ windowMeta } = {}) => {
     }
 
     const copied = await copyShareText(fullText);
-    if (copied) setShareFeedback('Copied');
+    setShareFeedback(copied ? 'Copied' : 'Sharing unavailable');
   }, [seed, today, score, moves, highestTile, hardMode, won, lost, board, copyShareText]);
 
   useEffect(() => {
     const handler = (e) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
+      if (suspended || !shouldHandleGameKey(e, { isFocused })) return;
       if (e.key === 'u' || e.key === 'U' || e.key === 'Backspace') {
         consumeGameKey(e);
         undo();
@@ -851,21 +779,23 @@ const Game2048 = ({ windowMeta } = {}) => {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [undo, reset, shareRun, isFocused]);
+  }, [undo, reset, shareRun, isFocused, suspended]);
 
   const sortedHistory = useMemo(
     () => [...scoreHistory].sort((a, b) => b.score - a.score),
     [scoreHistory],
   );
+  const frame = replaying && replayFrame ? replayFrame : { board, score, moves, combo, highestTile };
   const hintLabel = hint ? hint.replace('Arrow', '') : '—';
   const milestoneDisplay = milestoneValue >= 256 ? milestoneValue : '—';
   const statusMessage = useMemo(() => {
+    if (replaying) return 'Replay in progress.';
     if (won) return '2048 achieved! Continue playing or start a new run.';
     if (lost) return 'No more moves left. Reset to chase a new high score.';
     if (paused) return 'Game paused.';
     if (demo) return 'Autoplay demo is exploring moves.';
     return 'Combine matching tiles to climb the power ladder.';
-  }, [won, lost, paused, demo]);
+  }, [won, lost, paused, demo, replaying]);
   const colors = SKINS[skin] || tileColors;
   const tileBaseClasses =
     'relative flex aspect-square w-full items-center justify-center rounded-xl border border-white/5 text-2xl font-bold shadow-[0_18px_35px_rgba(15,23,42,0.55)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform backdrop-blur-sm';
@@ -881,6 +811,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       <button
         type="button"
         onClick={reset}
+        disabled={suspended}
         aria-label="Reset game"
         className="rounded-xl bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 px-4 py-2 font-semibold text-slate-100 shadow-[0_12px_24px_rgba(15,23,42,0.45)] transition hover:from-slate-600 hover:to-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
       >
@@ -890,7 +821,7 @@ const Game2048 = ({ windowMeta } = {}) => {
         type="button"
         onClick={undo}
         aria-label="Undo last move"
-        disabled={history.length === 0 || undosLeft === 0}
+        disabled={suspended || history.length === 0 || undosLeft === 0}
         className="rounded-xl bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 px-4 py-2 font-semibold text-slate-100 shadow-[0_12px_24px_rgba(15,23,42,0.45)] transition hover:from-slate-600 hover:to-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
       >
         Undo ({undosLeft})
@@ -905,6 +836,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       </button>
       <button
         type="button"
+        disabled={suspended || won || lost || !hint}
         onClick={() => setDemo((d) => !d)}
         aria-label={demo ? 'Stop autoplay demo' : 'Start autoplay demo'}
         className={`rounded-xl px-4 py-2 font-semibold shadow-[0_12px_24px_rgba(15,23,42,0.45)] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
@@ -930,7 +862,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       <div />
       <button
         type="button"
-        onPointerDown={() => handleDirection({ x: 0, y: -1 })}
+        onClick={() => handlePlayerDirection({ x: 0, y: -1 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move up"
       >
@@ -939,7 +871,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       <div />
       <button
         type="button"
-        onPointerDown={() => handleDirection({ x: -1, y: 0 })}
+        onClick={() => handlePlayerDirection({ x: -1, y: 0 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move left"
       >
@@ -947,7 +879,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       </button>
       <button
         type="button"
-        onPointerDown={() => handleDirection({ x: 0, y: 1 })}
+        onClick={() => handlePlayerDirection({ x: 0, y: 1 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move down"
       >
@@ -955,7 +887,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       </button>
       <button
         type="button"
-        onPointerDown={() => handleDirection({ x: 1, y: 0 })}
+        onClick={() => handlePlayerDirection({ x: 1, y: 0 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move right"
       >
@@ -1010,14 +942,15 @@ const Game2048 = ({ windowMeta } = {}) => {
   );
 
   return (
-    <GameLayout gameId="2048" score={score} highScore={highScore} isFocused={isFocused}>
+    <GameLayout gameId="2048" score={frame.score} highScore={highScore} isFocused={isFocused}
+      onOverlayChange={setOverlayOpen} recorder={recorder}>
       <GameShell
         game="2048"
         controls={controls}
         settings={settingsPanel}
         onPause={() => setPaused(true)}
         onResume={() => setPaused(false)}
-        isFocused={isFocused}
+        isFocused={isFocused && !overlayOpen && !replaying}
       >
         <div className="flex flex-col gap-4 text-slate-100">
           <div className={`${infoCardClass} space-y-4`} aria-live="polite" aria-atomic="true">
@@ -1025,7 +958,7 @@ const Game2048 = ({ windowMeta } = {}) => {
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Score</p>
                 <p className={`text-2xl font-bold text-white ${scorePop ? 'score-pop' : ''}`}>
-                  {score.toLocaleString()}
+                  {frame.score.toLocaleString()}
                 </p>
               </div>
               <div>
@@ -1034,7 +967,7 @@ const Game2048 = ({ windowMeta } = {}) => {
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Best tile</p>
-                <p className="text-2xl font-bold text-emerald-300">{highestTile}</p>
+                <p className="text-2xl font-bold text-emerald-300">{frame.highestTile}</p>
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Milestone</p>
@@ -1042,11 +975,11 @@ const Game2048 = ({ windowMeta } = {}) => {
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Moves</p>
-                <p className="text-xl font-semibold">{moves}</p>
+                <p className="text-xl font-semibold">{frame.moves}</p>
               </div>
               <div data-testid="combo-meter">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Combo</p>
-                <p className="text-xl font-semibold">{combo}</p>
+                <p className="text-xl font-semibold">{frame.combo}</p>
               </div>
               <div data-testid="hint-display">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Hint</p>
@@ -1057,7 +990,7 @@ const Game2048 = ({ windowMeta } = {}) => {
                 <p className="text-xl font-semibold">{undosLeft}</p>
               </div>
             </div>
-            <p className="sr-only">Moves: {moves}</p>
+            <p className="sr-only">Moves: {frame.moves}</p>
             <p className="text-xs uppercase tracking-wide text-slate-500">Daily record: tile {best}</p>
             <p
               className={`text-sm font-medium ${
@@ -1074,51 +1007,53 @@ const Game2048 = ({ windowMeta } = {}) => {
             </p>
           </div>
           <div className="flex flex-col items-center gap-4">
-            <div className={boardContainerClass}>
+            <div className={boardContainerClass} ref={boardRef}>
               <div
-                className="grid h-full w-full grid-cols-4 auto-rows-fr gap-2 sm:gap-3"
+                className="grid h-full w-full grid-rows-4 gap-2 sm:gap-3"
                 role="grid"
                 aria-label="2048 board"
               >
-                {board.map((row, rIdx) =>
-                  row.map((cell, cIdx) => {
-                    const key = `${rIdx}-${cIdx}`;
-                    const classes = `${tileBaseClasses} ${
-                      cell
-                        ? colors[cell] || 'bg-slate-700/80 text-slate-100'
-                        : 'bg-slate-900/40 text-transparent shadow-inner border border-slate-800/60'
-                    } ${animCells.has(key) ? 'tile-pop' : ''} ${
-                      mergeCells.has(key) ? 'tile-merge' : ''
-                    } ${glowCells.has(key) ? 'tile-glow' : ''}`;
-                    return (
-                      <div key={key} className="relative">
-                        <div
-                          role="gridcell"
-                          aria-label={
-                            cell
-                              ? `Tile ${cell}`
-                              : `Empty tile row ${rIdx + 1} column ${cIdx + 1}`
-                          }
-                          className={classes}
-                          data-value={cell}
-                        >
-                          {highContrast && cell !== 0 && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 flex items-center justify-center text-4xl text-white/60 mix-blend-plus-lighter"
-                            >
-                              {tileSymbols[cell] || ''}
-                            </span>
-                          )}
-                          <span className="relative z-10">{cell || ''}</span>
-                          {mergeCells.has(key) && <span className="merge-ripple" />}
+                {frame.board.map((row, rIdx) => (
+                  <div key={rIdx} role="row" className="grid grid-cols-4 gap-2 sm:gap-3">
+                    {row.map((cell, cIdx) => {
+                      const key = `${rIdx}-${cIdx}`;
+                      const classes = `${tileBaseClasses} ${
+                        cell
+                          ? colors[cell] || 'bg-slate-700/80 text-slate-100'
+                          : 'bg-slate-900/40 text-transparent shadow-inner border border-slate-800/60'
+                      } ${animCells.has(key) ? 'tile-pop' : ''} ${
+                        mergeCells.has(key) ? 'tile-merge' : ''
+                      } ${glowCells.has(key) ? 'tile-glow' : ''}`;
+                      return (
+                        <div key={key} className="relative">
+                          <div
+                            role="gridcell"
+                            aria-label={
+                              cell
+                                ? `Tile ${cell}`
+                                : `Empty tile row ${rIdx + 1} column ${cIdx + 1}`
+                            }
+                            className={classes}
+                            data-value={cell}
+                          >
+                            {highContrast && cell !== 0 && (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 flex items-center justify-center text-4xl text-white/60 mix-blend-plus-lighter"
+                              >
+                                {tileSymbols[cell] || ''}
+                              </span>
+                            )}
+                            <span className="relative z-10">{cell || ''}</span>
+                            {mergeCells.has(key) && <span className="merge-ripple" />}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  }),
-                )}
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
-              {coach && moveScores && (
+              {!replaying && coach && moveScores && (
                 <div className="pointer-events-none absolute inset-0">
                   <div className="absolute left-1/2 top-3 -translate-x-1/2 text-xs font-semibold text-cyan-200">
                     ↑ {moveScores.ArrowUp !== undefined ? Math.round(moveScores.ArrowUp) : ''}
@@ -1134,9 +1069,18 @@ const Game2048 = ({ windowMeta } = {}) => {
                   </div>
                 </div>
               )}
-              {(won || lost) && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl bg-slate-950/80 text-2xl font-semibold text-white">
-                  {won ? 'You reached 2048!' : 'Game over'}
+              {!replaying && (won || lost) && (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-3xl bg-slate-950/80 text-2xl font-semibold text-white">
+                  <span>{won ? 'You reached 2048!' : 'Game over'}</span>
+                  {won && hasMoves(board) && (
+                    <button type="button" className="rounded-lg bg-cyan-300 px-4 py-2 text-base text-slate-950"
+                      onClick={() => setWon(false)}>
+                      Continue
+                    </button>
+                  )}
+                  <button type="button" className="rounded-lg bg-slate-700 px-4 py-2 text-base" onClick={reset}>
+                    New game
+                  </button>
                 </div>
               )}
             </div>

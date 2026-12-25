@@ -4,7 +4,7 @@ import Game2048, { setSeed } from '../components/apps/2048';
 
 // Mock Worker to prevent actual worker creation
 jest.mock('../apps/games/rng', () => ({
-  random: () => 0.5,
+  random: () => 0.8,
   reset: () => { },
   serialize: () => 'test-rng-state',
   deserialize: () => { },
@@ -14,7 +14,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   window.localStorage.clear();
   setSeed(1);
-  window.localStorage.setItem('2048-seed', new Date().toISOString().slice(0, 10));
+  window.localStorage.setItem('2048-seed', JSON.stringify(new Date().toISOString().slice(0, 10)));
   // Remove any lingering confetti containers
   document.querySelectorAll('div[style*="position: fixed"]').forEach(el => el.remove());
 });
@@ -57,7 +57,8 @@ test('merging two 2s creates one 4', async () => {
   // After merging [2,2,0,0] left, result should be [4,0,0,0] with a new tile added
   const board = JSON.parse(window.localStorage.getItem('2048-board') || '[]');
   // Check first row has a 4 (merged tile)
-  expect(board[0].includes(4) || board.flat().includes(4)).toBe(true);
+  expect(board[0]).toEqual([4, 0, 0, 0]);
+  expect(board.flat().filter(Boolean).sort()).toEqual([2, 4]);
 });
 
 
@@ -76,9 +77,7 @@ test('merge triggers animation', async () => {
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     jest.advanceTimersByTime(50);
   });
-  const firstCell = container.querySelector('.grid div');
-  // Check for merge animation class or styling
-  expect(firstCell).toBeTruthy();
+  expect(container.querySelector('[data-value="4"]')).toHaveClass('tile-merge');
 });
 
 test('score persists in localStorage', async () => {
@@ -89,7 +88,7 @@ test('score persists in localStorage', async () => {
     [0, 0, 0, 0],
   ]));
   window.localStorage.setItem('2048-score', '0');
-  const { unmount, getAllByText } = render(<Game2048 />);
+  render(<Game2048 />);
   await act(async () => {
     jest.advanceTimersByTime(100);
   });
@@ -136,6 +135,8 @@ test('tracks moves and allows multiple undos', async () => {
 
   await act(async () => {
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  });
+  await act(async () => {
     jest.advanceTimersByTime(500);
   });
   await act(async () => {
@@ -156,30 +157,29 @@ test('tracks moves and allows multiple undos', async () => {
     jest.advanceTimersByTime(100);
   });
   expect(getByText(/Moves: 0/)).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('2048-board')!)).toEqual(initial);
 });
 
-// Skipped: Skin label element not rendering in test environment with fake timers
-test.skip('skin selection changes tile class', async () => {
+test('skin selection changes tile class', async () => {
   window.localStorage.setItem('2048-board', JSON.stringify([
     [2, 0, 0, 0],
     [0, 0, 0, 0],
     [0, 0, 0, 0],
     [0, 0, 0, 0],
   ]));
-  const { container, getByLabelText } = render(<Game2048 />);
+  const { container, getByLabelText, getByRole } = render(<Game2048 />);
   await act(async () => {
     jest.advanceTimersByTime(100);
   });
-  const firstCell = container.querySelector('.grid div');
-  expect(firstCell).toBeTruthy();
+  expect(container.querySelector('[data-value="2"]')).not.toHaveClass('from-pink-400');
+  fireEvent.click(getByRole('button', { name: 'Settings' }));
 
   const select = getByLabelText('Skin');
   await act(async () => {
     fireEvent.change(select, { target: { value: 'neon' } });
     jest.advanceTimersByTime(100);
   });
-  const updated = container.querySelector('.grid div');
-  expect(updated).toBeTruthy();
+  expect(container.querySelector('[data-value="2"]')).toHaveClass('from-pink-400');
 });
 
 test('ignores key repeats while a move is in progress', async () => {
@@ -212,6 +212,39 @@ test('ignores key repeats while a move is in progress', async () => {
 });
 
 
+test('a blocked slide leaves moves, score and saved board unchanged', async () => {
+  const board = [[2, 4, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  localStorage.setItem('2048-board', JSON.stringify(board));
+  const { getByText, getAllByRole } = render(<Game2048 />);
+  await act(async () => { jest.advanceTimersByTime(500); });
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  expect(getByText('Moves: 0')).toBeVisible();
+  expect(JSON.parse(localStorage.getItem('2048-board')!)).toEqual(board);
+  expect(localStorage.getItem('2048-score')).toBe('0');
+  expect(getAllByRole('row')).toHaveLength(4);
+});
+
+test('winning offers continued play and replay leaves the saved run intact', async () => {
+  const board = [[1024, 1024, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  localStorage.setItem('2048-board', JSON.stringify(board));
+  const { getByRole, getByText, queryByText } = render(<Game2048 />);
+  await act(async () => { jest.advanceTimersByTime(500); });
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  expect(getByText('You reached 2048!')).toBeVisible();
+  fireEvent.click(getByRole('button', { name: 'Continue' }));
+  act(() => { jest.advanceTimersByTime(500); });
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(queryByText('You reached 2048!')).toBeNull();
+  const saved = localStorage.getItem('2048-board');
+  expect(getByText('Moves: 2')).toBeVisible();
+  fireEvent.click(getByRole('button', { name: 'Replay' }));
+  expect(getByText('Moves: 0')).toBeVisible();
+  act(() => { jest.advanceTimersByTime(5000); });
+  expect(getByText('Moves: 2')).toBeVisible();
+  expect(localStorage.getItem('2048-board')).toBe(saved);
+  expect(localStorage.getItem('2048-score')).toBe('2048');
+});
+
 test('share run copies to clipboard', async () => {
   const today = new Date().toISOString().slice(0, 10);
   const writeText = jest.fn().mockResolvedValue(undefined);
@@ -220,7 +253,7 @@ test('share run copies to clipboard', async () => {
     configurable: true,
   });
 
-  window.localStorage.setItem('2048-seed', today);
+  window.localStorage.setItem('2048-seed', JSON.stringify(today));
   window.localStorage.setItem('2048-board', JSON.stringify([
     [2, 4, 8, 0],
     [16, 32, 64, 128],
@@ -263,9 +296,11 @@ test('share run does not throw without clipboard', async () => {
     jest.advanceTimersByTime(300);
   });
 
-  expect(() => {
-    fireEvent.click(getByRole('button', { name: 'Share run' }));
-  }).not.toThrow();
+  await act(async () => {
+    expect(() => {
+      fireEvent.click(getByRole('button', { name: 'Share run' }));
+    }).not.toThrow();
+  });
 
   expect(getByRole('button', { name: 'Share run' })).toBeTruthy();
 });
