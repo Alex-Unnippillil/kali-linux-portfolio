@@ -947,7 +947,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
         ) : null
       }
     >
-      <div className="relative h-full w-full flex flex-col bg-ub-cool-grey text-white">
+      <div className="relative h-full min-h-80 w-full flex flex-col bg-ub-cool-grey text-white">
         <div className="mx-4 mt-2 rounded-md border border-blue-500/40 bg-black/70 px-3 py-2 text-[11px] uppercase tracking-[0.18em] text-yellow-300">
           <div className="grid grid-cols-3 items-center gap-2 text-center">
             <div>
@@ -964,7 +964,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
             </div>
           </div>
         </div>
-        <div className="relative flex-1 w-full min-h-0 flex items-center justify-center">
+        <div className="relative flex-1 w-full min-h-40 flex items-center justify-center">
           <canvas
             ref={canvasRef}
             width={activeLevel.maze[0].length * TILE_SIZE}
@@ -1026,7 +1026,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
           )}
         </div>
         {isTouch && (
-          <div className="mt-4">
+          <div className="my-2">
             <VirtualPad onDirection={setBufferedDirection} />
           </div>
         )}

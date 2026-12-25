@@ -837,7 +837,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (!isFocused || paused || isTextInput(event.target)) return;
+      if (event.defaultPrevented || !isFocused || paused || isTextInput(event.target)) return;
       const key = event.key;
       if (matchesAction('pause', key) || matchesAction('restart', key)) return;
       const isControl = isGameControlKey(key);
@@ -907,10 +907,10 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
           inputRef.current.fire = true;
         }
       },
-      clear: () => {
-        inputRef.current.left = false;
-        inputRef.current.right = false;
-        inputRef.current.fire = false;
+      clear: (control: string) => {
+        if (control === 'left') inputRef.current.left = false;
+        if (control === 'right') inputRef.current.right = false;
+        if (control === 'A') inputRef.current.fire = false;
       },
     }),
     [status],
@@ -1015,21 +1015,25 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     >
       <div
         ref={containerRef}
-        className="relative flex items-center justify-center h-full w-full bg-black text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+        className="relative flex flex-col items-center justify-center h-full min-h-44 w-full bg-black text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
-        onBlur={resetInput}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) resetInput();
+        }}
         onPointerDown={() => {
           if (!hasInteractedRef.current) hasInteractedRef.current = true;
           containerRef.current?.focus();
         }}
       >
-        <canvas
-          ref={canvasRef}
-          className="h-full w-full"
-          aria-label="Space Invaders game canvas"
-        />
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            className="h-full w-full"
+            aria-label="Space Invaders game canvas"
+          />
+        </div>
         {(status === 'ready' ||
           status === 'wave' ||
           status === 'gameover' ||
@@ -1121,13 +1125,12 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
             </div>
           </div>
         )}
-        {touchControls && (
-          <div
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20"
-            onPointerUp={touchHandlers.clear}
-            onPointerCancel={touchHandlers.clear}
-          >
+        {touchControls && (status === 'playing' || status === 'countdown') && (
+          <div className="relative z-20 shrink-0 py-1">
             <VirtualPad
+              horizontalOnly
+              buttons={{ A: status === 'countdown' ? 'Start now' : 'Fire' }}
+              onRelease={touchHandlers.clear}
               onDirection={touchHandlers.onDirection}
               onButton={touchHandlers.onButton}
             />
