@@ -8,6 +8,7 @@ import {
 } from '../../../utils/youtube';
 
 type DirectoryResponse =
+  | { configured: false }
   | {
       summary: Awaited<ReturnType<typeof fetchYouTubeChannelSummary>>;
       directory: YouTubePlaylistDirectory;
@@ -35,6 +36,12 @@ export default async function handler(
 
   const apiKey = resolveApiKey();
   if (!apiKey) {
+    // The desktop can request availability and the directory in one round
+    // trip. Direct API clients retain the documented 503 contract.
+    if (req.query.includeAvailability === '1') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({ configured: false });
+    }
     return res.status(503).json({
       error: 'YouTube API key not configured. Set YOUTUBE_API_KEY on the server to enable this API.',
     });

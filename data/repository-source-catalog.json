@@ -332,6 +332,7 @@
     "__tests__/youtube-library.test.ts",
     "__tests__/youtube-search-filter.test.ts",
     "__tests__/youtube.test.tsx",
+    "__tests__/youtubeAvailability.test.ts",
     "__tests__/youtubeQueueControls.test.ts",
     "agent.md",
     "app/api/log-client-error/route.ts",

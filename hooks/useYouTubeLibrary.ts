@@ -22,6 +22,7 @@ type DirectoryPayload = {
   summary: YouTubeChannelSummary | null;
   directory: YouTubePlaylistDirectory;
 };
+type Availability = { configured: false };
 type PagePayload = Awaited<ReturnType<typeof fetchYouTubePlaylistItems>>;
 const emptyPage = (): PlaylistItemsState => ({
   items: [],
@@ -34,6 +35,11 @@ const errorText = (error: unknown) =>
     : "YouTube could not be reached. Please try again.";
 
 async function readResponse<T>(url: string, signal: AbortSignal): Promise<T> {
+  // Static exports have no /api routes. The caller can still use a configured
+  // client key or show the channel link and locally saved videos.
+  if (process.env.NEXT_PUBLIC_STATIC_EXPORT === "true") {
+    throw new Error("The live library is unavailable in this export. Use the channel link or Watch later.");
+  }
   const request = new AbortController();
   let timedOut = false;
   const abort = () => request.abort();
@@ -106,10 +112,14 @@ export default function useYouTubeLibrary(channelId: string) {
       try {
         let payload: DirectoryPayload;
         try {
-          payload = await readResponse<DirectoryPayload>(
-            `/api/youtube/directory?channelId=${encodeURIComponent(channelId)}`,
+          const result = await readResponse<DirectoryPayload | Availability>(
+            `/api/youtube/directory?channelId=${encodeURIComponent(channelId)}&includeAvailability=1`,
             controller.signal,
           );
+          if ("configured" in result) {
+            throw new Error("The live library is not configured. Use the channel link or Watch later.");
+          }
+          payload = result;
         } catch (error) {
           if (controller.signal.aborted || !CLIENT_KEY) throw error;
           const [channel, listings] = await Promise.all([
