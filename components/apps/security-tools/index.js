@@ -5,6 +5,14 @@ import FixturesLoader from '../../FixturesLoader';
 import ResultViewer from '../../ResultViewer';
 import ExplainerPane from '../../ExplainerPane';
 
+// Keep the read-only examples in this lazy-loaded app chunk.
+import suricata from '../../../public/fixtures/suricata.json';
+import zeek from '../../../public/fixtures/zeek.json';
+import sigma from '../../../public/fixtures/sigma.json';
+import mitre from '../../../public/fixtures/mitre.json';
+
+const sampleText = 'This file contains a MALWARE string for demo purposes.';
+
 const tabs = [
   { id: 'repeater', label: 'Repeater' },
   { id: 'suricata', label: 'Suricata Logs' },
@@ -21,25 +29,16 @@ export default function SecurityTools() {
   const [authorized, setAuthorized] = useState(false);
   const [fixtureData, setFixtureData] = useState([]);
 
-  // Logs, rules and fixtures
-  const [suricata, setSuricata] = useState([]);
-  const [zeek, setZeek] = useState([]);
-  const [sigma, setSigma] = useState([]);
-  const [mitre, setMitre] = useState({ tactics: [] });
-  const [sampleText, setSampleText] = useState('');
-
-  useEffect(() => {
-    fetch('/fixtures/suricata.json').then(r => r.json()).then(setSuricata);
-    fetch('/fixtures/zeek.json').then(r => r.json()).then(setZeek);
-    fetch('/fixtures/sigma.json').then(r => r.json()).then(setSigma);
-    fetch('/fixtures/mitre.json').then(r => r.json()).then(setMitre);
-    fetch('/fixtures/yara_sample.txt').then(r => r.text()).then(setSampleText);
-  }, []);
-
   const [yaraRule, setYaraRule] = useState('rule Demo { strings: $a = "MALWARE" condition: $a }');
   const [yaraResult, setYaraResult] = useState('');
   const runYara = () => {
-    const matched = sampleText.includes('MALWARE');
+    // One case-sensitive literal against this page's fixed sample only.
+    const match = /^\s*rule\s+\w+\s*\{\s*strings:\s*\$a\s*=\s*"([^"\\\r\n]+)"\s*condition:\s*\$a\s*\}\s*$/.exec(yaraRule);
+    if (!match) {
+      setYaraResult('Use the example format with one quoted value for $a.');
+      return;
+    }
+    const matched = sampleText.includes(match[1]);
     setYaraResult(matched ? 'Demo rule matched sample.txt' : 'No matches');
   };
 
@@ -89,6 +88,7 @@ export default function SecurityTools() {
   const tabButton = (t) => (
     <button
       key={t.id}
+      aria-pressed={active === t.id}
       onClick={() => setActive(t.id)}
       className={`px-2 py-1 text-xs ${active === t.id ? 'bg-ub-yellow text-black' : 'bg-ub-cool-grey text-white'} mr-1 mb-2`}
     >
@@ -133,7 +133,7 @@ export default function SecurityTools() {
   return (
     <LabMode>
       <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-ub-dark p-2 text-white lg:flex-row">
-        <div className="flex-1 space-y-2 overflow-y-auto pr-0 lg:pr-3">
+        <div className="flex-1 min-w-0 min-h-0 space-y-2 overflow-auto pr-0 lg:pr-3">
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
@@ -212,10 +212,10 @@ export default function SecurityTools() {
 
               {active === 'yara' && (
                 <div>
-                  <p className="text-xs mb-2">Simplified YARA tester using sample text. Pattern matching is simulated.</p>
+                  <p className="text-xs mb-2">Edit the quoted text in the example rule. This demo compares one case-sensitive phrase with the read-only sample.</p>
                   <textarea
                     value={yaraRule}
-                    onChange={e=>setYaraRule(e.target.value)}
+                    onChange={e => { setYaraRule(e.target.value); setYaraResult(''); }}
                     className="h-24 w-full p-1 text-black"
                     aria-label="Edit YARA rule"
                   />
@@ -227,7 +227,7 @@ export default function SecurityTools() {
                     aria-label="Sample file contents"
                   />
                   <button onClick={runYara} className="mt-2 bg-ub-green px-2 py-1 text-xs text-black">Scan</button>
-                  {yaraResult && <div className="mt-2 text-xs">{yaraResult}</div>}
+                  {yaraResult && <div role="status" className="mt-2 text-xs">{yaraResult}</div>}
                 </div>
               )}
 

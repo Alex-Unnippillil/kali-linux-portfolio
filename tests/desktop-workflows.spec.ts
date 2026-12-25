@@ -136,6 +136,17 @@ const scenarios: Record<string, (frame: Locator) => Promise<void>> = {
     await button(frame, 'Enable').click();
     await frame.getByText('Suricata Logs', { exact: true }).first().click();
     await expect(frame).toContainText(/alert|event/i);
+    await button(frame, 'YARA Tester').click();
+    const rule = frame.getByLabel('Edit YARA rule');
+    await button(frame, 'Scan').click();
+    await expect(frame).toContainText('matched sample.txt');
+    await rule.fill((await rule.inputValue()).replace('MALWARE', 'absent text'));
+    await expect(frame).not.toContainText('matched sample.txt');
+    await button(frame, 'Scan').click();
+    await expect(frame).toContainText('No matches');
+    await rule.fill('');
+    await button(frame, 'Scan').click();
+    await expect(frame).toContainText('Use the example format');
   },
   kismet: async frame => {
     await button(frame, /enable lab mode/i).click();
