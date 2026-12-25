@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { copyToClipboard } from '../../../utils/clipboard';
-import { snippet } from '../../../public/demo-data/ghidra/pseudocode.json';
+import demo from '../../../public/demo-data/ghidra/pseudocode.json';
 
 export default function PseudoDisasmViewer() {
   const [hover, setHover] = useState(null);
@@ -15,9 +15,11 @@ export default function PseudoDisasmViewer() {
       aria-describedby={descId}
       className="w-1/2 overflow-auto p-2 whitespace-pre-wrap"
     >
-      {snippet.map((line, idx) => (
+      {demo.snippet.map((line, idx) => (
         <button type="button"
           key={`${key}-${idx}`}
+          onFocus={() => setHover(idx)}
+          onBlur={() => setHover(null)}
           onMouseEnter={() => setHover(idx)}
           onMouseLeave={() => setHover(null)}
           onClick={() => handleCopy(line[key])}
