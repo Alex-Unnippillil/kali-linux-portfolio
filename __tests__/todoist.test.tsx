@@ -7,6 +7,39 @@ const change = (label: string, value: string) =>
 
 beforeEach(() => localStorage.clear());
 
+it('adds to the selected project and keeps that scope in date views', () => {
+  localStorage.setItem('portfolio-tasks', JSON.stringify({
+    Today: [{ id: 'a', title: 'Other project', due: '2098-09-01' }],
+  }));
+  render(<Todoist />);
+  fireEvent.click(screen.getByRole('button', { name: 'Someday' }));
+  change('Quick add', 'Visit library tomorrow');
+  fireEvent.submit(screen.getByLabelText('Quick add').closest('form')!);
+  change('Task title', 'Renew card');
+  change('Due date', '2098-09-02');
+  fireEvent.submit(screen.getByLabelText('Task title').closest('form')!);
+  const list = screen.getByRole('list', { name: 'Someday' });
+  expect(within(list).getByText('Visit library')).toBeVisible();
+  expect(within(list).getByText('Renew card')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Due later' }));
+  expect(screen.queryByText('Other project')).not.toBeInTheDocument();
+  expect(screen.getByText('Renew card')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'All Projects' }));
+  expect(screen.getByText('Other project')).toBeVisible();
+});
+
+it('removes a task and restores its exact position and completion state on undo', () => {
+  const tasks = [{ id: 1, title: 'First', completed: true }, { id: 2, title: 'Second' }];
+  localStorage.setItem('portfolio-tasks', JSON.stringify({ Today: tasks }));
+  render(<Todoist />);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete First' }));
+  expect(screen.queryByText('First')).not.toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem('portfolio-tasks')!).Today).toEqual([tasks[1]]);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo delete' }));
+  expect(JSON.parse(localStorage.getItem('portfolio-tasks')!).Today).toEqual(tasks);
+  expect(screen.getAllByRole('checkbox')[0]).toBeChecked();
+});
+
 it('edits a restored task with numeric id zero and keeps identical IDs in other lists separate', () => {
   localStorage.setItem('portfolio-tasks', JSON.stringify({
     Today: [{ id: 0, title: 'Today task' }], Upcoming: [{ id: 0, title: 'Next task' }],

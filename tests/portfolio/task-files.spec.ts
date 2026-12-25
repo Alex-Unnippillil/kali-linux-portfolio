@@ -1,5 +1,27 @@
 import { expect, test } from '@playwright/test';
 
+test('Todoist uses the selected project and restores a deleted task on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?app=todoist');
+  const app = page.getByRole('region', { name: 'Tasks', exact: true });
+  const button = (name: string) => app.getByRole('button', { name, exact: true });
+  await button('Someday').click();
+  await expect(button('Someday')).toHaveAttribute('aria-pressed', 'true');
+  const add = app.getByLabel('Quick add');
+  await add.fill('Paint tomorrow');
+  await add.press('Enter');
+  await expect(app.getByRole('list', { name: 'Someday' })).toContainText('Paint');
+  await button('Due later').click();
+  await expect(button('Due later')).toHaveAttribute('aria-pressed', 'true');
+  await button('Delete Paint').click();
+  await expect(app.getByRole('listitem')).toHaveCount(0);
+  await button('Undo delete').click();
+  await expect(app.getByRole('listitem')).toContainText('Paint');
+  await button('Board').click();
+  await expect(app.getByRole('list', { name: 'Someday' })).toContainText('Paint');
+  expect(await app.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 for (const format of ['CSV', 'JSON']) {
   test(`Todoist ${format} download restores completed work in its original group`, async ({ page }) => {
     const task = { id: 11, title: 'Café, "review"\npart 2', completed: true, priority: 'high', due: '2027-01-05' };

@@ -80,6 +80,8 @@ export default function Todoist() {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [view, setView] = useState('all');
   const [activeProject, setActiveProject] = useState('all');
+  const [removed, setRemoved] = useState(null);
+  const destination = activeProject === 'all' ? 'Today' : activeProject;
   const [editingTask, setEditingTask] = useState({ id: null, group: '', title: '' });
   const [calendarDate, setCalendarDate] = useState(() => {
     const d = new Date();
@@ -301,10 +303,27 @@ export default function Todoist() {
     updateGroups(newGroups);
   };
 
+  const deleteTask = (group, task) => {
+    const index = groups[group].findIndex(item => item.id === task.id);
+    if (index < 0) return;
+    setRemoved({ group, index, task });
+    updateGroups({ ...groups, [group]: groups[group].filter(item => item.id !== task.id) });
+  };
+
+  const undoDelete = () => {
+    if (!removed) return;
+    const { group, index, task } = removed;
+    const tasks = [...groups[group]];
+    const duplicate = tasks.some(item => String(item.id) === String(task.id));
+    tasks.splice(index, 0, duplicate ? { ...task, id: newTaskId() } : task);
+    updateGroups({ ...groups, [group]: tasks });
+    setRemoved(null);
+  };
+
   const handleAdd = (e) => {
     e.preventDefault();
     if (!form.title.trim() || (form.recurring.trim() && !schedule)) return;
-    if (WIP_LIMITS.Today && groups.Today.length >= WIP_LIMITS.Today) return;
+    if (WIP_LIMITS[destination] && groups[destination].length >= WIP_LIMITS[destination]) return;
     const newTask = {
       id: newTaskId(),
       title: form.title.trim(),
@@ -317,9 +336,9 @@ export default function Todoist() {
     };
     const newGroups = {
       ...groups,
-      Today: [...groups.Today, newTask],
+      [destination]: [...groups[destination], newTask],
     };
-    finalizeMove(newGroups, form.title, 'Today');
+    finalizeMove(newGroups, form.title, destination);
     setForm({ title: '', due: '', priority: 'medium', section: '', recurring: '' });
   };
 
@@ -442,9 +461,9 @@ export default function Todoist() {
     };
     const newGroups = {
       ...groups,
-      Today: [...groups.Today, newTask],
+      [destination]: [...groups[destination], newTask],
     };
-    finalizeMove(newGroups, newTask.title, 'Today');
+    finalizeMove(newGroups, newTask.title, destination);
     setQuick('');
   };
 
@@ -483,7 +502,10 @@ export default function Todoist() {
         if (!csv && Object.values(current).some((tasks) => tasks.length)
           && !window.confirm('Replace your current tasks with the imported list?')) return;
         updateGroups(imported);
+        setRemoved(null);
+        setEditingTask({ id: null, group: '', title: '' });
         setActiveProject('all');
+        setView('all');
         setError('');
       } catch {
         setError(csv
@@ -517,7 +539,7 @@ export default function Todoist() {
       else if (task.due === today) chipColor = 'bg-yellow-100 text-yellow-700';
     }
     return (
-      <div key={task.id} className="mb-1.5">
+      <div key={JSON.stringify([group, task.id])} className="mb-1.5">
         <div
           tabIndex={0}
           draggable
@@ -536,15 +558,15 @@ export default function Todoist() {
               className="w-6 h-6 focus:ring-2 focus:ring-blue-500"
             />
           </label>
-          <div className="flex-1 min-w-0 break-words">
+          <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
             <div className="flex items-center">
               <span
                 className={`w-2 h-2 rounded-full mr-2 ${PRIORITY_COLORS[task.priority]}`}
                 aria-label={`priority ${task.priority}`}
               />
-              <div className={`min-w-0 font-medium ${task.completed ? 'line-through text-gray-500' : ''}`}>{task.title}</div>
+              <div className={`min-w-0 font-medium ${task.completed ? 'line-through text-slate-600' : ''}`}>{task.title}</div>
             </div>
-            <div className="flex flex-wrap gap-2 text-xs text-gray-500">
+            <div className="flex flex-wrap gap-2 text-xs text-slate-600">
               {task.due && (
                 <span className={`inline-flex items-center gap-1 px-2 py-[2px] rounded-full ${chipColor}`}>
                   <span aria-hidden>📅</span>
@@ -558,9 +580,20 @@ export default function Todoist() {
             onClick={() =>
               setEditingTask({ id: task.id, group, title: task.title })
             }
-            className="ml-2 text-xs text-blue-600"
+            className="ml-1 p-1 text-sm font-medium text-blue-800 hover:underline"
           >
             Edit
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete ${task.title}`}
+            title="Delete task"
+            onClick={() => deleteTask(group, task)}
+            className="rounded p-1.5 text-slate-600 hover:bg-red-50 hover:text-red-800"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+            </svg>
           </button>
         </div>
         <div
@@ -592,7 +625,7 @@ export default function Todoist() {
       if (!bySection[sec]) bySection[sec] = [];
       bySection[sec].push(t);
     });
-    const groupClass = `flex-1 min-w-[min(100%,14rem)] px-2 py-1.5 border-r last:border-r-0 border-gray-300 overflow-y-auto ${
+    const groupClass = `flex-1 min-w-[min(100%,13.25rem)] px-2 py-1.5 border-r last:border-r-0 border-gray-300 overflow-y-auto ${
       !prefersReducedMotion.current ? 'transition-colors' : ''
     } ${animating === name ? 'bg-blue-200' : ''}`;
     return (
@@ -607,7 +640,7 @@ export default function Todoist() {
           {WIP_LIMITS[name] ? ` (${groups[name].length}/${WIP_LIMITS[name]})` : ''}
         </h2>
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-center text-gray-500 mt-3">
+          <div className="flex flex-col items-center text-slate-600 mt-3">
             <img src="/empty-tasks.svg" alt="" className="w-16 h-16 mb-1.5" />
             <span className="text-sm">No tasks</span>
           </div>
@@ -626,9 +659,9 @@ export default function Todoist() {
   };
 
   const todayStr = localDay();
-  const flatTasks = Object.entries(groups).flatMap(([g, arr]) =>
-    arr.map((t) => ({ ...t, group: g }))
-  );
+  const flatTasks = Object.entries(groups)
+    .filter(([name]) => activeProject === 'all' || name === activeProject)
+    .flatMap(([group, tasks]) => tasks.map(task => ({ ...task, group })));
   const todayTasks = flatTasks.filter((t) => t.due === todayStr && matchesTask(t));
   const upcomingTasks = flatTasks
     .filter((t) => t.due && t.due > todayStr && matchesTask(t))
@@ -706,9 +739,10 @@ export default function Todoist() {
                   </div>
                   {day.tasks.map((t) => (
                     <div
-                      key={t.id}
+                      key={JSON.stringify([t.group, t.id])}
                       draggable
                       onDragStart={handleDragStart(t.group, t)}
+                      onDragEnd={() => { dragged.current = { group: '', id: null, title: '' }; }}
                       className="mt-1 p-1 bg-white text-black rounded text-xs break-words"
                     >
                       {t.title}
@@ -725,7 +759,7 @@ export default function Todoist() {
 
   return (
     <div
-      className="flex h-full w-full flex-col overflow-auto bg-slate-100 text-slate-900 [&_input]:bg-white [&_select]:bg-white [&_input]:text-slate-900 [&_select]:text-slate-900 [&_input]:rounded [&_select]:rounded [&_input]:min-w-0 [&_input]:max-w-full"
+      className="flex h-full w-full flex-col overflow-auto bg-slate-100 text-slate-900 [&_input]:bg-white [&_select]:bg-white [&_input]:text-slate-900 [&_select]:text-slate-900 [&_input]:rounded [&_select]:rounded [&_input]:min-w-0 [&_input]:max-w-full [&_input]:placeholder:text-slate-600 [&_input]:border-slate-400 [&_select]:border-slate-400 [&_button:focus-visible]:outline [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-blue-600"
       role="region"
       aria-label="Tasks"
       onKeyDown={(event) => {
@@ -736,13 +770,14 @@ export default function Todoist() {
         }
       }}
     >
-      <aside className="flex gap-1 flex-wrap border-b p-2 bg-slate-200">
+      <aside aria-label="Projects" className="flex gap-1 flex-wrap border-b border-slate-700 p-2 bg-slate-900">
         <button
+          aria-pressed={activeProject === 'all'}
           onClick={() => setActiveProject('all')}
           className={`text-left px-2 py-1 rounded-full transition-colors ${
             activeProject === 'all'
-              ? 'bg-gray-800 text-white'
-              : 'text-gray-700 hover:bg-gray-200'
+              ? 'bg-sky-700 text-white'
+              : 'text-slate-100 hover:bg-slate-700'
           }`}
         >
           All Projects
@@ -750,11 +785,12 @@ export default function Todoist() {
         {projectNames.map((name) => (
           <button
             key={name}
+            aria-pressed={activeProject === name}
             onClick={() => setActiveProject(name)}
             className={`text-left px-2 py-1 rounded-full transition-colors ${
               activeProject === name
-                ? 'bg-gray-800 text-white'
-                : 'text-gray-700 hover:bg-gray-200'
+                ? 'bg-sky-700 text-white'
+                : 'text-slate-100 hover:bg-slate-700'
             }`}
           >
             {name}
@@ -772,125 +808,142 @@ export default function Todoist() {
               ref={quickRef}
               value={quick}
               onChange={(e) => setQuick(e.target.value)}
-            placeholder="Quick add (e.g., 'Pay bills tomorrow !1')"
-            className="border p-1 flex-1"
-          />
-          <button
-            type="submit"
-            className="px-2 py-1 bg-blue-600 text-white rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            Add
-          </button>
-        </form>
-        <form onSubmit={handleAdd} className="flex flex-wrap gap-2">
-          <input
-            aria-label="Task title"
-            name="title"
-            value={form.title}
-            onChange={handleChange}
-            onKeyDown={(e) => e.key === 'Enter' && handleAdd(e)}
-            placeholder="Task"
-            className="border p-1"
-            required
-          />
-          <input
-            type="date"
-            aria-label="Due date"
-            name="due"
-            value={form.due}
-            onChange={handleChange}
-            className="border p-1"
-          />
-          <input
-            aria-label="Section"
-            name="section"
-            value={form.section}
-            onChange={handleChange}
-            placeholder="Section"
-            className="border p-1"
-          />
-          <input
-            aria-label="Recurring schedule"
-            name="recurring"
-            value={form.recurring}
-            onChange={handleChange}
-            placeholder="Recurring (e.g., every mon)"
-            className="border p-1"
-          />
-          {form.recurring.trim() && !schedule && (
-            <p role="alert">Try a schedule like every Monday or every 2 weeks.</p>
-          )}
-          {recurringPreview.length > 0 && (
-            <div className="text-xs text-gray-500">
-              Next: {recurringPreview
-                .map((d) => d.toISOString().split('T')[0])
-                .join(', ')}
+              placeholder="Quick add (e.g., 'Pay bills tomorrow !1')"
+              className="border p-1.5 flex-1"
+            />
+            <button
+              type="submit"
+              className="px-2 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              Add
+            </button>
+          </form>
+          <form onSubmit={handleAdd} className="flex flex-wrap gap-2">
+            <input
+              aria-label="Task title"
+              name="title"
+              value={form.title}
+              onChange={handleChange}
+              onKeyDown={(e) => e.key === 'Enter' && handleAdd(e)}
+              placeholder="Task"
+              className="min-w-0 flex-auto border p-1.5"
+              required
+            />
+            <input
+              type="date"
+              aria-label="Due date"
+              name="due"
+              value={form.due}
+              onChange={handleChange}
+              className="min-w-0 flex-auto border p-1.5"
+            />
+            <input
+              aria-label="Section"
+              name="section"
+              value={form.section}
+              onChange={handleChange}
+              placeholder="Section"
+              className="min-w-0 flex-auto border p-1.5"
+            />
+            <input
+              aria-label="Recurring schedule"
+              name="recurring"
+              value={form.recurring}
+              onChange={handleChange}
+              placeholder="Recurring (e.g., every mon)"
+              className="min-w-0 flex-auto border p-1.5"
+            />
+            {form.recurring.trim() && !schedule && (
+              <p role="alert">Try a schedule like every Monday or every 2 weeks.</p>
+            )}
+            {recurringPreview.length > 0 && (
+              <div className="text-xs text-slate-600">
+                Next: {recurringPreview
+                  .map((d) => d.toISOString().split('T')[0])
+                  .join(', ')}
+              </div>
+            )}
+            <select
+              aria-label="Priority"
+              name="priority"
+              value={form.priority}
+              onChange={handleChange}
+              className="min-w-0 flex-auto border p-1.5"
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+            <button
+              type="submit"
+              className="px-2 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              Add
+            </button>
+          </form>
+          <div className="flex flex-wrap gap-2">
+            <input
+              aria-label="Search tasks"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search"
+              className="flex-[1_1_6rem] border p-1.5"
+            />
+            <select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="min-w-0 border p-1.5"
+            >
+              <option value="all">All</option>
+              <option value="active">Active</option>
+              <option value="completed">Completed</option>
+            </select>
+            <select
+              aria-label="Filter by priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="min-w-0 border p-1.5"
+            >
+              <option value="all">All priorities</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div role="group" aria-label="Task view" className="flex flex-wrap gap-1">
+              {Object.entries({ all: 'Board', today: 'Due today', upcoming: 'Due later', calendar: 'Calendar' }).map(([id, title]) => (
+                <button
+                  key={id}
+                  aria-pressed={view === id}
+                  onClick={() => setView(id)}
+                  className="rounded border border-slate-400 bg-white px-2 py-1 text-sm font-medium text-slate-800 hover:bg-sky-100 aria-pressed:border-sky-800 aria-pressed:bg-sky-800 aria-pressed:text-white"
+                >
+                  {title}
+                </button>
+              ))}
             </div>
-          )}
-          <select
-            aria-label="Priority"
-            name="priority"
-            value={form.priority}
-            onChange={handleChange}
-            className="border p-1"
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-          <button
-            type="submit"
-            className="px-2 py-1 bg-blue-600 text-white rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            Add
-          </button>
-        </form>
-        <div className="flex flex-wrap gap-2">
-          <input
-            aria-label="Search tasks"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search"
-            className="border p-1 flex-1"
-          />
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="border p-1"
-          >
-            <option value="all">All</option>
-            <option value="active">Active</option>
-            <option value="completed">Completed</option>
-          </select>
-          <select
-            aria-label="Filter by priority"
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            className="border p-1"
-          >
-            <option value="all">All priorities</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
+            <div role="group" aria-label="Transfer tasks" className="flex flex-wrap gap-1 text-sm text-blue-900">
+              <button className="rounded px-2 py-1 hover:bg-blue-100" onClick={() => handleExport(false)}>Export</button>
+              <button className="rounded px-2 py-1 hover:bg-blue-100" onClick={() => handleExport(true)}>Export CSV</button>
+              <label className="cursor-pointer rounded px-2 py-1 hover:bg-blue-100 focus-within:ring-2 focus-within:ring-blue-600">
+                Import
+                <input aria-label="Import JSON" type="file" accept="application/json" onChange={(event) => handleImport(event, false)} className="sr-only" />
+              </label>
+              <label className="cursor-pointer rounded px-2 py-1 hover:bg-blue-100 focus-within:ring-2 focus-within:ring-blue-600">
+                Import CSV
+                <input aria-label="Import CSV" type="file" accept="text/csv" onChange={(event) => handleImport(event, true)} className="sr-only" />
+              </label>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button className="px-2 py-1 border rounded" onClick={() => setView('all')}>All</button>
-          <button className="px-2 py-1 border rounded" onClick={() => setView('today')}>Today</button>
-          <button className="px-2 py-1 border rounded" onClick={() => setView('upcoming')}>Upcoming</button>
-          <button className="px-2 py-1 border rounded" onClick={() => setView('calendar')}>Calendar</button>
-          <button className="px-2 py-1 border rounded" onClick={() => handleExport(false)}>Export</button>
-          <button className="px-2 py-1 border rounded" onClick={() => handleExport(true)}>Export CSV</button>
-          <label className="px-2 py-1 border rounded cursor-pointer">
-            Import
-            <input aria-label="Import JSON" type="file" accept="application/json" onChange={(event) => handleImport(event, false)} className="sr-only" />
-          </label>
-          <label className="px-2 py-1 border rounded cursor-pointer">
-            Import CSV
-            <input aria-label="Import CSV" type="file" accept="text/csv" onChange={(event) => handleImport(event, true)} className="sr-only" />
-          </label>
-        </div>
+        {removed && (
+          <div role="status" className="flex items-center justify-between gap-2 bg-slate-800 px-3 py-1 text-sm text-white">
+            <span className="truncate">Deleted {removed.task.title}</span>
+            <button className="shrink-0 p-1 font-semibold text-sky-200 underline" onClick={undoDelete}>Undo delete</button>
+          </div>
+        )}
         <div className="flex flex-1 flex-wrap">
           {view === 'all'
             ? (activeProject === 'all'
@@ -905,6 +958,9 @@ export default function Todoist() {
                   <h2 className="mb-2 font-bold text-lg text-gray-800">
                     {view === 'today' ? 'Today' : 'Upcoming'}
                   </h2>
+                  {(view === 'today' ? todayTasks : upcomingTasks).length === 0 && (
+                    <p className="text-slate-600">No matching tasks for this date range.</p>
+                  )}
                   <div role="list" aria-label={view === 'today' ? 'Today' : 'Upcoming'}>
                     {(view === 'today' ? todayTasks : upcomingTasks).map((task) =>
                       renderTask(task.group, task)
@@ -912,7 +968,6 @@ export default function Todoist() {
                   </div>
                 </div>
               )}
-        </div>
         </div>
       </div>
     </div>
