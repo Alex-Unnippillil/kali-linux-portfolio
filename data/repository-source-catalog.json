@@ -1375,6 +1375,7 @@
     "tests/node/audit-security.test.cjs",
     "tests/node/showcase-scripts.test.mjs",
     "tests/node/verify-braces-backport.test.cjs",
+    "tests/phaser-matter.spec.ts",
     "tests/portfolio/about-layout.spec.ts",
     "tests/portfolio/app-polish.spec.ts",
     "tests/portfolio/pinball-app-polish.spec.ts",

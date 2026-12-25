@@ -3,36 +3,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import { GameState } from './gameLogic';
+import level from '../../public/apps/phaser_matter/level1.json';
 import usePersistedState from '../../hooks/usePersistedState';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
 type Action = 'left' | 'right' | 'jump';
 
 interface PhaserMatterProps {
+  windowMeta?: { isFocused?: boolean };
   getDailySeed?: () => Promise<string>;
 }
 
-const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
+const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta }) => {
   void getDailySeed;
   const containerRef = useRef<HTMLDivElement>(null);
-  const gameRef = useRef<Phaser.Game | null>(null);
+  const isFocused = windowMeta?.isFocused ?? true;
   const prefersReducedMotion = usePrefersReducedMotion();
-  const prefersRef = useRef(prefersReducedMotion);
-  // Pause the game loop entirely when reduced motion is requested
-  useEffect(() => {
-    prefersRef.current = prefersReducedMotion;
-    if (!gameRef.current) return;
-    const scene = gameRef.current.scene.getScene('level') as Phaser.Scene & {
-      matter: Phaser.Physics.Matter.MatterPhysics;
-    };
-    if (prefersReducedMotion) {
-      scene.scene.pause();
-      scene.matter.world.pause();
-    } else {
-      scene.scene.resume();
-      scene.matter.world.resume();
-    }
-  }, [prefersReducedMotion]);
+  const [paused, setPaused] = useState(prefersReducedMotion);
+  const [completed, setCompleted] = useState(false);
+  const [round, setRound] = useState(0);
+  const [coins, setCoins] = useState(0);
+  const pausedRef = useRef(false);
   const controls = useRef({
     left: false,
     right: false,
@@ -67,6 +58,17 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
     null | { device: 'key' | 'pad'; action: Action }
   >(null);
 
+  pausedRef.current = !isFocused || paused || completed || !!waiting;
+  useEffect(() => {
+    if (prefersReducedMotion) setPaused(true);
+  }, [prefersReducedMotion]);
+  useEffect(() => {
+    if (paused || !isFocused || waiting) {
+      controls.current = { left: false, right: false, jumpHeld: false, jumpPressed: false };
+    }
+    if (waiting && isFocused) containerRef.current?.focus();
+  }, [paused, isFocused, waiting]);
+
   const actions: { action: Action; label: string }[] = [
     { action: 'left', label: 'Left' },
     { action: 'right', label: 'Right' },
@@ -84,16 +86,29 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
     // scope listener to the game container to avoid global key events
     const target = containerRef.current;
     const handle = (e: KeyboardEvent) => {
-      if (waiting?.device === 'key' && e.type === 'keydown') {
-        setKeyMap((prev) => ({ ...prev, [waiting.action]: e.code }));
+      if (!isFocused || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (waiting && e.key === 'Escape') {
+        e.preventDefault();
         setWaiting(null);
         return;
       }
+      if (waiting?.device === 'key' && e.type === 'keydown') {
+        if (e.code === 'Tab') return;
+        e.preventDefault();
+        setKeyMap((prev) => {
+          const duplicate = (Object.keys(prev) as Action[]).find((a) => prev[a] === e.code);
+          return { ...prev, ...(duplicate ? { [duplicate]: prev[waiting.action] } : {}), [waiting.action]: e.code };
+        });
+        setWaiting(null);
+        return;
+      }
+      if (pausedRef.current || e.target instanceof HTMLButtonElement) return;
       const pressed = e.type === 'keydown';
       const action = (Object.keys(keyMapRef.current) as Action[]).find(
         (a) => keyMapRef.current[a] === e.code,
       );
       if (action) {
+        e.preventDefault();
         if (action === 'jump') {
           if (pressed && !controls.current.jumpHeld) controls.current.jumpPressed = true;
           controls.current.jumpHeld = pressed;
@@ -102,17 +117,22 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
         }
       }
     };
+    const release = () => {
+      controls.current = { left: false, right: false, jumpHeld: false, jumpPressed: false };
+    };
+    target.addEventListener('focusout', release);
     target.addEventListener('keydown', handle);
     target.addEventListener('keyup', handle);
     return () => {
+      target.removeEventListener('focusout', release);
       target.removeEventListener('keydown', handle);
       target.removeEventListener('keyup', handle);
     };
-  }, [waiting, setKeyMap]);
+  }, [waiting, setKeyMap, isFocused]);
 
   // Gamepad remapping polling when waiting
   useEffect(() => {
-    if (!waiting || waiting.device !== 'pad') return;
+    if (!isFocused || !waiting || waiting.device !== 'pad') return;
     // poll at 100ms intervals instead of every frame to reduce CPU
     const interval = setInterval(() => {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -128,7 +148,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
       }
     }, 100);
     return () => clearInterval(interval);
-  }, [waiting, setPadMap]);
+  }, [waiting, setPadMap, isFocused]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -136,10 +156,11 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
     class LevelScene extends Phaser.Scene {
       player!: Phaser.Physics.Matter.Image;
       declare gameState: GameState;
-      lastGrounded = 0;
+      lastGrounded = -Infinity;
+      accumulator = 0;
+      simulationTime = 0;
       coyoteTime = 100; // ms
       jumpBufferTimer = 0;
-      buffered = false;
       padJumpWasPressed = false;
       parallax: Phaser.GameObjects.Rectangle[] = [];
       checkpointFlags: { body: MatterJS.BodyType; flag: Phaser.GameObjects.Rectangle }[] = [];
@@ -151,12 +172,11 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
       }
 
       preload() {
-        this.load.json('level', 'apps/phaser_matter/level1.json');
-        this.load.image('player', 'apps/phaser_matter/player.svg');
+        this.load.svg('player', '/apps/phaser_matter/player.svg', { width: 32, height: 32 });
       }
 
       create() {
-        const data = this.cache.json.get('level');
+        const data = level;
         this.gameState = new GameState(data.spawn);
 
         // collision categories for broad-phase filtering
@@ -182,7 +202,8 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
         });
 
         // Platforms (collide only with player)
-        data.platforms.forEach((p: any) => {
+        data.platforms.forEach((p) => {
+          this.add.rectangle(p.x, p.y, p.width, p.height, 0x1e293b);
           this.matter.add.rectangle(p.x, p.y, p.width, p.height, {
             isStatic: true,
             collisionFilter: { category: CAT_SCENERY, mask: CAT_PLAYER },
@@ -190,7 +211,8 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
         });
 
         // Hazards and other interactive bodies collide only with player
-        data.hazards.forEach((h: any) => {
+        data.hazards.forEach((h) => {
+          this.add.rectangle(h.x, h.y, h.width, h.height, 0xe11d48);
           this.matter.add.rectangle(h.x, h.y, h.width, h.height, {
             isStatic: true,
             label: 'hazard',
@@ -232,6 +254,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
           collisionFilter: { category: CAT_PLAYER, mask: CAT_SCENERY | CAT_INTERACTIVE },
         });
 
+        this.player.setFixedRotation();
         this.coinText = this.add
           .text(16, 16, 'Coins: 0', { color: '#ffffff' })
           .setScrollFactor(0);
@@ -241,114 +264,83 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
         this.cameras.main.setDeadzone(data.bounds.deadZoneWidth, data.bounds.deadZoneHeight);
         this.cameras.main.startFollow(this.player);
 
-        // Collision events (essential for checkpoint/hazard handling)
-        const relevant = new Set(['checkpoint', 'hazard', 'coin']);
-        this.matter.world.on(
-          'collisionstart',
-          (_: any, bodyA: MatterJS.BodyType, bodyB: MatterJS.BodyType) => {
-            // Early exit if neither body is relevant to gameplay
-            if (!relevant.has(bodyA.label) && !relevant.has(bodyB.label)) return;
-
-            const start = performance.now();
-            [bodyA, bodyB].forEach((body) => {
-              if (body.label === 'checkpoint') {
-                const cp = this.checkpointFlags.find((c) => c.body === body);
-                if (cp) cp.flag.setFillStyle(0x00ff00);
-                this.gameState.setCheckpoint({ x: body.position.x, y: body.position.y });
-              }
-              if (body.label === 'hazard') {
-                const s = this.gameState.getRespawnPoint();
-                this.player.setPosition(s.x, s.y);
-                this.player.setVelocity(0, 0);
-              }
-              if (body.label === 'coin') {
-                const idx = this.coins.findIndex((c) => c.body === body);
-                if (idx >= 0) {
-                  const [coin] = this.coins.splice(idx, 1);
-                  coin.sprite.destroy();
-                  this.matter.world.remove(body);
-                  const count = this.gameState.addCoin();
-                  this.coinText.setText(`Coins: ${count}`);
-                }
-              }
-            });
-            const duration = performance.now() - start;
-            // accessing Matter's internal world; cast to any to avoid TS limitations
-            const bodyCount = (this.matter.world.engine.world as any).bodies.length;
-            // Log when collision handling becomes expensive (>200 bodies or >1ms)
-            if (bodyCount > 200 || duration > 1) {
-              // Documented threshold to help tune level complexity
-              console.debug(
-                `collision handler: ${duration.toFixed(2)}ms with ${bodyCount} bodies`,
-              );
+        // Multiple contacts (e.g. ground and a coin) can start in the same tick.
+        this.matter.world.on('collisionstart', (event: Phaser.Physics.Matter.Events.CollisionStartEvent) => {
+          for (const { bodyA, bodyB } of event.pairs) {
+            const body = bodyA === this.player.body ? bodyB : bodyA;
+            if (body.label === 'checkpoint') {
+              const cp = this.checkpointFlags.find((c) => c.body === body);
+              cp?.flag.setFillStyle(0x00ff00);
+              this.gameState.setCheckpoint(body.position);
+            } else if (body.label === 'hazard') {
+              this.respawn();
+            } else if (body.label === 'coin') {
+              const idx = this.coins.findIndex((c) => c.body === body);
+              if (idx < 0) continue;
+              const [coin] = this.coins.splice(idx, 1);
+              coin.sprite.destroy();
+              this.matter.world.remove(coin.body);
+              const count = this.gameState.addCoin();
+              this.coinText.setText('Coins: ' + count);
+              setCoins(count);
+              if (!this.coins.length) setCompleted(true);
             }
-          },
-        );
+          }
+        });
       }
 
-      update(time: number, delta: number) {
+      respawn() {
+        const spawn = this.gameState.getRespawnPoint();
+        this.player.setPosition(spawn.x, spawn.y);
+        this.player.setVelocity(0, 0);
+        this.lastGrounded = -Infinity;
+        this.jumpBufferTimer = 0;
+      }
+
+      update(_time: number, delta: number) {
+        if (pausedRef.current || document.hidden) return;
+        const stepMs = 1000 / 60;
+        this.accumulator += Math.min(100, delta);
+        while (this.accumulator + 1e-8 >= stepMs) {
+          this.simulationTime += stepMs;
+          this.stepControls(this.simulationTime, stepMs);
+          this.matter.world.step(stepMs);
+          if (this.player.y > level.bounds.fallY) this.respawn();
+          this.accumulator -= stepMs;
+        }
+      }
+
+      stepControls(time: number, delta: number) {
         const ctrl = controls.current;
-        const speed = 5;
-        const fixedDelta = Math.min(delta, 1000 / 60);
+        const pad = this.input.gamepad?.getPad(0);
+        const mapping = padMapRef.current;
+        const left = ctrl.left || pad?.buttons[mapping.left]?.pressed;
+        const right = ctrl.right || pad?.buttons[mapping.right]?.pressed;
+        const jump = pad?.buttons[mapping.jump]?.pressed ?? false;
+        if (jump && !this.padJumpWasPressed) ctrl.jumpPressed = true;
+        this.padJumpWasPressed = jump;
+        this.player.setVelocityX(left ? -5 : right ? 5 : 0);
 
-        // Poll gamepad for input
-        const gamepad = this.input.gamepad;
-        if (gamepad && gamepad.total > 0) {
-          const pad = gamepad.getPad(0);
-          const pm = padMapRef.current;
-          ctrl.left = pad.buttons[pm.left]?.pressed;
-          ctrl.right = pad.buttons[pm.right]?.pressed;
-          const jp = pad.buttons[pm.jump]?.pressed;
-          if (jp && !this.padJumpWasPressed) {
-            ctrl.jumpPressed = true;
-            ctrl.jumpHeld = true;
-          } else if (!jp) {
-            ctrl.jumpHeld = false;
-          }
-          this.padJumpWasPressed = jp;
-        }
-
-        if (ctrl.left) this.player.setVelocityX(-speed);
-        else if (ctrl.right) this.player.setVelocityX(speed);
-        else this.player.setVelocityX(0);
-
+        // A stationary vertical velocity also occurs at the apex of a jump.
+        // Test contact with platform tops before granting another jump.
         const body = this.player.body as MatterJS.BodyType;
-        const onGround = Math.abs(body.velocity.y) < 0.01;
+        const grounded = Math.abs(body.velocity.y) < 0.1 && level.platforms.some((p) =>
+          Math.abs(this.player.x - p.x) < p.width / 2 + 16 &&
+          Math.abs(this.player.y + 16 - (p.y - p.height / 2)) <= 1);
+        if (grounded) this.lastGrounded = time;
 
-        if (onGround) this.lastGrounded = time;
-
-        if (ctrl.jumpPressed) {
-          this.jumpBufferTimer = bufferRef.current;
-          const canJump = onGround || time - this.lastGrounded < this.coyoteTime;
-          this.buffered = !canJump;
-          ctrl.jumpPressed = false;
-          if (canJump) {
-            this.player.setVelocityY(-10);
-            ctrl.jumpHeld = false;
-            this.buffered = false;
-          }
-        }
-
-        if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= fixedDelta;
-
-        const canJump = onGround || time - this.lastGrounded < this.coyoteTime;
-        if (canJump && this.jumpBufferTimer > 0) {
+        if (ctrl.jumpPressed) this.jumpBufferTimer = bufferRef.current;
+        if ((ctrl.jumpPressed || this.jumpBufferTimer > 0) && time - this.lastGrounded < this.coyoteTime) {
           this.player.setVelocityY(-10);
+          this.lastGrounded = -Infinity;
           this.jumpBufferTimer = 0;
-          ctrl.jumpHeld = false;
-          if (this.buffered) {
+          if (!ctrl.jumpPressed) {
             this.player.setTintFill(0xffff00);
             this.time.delayedCall(100, () => this.player.clearTint());
           }
-          this.buffered = false;
         }
-
-        const data = this.cache.json.get('level');
-        const pos = this.gameState.respawnIfOutOfBounds({ x: this.player.x, y: this.player.y }, data.bounds.fallY);
-        if (pos !== this.player) {
-          this.player.setPosition(pos.x, pos.y);
-          this.player.setVelocity(0, 0);
-        }
+        ctrl.jumpPressed = false;
+        this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - delta);
       }
     }
 
@@ -357,9 +349,12 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
       width: 800,
       height: 600,
       parent: containerRef.current,
+      input: { gamepad: true, keyboard: false },
+      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
       physics: {
         default: 'matter',
         matter: {
+          autoUpdate: false,
           gravity: { y: 1 },
           positionIterations: 4,
           velocityIterations: 3,
@@ -368,62 +363,50 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
       },
       scene: LevelScene,
     });
-    gameRef.current = game;
-
-    const handleVisibility = () => {
-      const scene = game.scene.getScene('level') as Phaser.Scene & {
-        matter: Phaser.Physics.Matter.MatterPhysics;
-      };
-      if (document.visibilityState === 'hidden' || prefersRef.current) {
-        scene.scene.pause();
-        scene.matter.world.pause();
-      } else {
-        scene.scene.resume();
-        scene.matter.world.resume();
-      }
-    };
+    const pause = () => setPaused(true);
+    const handleVisibility = () => { if (document.hidden) pause(); };
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', handleVisibility);
-    handleVisibility();
-
+    window.addEventListener('blur', pause);
+    const resize = new ResizeObserver(() => game.scale?.refresh());
+    resize.observe(containerRef.current);
     return () => {
+      resize.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', handleVisibility);
+      window.removeEventListener('blur', pause);
       game.destroy(true);
-      gameRef.current = null;
     };
-  }, []);
+  }, [round]);
 
-  const bind = (key: Action) =>
-    key === 'jump'
-      ? {
-          onMouseDown: () => {
-            controls.current.jumpPressed = true;
-            controls.current.jumpHeld = true;
-          },
-          onMouseUp: () => (controls.current.jumpHeld = false),
-          onTouchStart: () => {
-            controls.current.jumpPressed = true;
-            controls.current.jumpHeld = true;
-          },
-          onTouchEnd: () => (controls.current.jumpHeld = false),
-        }
-      : {
-          onMouseDown: () => (controls.current[key] = true),
-          onMouseUp: () => (controls.current[key] = false),
-          onTouchStart: () => (controls.current[key] = true),
-          onTouchEnd: () => (controls.current[key] = false),
-        };
+  const bind = (key: Action) => {
+    const release = () => {
+      if (key === 'jump') controls.current.jumpHeld = false;
+      else controls.current[key] = false;
+    };
+    return {
+      onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+        if (pausedRef.current) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        if (key === 'jump') {
+          controls.current.jumpPressed = true;
+          controls.current.jumpHeld = true;
+        } else controls.current[key] = true;
+      },
+      onPointerUp: release,
+      onPointerCancel: release,
+      onLostPointerCapture: release,
+    };
+  };
 
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+    <div className="flex h-full flex-wrap content-start gap-4 overflow-auto text-white">
       <div
         ref={containerRef}
-        className="relative flex-1 min-h-[420px] overflow-hidden rounded-2xl border border-kali-border/80 bg-kali-surface/95 shadow-lg backdrop-blur focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+        className="relative min-w-0 grow basis-96 aspect-[4/3] self-start overflow-hidden rounded-2xl border border-kali-border/80 bg-kali-surface/95 shadow-lg backdrop-blur focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
         tabIndex={0}
       >
         <div className="pointer-events-none absolute inset-0 rounded-2xl border border-kali-border/60" aria-hidden="true" />
-        <div className="absolute inset-x-6 bottom-6 flex items-center justify-between gap-4 pointer-events-none">
+        <div className="absolute inset-x-3 bottom-2 z-10 touch-none flex items-center justify-between gap-4 pointer-events-none">
           <button
             type="button"
             aria-label="Move left"
@@ -450,7 +433,13 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed }) => {
           </button>
         </div>
       </div>
-      <aside className="w-full space-y-4 rounded-2xl border border-kali-border/80 bg-kali-surface/95 p-4 text-sm leading-relaxed text-white shadow-lg backdrop-blur lg:w-72">
+      <aside className="w-full space-y-4 rounded-2xl border border-kali-border/80 bg-kali-surface/95 p-4 text-sm leading-relaxed text-white shadow-lg backdrop-blur grow basis-64">
+        <p role="status">{completed ? 'Level complete!' : 'Collect both coins. Jump over the red barrier.'} {coins}/{level.coins.length}</p>
+        <div className="flex gap-3">
+          <button className="rounded bg-slate-700 px-3 py-2" disabled={completed} onClick={() => { setPaused(!paused); containerRef.current?.focus(); }}>{paused ? 'Resume' : 'Pause'}</button>
+          <button className="rounded bg-slate-700 px-3 py-2" onClick={() => { setCompleted(false); setCoins(0); setPaused(false); setRound((n) => n + 1); containerRef.current?.focus(); }}>Restart</button>
+          {waiting && <button onClick={() => setWaiting(null)}>Cancel</button>}
+        </div>
         {waiting && (
           <div className="rounded-lg border border-kali-control/50 bg-kali-control/10 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-kali-control">
             Press a {waiting.device === 'key' ? 'key' : 'button'}...
