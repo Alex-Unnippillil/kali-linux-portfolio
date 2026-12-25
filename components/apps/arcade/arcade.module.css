@@ -1,0 +1,168 @@
+.shelf {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  container: arcade / size;
+  color: #eef5ff;
+  background: #0a111c;
+  color-scheme: dark;
+  --accent: #65dbff;
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: linear-gradient(112deg, #101f32, #0d1624 74%);
+  border-bottom: 1px solid #ffffff13;
+}
+.header h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 19px;
+  line-height: 1.12;
+  font-weight: 650;
+}
+.header h2 svg { color: var(--accent); flex: none; }
+.filter { display: flex; gap: 3px; }
+.filter button, .empty button {
+  flex: 1;
+  border-radius: 7px;
+  padding: 8px 11px;
+  color: #c8d5e9;
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 550;
+}
+.filter button:hover { background: #ffffff0d; }
+.filter button[aria-pressed=true], .empty button {
+  color: #09172b;
+  background: var(--accent);
+}
+.search {
+  flex: 0 1 195px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #314259;
+  background: #08101c;
+  border-radius: 9px;
+  color: #acc0d9;
+}
+.search svg { flex: none; width: 17px; }
+.search input {
+  min-width: 0;
+  width: 100%;
+  padding-block: 7px;
+  font-size: 14px;
+  line-height: 1.4;
+  background: transparent;
+  color: white;
+  outline: 0;
+}
+.search input::placeholder { color: #aebed3; }
+.shelf button:focus-visible, .search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(10px, 2.25cqw, 24px);
+  scroll-padding: 10px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(126px, 12.7cqw, 210px)), 1fr));
+  gap: clamp(10px, 1.6cqw, 18px);
+}
+.game {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #152132;
+  border: 1px solid #ffffff13;
+  border-radius: 12px;
+  overflow: hidden;
+  text-align: left;
+  box-shadow: 0 3px 8px #0003;
+}
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  overflow: hidden;
+  aspect-ratio: 17 / 10;
+  background: #1c3042;
+}
+.cover { width: 100%; height: 100%; object-fit: cover; }
+.icon { width: 40%; height: auto; }
+.play {
+  position: absolute;
+  bottom: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #07121fee;
+  box-shadow: 0 1px 5px #0004;
+  width: 29px;
+  height: 29px;
+  opacity: 0;
+}
+.play::after {
+  content: "";
+  margin-left: 3px;
+  border: 6px solid transparent;
+  border-left: 10px solid white;
+  border-right: none;
+}
+.name {
+  display: block;
+  padding: 8px 10px 9px;
+  font-size: clamp(14px, 1.25cqw, 17px);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.game:is(:hover, :focus-visible) { background: #20384a; border-color: var(--accent); }
+.game:is(:hover, :focus-visible) .play { opacity: 1; }
+.empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  min-height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cover, .play, .game { transition: transform .2s ease-out, opacity .15s, background-color .15s; }
+  .game:is(:hover, :focus-visible) .cover { transform: scale(1.055); }
+  .game:active { transform: scale(.975); }
+}
+@container arcade (width < 690px) {
+  .header { padding: 10px 12px; }
+  .header h2 { font-size: 17px; gap: 6px; }
+  .search { flex: 1; max-width: 225px; min-width: 110px; }
+  .filter { order: 3; width: 100%; }
+  .filter button { padding: 9px 5px; }
+  .search input { font-size: 16px; }
+}
+@container arcade (height < 300px) {
+  .header { padding-block: 6px; gap: 4px; }
+  .filter button { padding-block: 7px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 113px), 1fr)); }
+  .name { padding: 6px 8px; }
+}
+@container arcade (height < 195px) {
+  .header { flex: none; }
+  .pane { flex: none; overflow: visible; }
+}

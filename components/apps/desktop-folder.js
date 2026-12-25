@@ -2,6 +2,7 @@
 
 import React, { useMemo } from 'react';
 import Image from 'next/image';
+import ArcadeShelf from './arcade/ArcadeShelf';
 
 const normalizeIcon = (icon) => {
   if (!icon || typeof icon !== 'string') return '/themes/Yaru/system/folder.png';
@@ -30,6 +31,10 @@ const DesktopFolder = ({ context = {}, openApp }) => {
       openApp(id);
     }
   };
+
+  if (context.folderId === 'desktop-folder-games' && sortedItems.length) {
+    return <ArcadeShelf games={sortedItems} title={context.folderTitle || 'Games Arcade'} open={handleOpen} />;
+  }
 
   return (
     <div className="flex h-full flex-col overflow-hidden text-white">
