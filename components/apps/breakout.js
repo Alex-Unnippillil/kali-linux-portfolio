@@ -318,7 +318,8 @@ export default function Breakout({ windowMeta } = {}) {
   const difficultyRef = useRef(difficulty);
   const effectsRef = useRef(effectsEnabled);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const { record, registerReplay } = useInputRecorder();
+  const recorder = useInputRecorder();
+  const { record, registerReplay, clear } = recorder;
 
 
   useEffect(() => {
@@ -485,6 +486,7 @@ export default function Breakout({ windowMeta } = {}) {
         setSelecting(false);
         return;
       }
+      clear();
       selectionRef.current = {
         layout: normalizeLayout(selection.layout),
         label: selection.label,
@@ -503,7 +505,7 @@ export default function Breakout({ windowMeta } = {}) {
         stageNumber: stageRef.current,
       });
     },
-    [startLevel],
+    [startLevel, clear],
   );
 
   useEffect(() => {
@@ -1128,6 +1130,7 @@ export default function Breakout({ windowMeta } = {}) {
   return (
     <GameLayout
       gameId="breakout"
+      recorder={recorder}
       isFocused={isFocused}
       stage={stage}
       lives={lives}

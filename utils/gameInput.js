@@ -1,11 +1,14 @@
 const isTextInput = (el) => {
   if (!el || !(el instanceof HTMLElement)) return false;
   const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 };
 
 export const shouldHandleGameKey = (event, { isFocused = true } = {}) => {
-  if (!isFocused) return false;
+  if (!isFocused || event.defaultPrevented || event.isComposing ||
+    event.ctrlKey || event.metaKey || event.altKey) return false;
+  if ((event.key === 'Enter' || event.key === ' ') &&
+      event.target instanceof HTMLElement && event.target.closest('button, a[href]')) return false;
   if (isTextInput(event.target)) return false;
   return true;
 };

@@ -4,6 +4,7 @@ import usePersistentState from '../../hooks/usePersistentState';
 import useGameHaptics from '../../hooks/useGameHaptics';
 import { exportGameSettings, importGameSettings } from '../../utils/gameSettings';
 import GameLayout from './GameLayout';
+import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 import useGameLoop from './Games/common/useGameLoop';
 import useInputMapping from './Games/common/input-remap/useInputMapping';
 
@@ -81,7 +82,8 @@ export const canUseTilt = async () => {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-const LaneRunner = () => {
+const LaneRunner = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useCanvasResize(WIDTH, HEIGHT);
   const { danger, gameOver: hGameOver } = useGameHaptics();
   const fileRef = useRef(null);
@@ -168,8 +170,7 @@ const LaneRunner = () => {
   // Initialize or re-init when difficulty changes.
   useEffect(() => {
     resetGame();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [difficulty]);
+  }, [resetGame]);
 
   // Acquire canvas context once.
   useEffect(() => {
@@ -218,15 +219,16 @@ const LaneRunner = () => {
   useEffect(() => {
     if (control !== 'keys') return;
     const onKeyDown = (e) => {
-      if (paused || gameOver) return;
+      if (paused || gameOver || e.repeat || !shouldHandleGameKey(e, { isFocused })) return;
       const key = e.key;
+      if (key === mapping.left || key === mapping.right) consumeGameKey(e);
       if (key === mapping.left) laneRef.current = Math.max(0, laneRef.current - 1);
       if (key === mapping.right)
         laneRef.current = Math.min(LANES - 1, laneRef.current + 1);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [control, mapping.left, mapping.right, paused, gameOver]);
+  }, [control, mapping.left, mapping.right, paused, gameOver, isFocused]);
 
   // Touch/swipe controls (works for mouse too).
   useEffect(() => {
@@ -559,7 +561,8 @@ const LaneRunner = () => {
 
       draw();
     },
-    !paused && !gameOver
+    isFocused && !paused && !gameOver,
+    60,
   );
 
   // Ensure we draw a paused/game over frame when loop stops.
@@ -776,7 +779,7 @@ const LaneRunner = () => {
   return (
     <GameLayout
       gameId="lane-runner"
-      title="Lane Runner"
+      isFocused={isFocused}
       onPauseChange={(nextPaused) => {
         setPaused(nextPaused);
         draw();

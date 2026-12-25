@@ -1,69 +1,92 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
-const cache = {};
+const presets = new Map();
+const subscribers = new Map();
+const pendingReads = new Map();
+const pendingWrites = new Map();
 
 export const getMapping = (gameId, defaults = {}) =>
-  cache[gameId] ? { ...defaults, ...cache[gameId] } : defaults;
+  presets.has(gameId) ? { ...defaults, ...presets.get(gameId) } : defaults;
 
-async function readMapping(gameId, defaults) {
+function publish(gameId, mapping) {
+  presets.set(gameId, mapping);
+  subscribers.get(gameId)?.forEach((notify) => notify());
+}
+
+async function getFile(gameId, create) {
+  const root = await navigator.storage.getDirectory();
+  const dir = await root.getDirectoryHandle('controls', { create });
+  return dir.getFileHandle(`${gameId}.json`, { create });
+}
+
+async function readMapping(gameId) {
+  let mapping;
   try {
-    const root = await navigator.storage.getDirectory();
-    const dir = await root.getDirectoryHandle('controls', { create: true });
-    const file = await dir.getFileHandle(`${gameId}.json`);
-    const data = await file.getFile();
-    const json = JSON.parse(await data.text());
-    cache[gameId] = json;
-    return { ...defaults, ...json };
+    const file = await getFile(gameId, false);
+    mapping = JSON.parse(await (await file.getFile()).text());
   } catch {
-    return defaults;
+    try {
+      mapping = JSON.parse(localStorage.getItem(`game-controls:${gameId}`));
+    } catch {
+      // Input still works when persistent storage is unavailable.
+    }
   }
+  // A remap while the first read was in flight wins over the old file.
+  if (presets.has(gameId)) return;
+  const valid = mapping && typeof mapping === 'object' && !Array.isArray(mapping)
+    && Object.values(mapping).every((value) => typeof value === 'string');
+  if (valid) publish(gameId, mapping);
+  else presets.set(gameId, undefined);
 }
 
 async function writeMapping(gameId, mapping) {
+  const data = JSON.stringify(mapping);
   try {
-    const root = await navigator.storage.getDirectory();
-    const dir = await root.getDirectoryHandle('controls', { create: true });
-    const file = await dir.getFileHandle(`${gameId}.json`, { create: true });
+    const file = await getFile(gameId, true);
     const writable = await file.createWritable();
-    await writable.write(JSON.stringify(mapping));
+    await writable.write(data);
     await writable.close();
-    cache[gameId] = mapping;
   } catch {
-    // ignore write errors
+    try {
+      localStorage.setItem(`game-controls:${gameId}`, data);
+    } catch {
+      // Keep the session mapping even when browser storage is blocked.
+    }
   }
 }
 
 export default function useInputMapping(gameId, defaults = {}) {
-  const [mapping, setMapping] = useState(defaults);
-
-  useEffect(() => {
-    let active = true;
-    if (navigator.storage?.getDirectory) {
-      readMapping(gameId, defaults).then((m) => {
-        if (active) setMapping(m);
-      });
-    }
+  const subscribe = useCallback((notify) => {
+    if (!subscribers.has(gameId)) subscribers.set(gameId, new Set());
+    const set = subscribers.get(gameId);
+    set.add(notify);
     return () => {
-      active = false;
+      set.delete(notify);
+      if (!set.size) subscribers.delete(gameId);
     };
-  }, [gameId, defaults]);
-
-  const setKey = (action, key) => {
-    let conflict = null;
-    setMapping((prev) => {
-      const next = { ...prev };
-      Object.keys(next).forEach((a) => {
-        if (a !== action && next[a] === key) {
-          conflict = a;
-          delete next[a];
-        }
-      });
-      next[action] = key;
-      writeMapping(gameId, next);
-      return next;
+  }, [gameId]);
+  const saved = useSyncExternalStore(subscribe, () => presets.get(gameId), () => undefined);
+  // Some games pass fresh literal defaults on every render. Storage access is
+  // keyed only by game ID, and Help and Settings share the same subscription.
+  useEffect(() => {
+    if (presets.has(gameId) || pendingReads.has(gameId)) return;
+    pendingReads.set(gameId, readMapping(gameId).finally(() => pendingReads.delete(gameId)));
+  }, [gameId]);
+  const defaultKeys = JSON.stringify(defaults);
+  const mapping = useMemo(() => ({ ...JSON.parse(defaultKeys), ...saved }), [defaultKeys, saved]);
+  const setKey = useCallback((action, key) => {
+    const conflict = Object.keys(mapping).find((a) => a !== action && mapping[a] === key);
+    const next = { ...presets.get(gameId), [action]: key };
+    if (conflict) next[conflict] = mapping[action];
+    publish(gameId, next);
+    const previous = pendingWrites.get(gameId) ?? Promise.resolve();
+    const current = previous.then(() => writeMapping(gameId, next));
+    pendingWrites.set(gameId, current);
+    current.finally(() => {
+      if (pendingWrites.get(gameId) === current) pendingWrites.delete(gameId);
     });
-    return conflict;
-  };
+    return conflict ?? null;
+  }, [gameId, mapping]);
 
   return [mapping, setKey];
 }

@@ -45,6 +45,7 @@ const ACTION_ALIASES: Record<ControlAction, string[]> = {
 };
 
 const normalizeMappedKey = (key: string) => {
+  if (key === ' ') return key;
   const trimmed = key.trim();
   if (!trimmed) return '';
   const lower = trimmed.toLowerCase();
@@ -177,7 +178,8 @@ const INVADER_SPRITES = {
   ],
 };
 
-const SpaceInvaders: React.FC = () => {
+const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ windowMeta }) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useCanvasResize(BASE_WIDTH, BASE_HEIGHT);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
@@ -232,9 +234,10 @@ const SpaceInvaders: React.FC = () => {
   const [rawMapping] = useInputMapping('space-invaders', DEFAULT_KEY_MAP);
   const mapping = rawMapping as Partial<Record<ControlAction, string>>;
   const prefersReducedMotion = usePrefersReducedMotion();
-  const gamepadState = useGamepad();
+  const gamepadState = useGamepad(isFocused && gamepadEnabled && !paused);
   const { scores: localScores, addScore } = useLeaderboard('space-invaders', 5);
-  const { record, registerReplay } = useInputRecorder();
+  const recorder = useInputRecorder();
+  const { record, registerReplay, clear } = recorder;
   const audioCtxRef = useRef<AudioContext | null>(null);
   const hasInteractedRef = useRef(false);
   const overlayTimeout = useRef<number | null>(null);
@@ -300,6 +303,7 @@ const SpaceInvaders: React.FC = () => {
 
   const startGame = useCallback(
     (options?: { skipCountdown?: boolean }) => {
+      clear();
       stateRef.current = createGame({
         width: BASE_WIDTH,
         height: BASE_HEIGHT,
@@ -320,15 +324,21 @@ const SpaceInvaders: React.FC = () => {
         beginCountdown();
       }
     },
-    [beginCountdown, resetInput],
+    [beginCountdown, resetInput, clear],
   );
 
   const handleAudio = useCallback((frequency: number, duration = 0.08, preset?: Partial<TonePreset>) => {
     if (!soundEnabled || !hasInteractedRef.current) return;
     if (!audioCtxRef.current) {
-      audioCtxRef.current = new (window.AudioContext ||
-        (window as typeof window & { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext)();
+      const Audio = window.AudioContext ||
+        (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Audio) return;
+      try {
+        audioCtxRef.current = new Audio();
+      } catch {
+        setSoundEnabled(false);
+        return;
+      }
     }
     const ctx = audioCtxRef.current;
     if (!ctx) return;
@@ -353,7 +363,7 @@ const SpaceInvaders: React.FC = () => {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + tone.release + 0.02);
-  }, [soundEnabled]);
+  }, [soundEnabled, setSoundEnabled]);
 
   const triggerShake = useCallback(
     (intensity: number) => {
@@ -784,14 +794,15 @@ const SpaceInvaders: React.FC = () => {
         setStatus('gameover');
       }
     },
-    status === 'playing' && !paused,
+    status === 'playing' && !paused && isFocused,
+    60,
   );
 
   useEffect(() => {
     const node = containerRef.current;
-    if (!node) return;
-    node.focus();
-  }, []);
+    if (!node || !isFocused || paused) return;
+    node.focus({ preventScroll: true });
+  }, [isFocused, paused, status]);
 
   useEffect(() => {
     renderFrame();
@@ -826,8 +837,9 @@ const SpaceInvaders: React.FC = () => {
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isTextInput(event.target)) return;
+      if (!isFocused || paused || isTextInput(event.target)) return;
       const key = event.key;
+      if (matchesAction('pause', key) || matchesAction('restart', key)) return;
       const isControl = isGameControlKey(key);
       if (isControl) {
         consumeGameKey(event);
@@ -854,7 +866,7 @@ const SpaceInvaders: React.FC = () => {
         inputRef.current.fire = true;
       }
     },
-    [isGameControlKey, matchesAction, startGame, status],
+    [isGameControlKey, matchesAction, startGame, status, isFocused, paused],
   );
 
   const handleKeyUp = useCallback(
@@ -988,6 +1000,8 @@ const SpaceInvaders: React.FC = () => {
   return (
     <GameLayout
       gameId="space-invaders"
+      isFocused={isFocused}
+      recorder={recorder}
       stage={stage}
       lives={lives}
       score={score}
@@ -1001,14 +1015,11 @@ const SpaceInvaders: React.FC = () => {
     >
       <div
         ref={containerRef}
-        className="relative h-full w-full bg-black text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+        className="relative flex items-center justify-center h-full w-full bg-black text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
-        onBlur={() => {
-          resetInput();
-          setPaused(true);
-        }}
+        onBlur={resetInput}
         onPointerDown={() => {
           if (!hasInteractedRef.current) hasInteractedRef.current = true;
           containerRef.current?.focus();

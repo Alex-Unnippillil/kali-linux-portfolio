@@ -409,7 +409,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
   );
 
   const handleFlapAction = useCallback(() => {
-    if (!isWindowFocused || assetsBlocked) return;
+    if (!isWindowFocused || assetsBlocked || isPaused) return;
     if (gameState === 'menu') {
       enterReady();
       return;
@@ -422,13 +422,13 @@ const FlappyBird = ({ windowMeta } = {}) => {
       enterReady();
       return;
     }
-    if (isPaused) return;
     engineRef.current?.flap();
     playFlappySfx('flap');
   }, [assetsBlocked, enterReady, gameState, isPaused, isWindowFocused, playFlappySfx, startGame]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
+      if (event.repeat || isPaused) return;
       if (!shouldHandleGameKey(event, { isFocused: isWindowFocused })) return;
       if (matchesKey(event, mapping?.flap)) {
         consumeGameKey(event);
@@ -448,6 +448,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     gameState,
+    isPaused,
     handleFlapAction,
     isWindowFocused,
     mapping,
@@ -469,6 +470,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
   }, [isWindowFocused]);
 
   useEffect(() => {
+    if (!isWindowFocused || assetsBlocked || isPaused) return;
     let raf;
     const loop = () => {
       if (isWindowFocused && !assetsBlocked) {
@@ -486,7 +488,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [assetsBlocked, handleFlapAction, isWindowFocused]);
+  }, [assetsBlocked, handleFlapAction, isWindowFocused, isPaused]);
 
   const stepFrame = useCallback(
     (delta) => {
@@ -495,12 +497,11 @@ const FlappyBird = ({ windowMeta } = {}) => {
       const ctx = ctxRef.current;
       const renderOptions = renderOptionsRef.current;
       if (!engine || !renderer || !ctx || !renderOptions) return;
-      const baseFps = settingsRef.current.highHz ? 120 : 60;
-      const stepDuration = settingsRef.current.practiceMode
-        ? 1 / (baseFps / 2)
-        : 1 / baseFps;
+      // High-refresh mode changes rendering cadence only, never gravity or pipe speed.
+      const stepDuration = settingsRef.current.practiceMode ? 1 / 30 : 1 / 60;
       frameAccumulatorRef.current += delta;
 
+      const advanced = frameAccumulatorRef.current >= stepDuration;
       while (frameAccumulatorRef.current >= stepDuration) {
         const result = engine.step();
         renderer.update(settingsRef.current.reducedMotion);
@@ -538,7 +539,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
         frameAccumulatorRef.current -= stepDuration;
       }
 
-      renderer.render(ctx, engine.state, renderOptions);
+      if (advanced || settingsRef.current.highHz) renderer.render(ctx, engine.state, renderOptions);
     },
     [announce, handleGameOver, playFlappySfx],
   );
@@ -555,7 +556,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     let raf;
     let last = performance.now();
     const loop = (now) => {
-      const delta = (now - last) / 1000;
+      const delta = Math.min(0.1, Math.max(0, now - last) / 1000);
       last = now;
       stepFrame(delta);
       raf = requestAnimationFrame(loop);
@@ -785,7 +786,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
       settingsPanel={settingsPanel}
       isFocused={isWindowFocused}
     >
-      <div className="relative h-full w-full">
+      <div className="relative flex items-center justify-center h-full w-full">
         {milestoneMessage && (
           <div className="pointer-events-none absolute left-1/2 top-8 z-30 -translate-x-1/2 rounded-full bg-white/20 px-4 py-2 text-sm font-semibold uppercase tracking-widest text-yellow-200 shadow-lg backdrop-blur transition-opacity duration-300">
             {milestoneMessage}
@@ -813,7 +814,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
         />
 
         {gameState === 'menu' && (
-          <div className="absolute inset-0 z-40 flex flex-col items-center justify-center space-y-6 bg-black/80 p-6 text-white">
+          <div className="absolute inset-0 z-40 flex flex-col items-center overflow-auto space-y-6 bg-black/80 p-6 text-white">
             <div className="grid w-full max-w-4xl gap-6 md:grid-cols-2">
               <div className="space-y-4 text-left">
                 <label className="flex flex-col text-sm">
@@ -902,7 +903,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
         )}
 
         {gameState === 'ready' && (
-          <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/40 p-6 text-white">
+          <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/40 p-6 text-white">
             <div className="flex max-w-md flex-col items-center gap-4 text-center">
               <div className="text-4xl font-bold uppercase tracking-[0.3em] drop-shadow-lg">
                 Get Ready
@@ -918,7 +919,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
         )}
 
         {gameState === 'gameover' && (
-          <div className="absolute inset-0 z-40 flex flex-col items-center justify-center space-y-6 bg-black/75 p-6 text-white">
+          <div className="absolute inset-0 z-40 flex flex-col items-center overflow-auto space-y-6 bg-black/75 p-6 text-white">
             <div className="w-full max-w-md rounded-xl bg-white/10 p-6 text-center shadow-xl backdrop-blur">
               <h3 className="text-3xl font-semibold uppercase tracking-widest">Game Over</h3>
               <div className="mt-6 rounded-lg bg-black/40 p-4 text-left text-sm">

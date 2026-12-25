@@ -56,7 +56,7 @@ export default function GameShell({
     }
   };
 
-  useGameInput({ onInput: handleInput, game, isFocused });
+  useGameInput({ onInput: handleInput, game, isFocused, actions: ['pause'] });
 
   const fileRef = useRef<HTMLInputElement>(null);
 

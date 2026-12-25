@@ -1,14 +1,7 @@
 "use client";
 
-import React, {
-  useState,
-  useEffect,
-  useCallback,
-  createContext,
-  useContext,
-} from 'react';
-import clsx from 'clsx';
-import HelpOverlay from './HelpOverlay';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import HelpOverlay, { GAME_INSTRUCTIONS } from './HelpOverlay';
 import PerfOverlay from './Games/common/perf';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import {
@@ -32,30 +25,68 @@ interface GameLayoutProps {
   restartHotkeys?: string[];
   settingsPanel?: React.ReactNode;
   isFocused?: boolean;
+  recorder?: ReturnType<typeof useInputRecorder>;
 }
 
 interface RecordedInput {
   t: number;
-  input: any;
+  input: unknown;
   rng: string;
 }
 
-interface RecorderContextValue {
-  record: (input: any) => void;
-  registerReplay: (fn: (input: any, index: number) => void) => void;
-}
+type ReplayHandler = (input: any, index: number) => void;
 
-const RecorderContext = createContext<RecorderContextValue>({
-  record: () => {},
-  registerReplay: () => {},
-});
+// The game calls this hook above the layout in the component tree. A provider
+// inside the toolbar cannot supply a recorder to its parent.
+export const useInputRecorder = () => {
+  const log = useRef<RecordedInput[]>([]);
+  const handler = useRef<ReplayHandler | null>(null);
+  const timer = useRef<number | null>(null);
+  const playing = useRef(false);
+  const [available, setAvailable] = useState(false);
+  const [replaying, setReplaying] = useState(false);
 
-export const useInputRecorder = () => useContext(RecorderContext);
+  const record = useCallback((input: unknown) => {
+    if (playing.current) return;
+    if (!log.current.length) setAvailable(true);
+    log.current.push({ t: performance.now(), input, rng: serializeRng() });
+  }, []);
+  const registerReplay = useCallback((callback: ReplayHandler) => {
+    handler.current = callback;
+  }, []);
+  const cancel = useCallback(() => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    playing.current = false;
+    setReplaying(false);
+  }, []);
+  const clear = useCallback(() => {
+    if (playing.current) return;
+    log.current = [];
+    setAvailable(false);
+  }, []);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  const replay = useCallback(() => {
+    if (!handler.current || !log.current.length || playing.current) return;
+    playing.current = true;
+    setReplaying(true);
+    const step = (index: number) => {
+      const event = log.current[index];
+      deserializeRng(event.rng);
+      handler.current?.(event.input, index);
+      const next = log.current[index + 1];
+      if (!next) {
+        cancel();
+        return;
+      }
+      timer.current = window.setTimeout(() => step(index + 1), next.t - event.t);
+    };
+    step(0);
+  }, [cancel]);
 
-const isTextInput = (target: EventTarget | null) => {
-  if (!target || !(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+  return { record, registerReplay, replay, cancel, clear, available, replaying, log };
 };
 
 const matchesHotkey = (e: KeyboardEvent, hotkeys: string[]) => {
@@ -67,88 +98,48 @@ const matchesHotkey = (e: KeyboardEvent, hotkeys: string[]) => {
   });
 };
 
+const buttonStyle = 'shrink-0 rounded-md border border-slate-600/70 bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50 aria-expanded:border-cyan-300';
+
 const GameLayout: React.FC<GameLayoutProps> = ({
-  gameId = 'unknown',
-  children,
-  stage,
-  lives,
-  score,
-  highScore,
-  highScoreLabel = 'High',
-  editor,
-  onPauseChange,
-  onRestart,
-  pauseHotkeys,
-  restartHotkeys,
-  settingsPanel,
-  isFocused = true,
+  gameId = 'unknown', children, stage, lives, score, highScore, highScoreLabel = 'High',
+  editor, onPauseChange, onRestart, pauseHotkeys = [], restartHotkeys = [],
+  settingsPanel, isFocused = true, recorder,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [log, setLog] = useState<RecordedInput[]>([]);
-  const [replayHandler, setReplayHandler] = useState<
-    ((input: any, index: number) => void) | undefined
-  >(undefined);
-  const [replaying, setReplaying] = useState(false);
-  const [scorePulse, setScorePulse] = useState(false);
-  const [highScorePulse, setHighScorePulse] = useState(false);
+  const [showStats, setShowStats] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [notice, setNotice] = useState('');
   const prefersReducedMotion = usePrefersReducedMotion();
+  const helpId = gameId.replaceAll('_', '-');
+  const hasHelp = Boolean(GAME_INSTRUCTIONS[helpId]);
+  const canPause = Boolean(onPauseChange);
+  const suspended = paused || showHelp || showSettings || !isFocused;
+  const closeHelp = useCallback(() => setShowHelp(false), []);
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const pauseButton = useRef<HTMLButtonElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
 
-  const close = useCallback(() => setShowHelp(false), []);
-  const toggle = useCallback(() => setShowHelp((h) => !h), []);
-
-  const fallbackCopy = useCallback((text: string) => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {
-        /* ignore clipboard errors */
-      });
-    }
-  }, []);
-
-  const shareApp = useCallback(() => {
-    const url = window.location.href;
-    if (navigator.share) {
-      navigator.share({ url }).catch(() => {
-        fallbackCopy(url);
-      });
-    } else {
-      fallbackCopy(url);
-    }
-  }, [fallbackCopy]);
-
-  const shareScore = useCallback(() => {
-    if (highScore === undefined) return;
-    const url = window.location.href;
-    const text = `I scored ${highScore} in ${gameId}!`;
-    if (navigator.share) {
-      navigator
-        .share({ text, url })
-        .catch(() => fallbackCopy(`${text} ${url}`));
-    } else {
-      fallbackCopy(`${text} ${url}`);
-    }
-  }, [fallbackCopy, highScore, gameId]);
-
-  const record = useCallback(
-    (input: any) => {
-      if (replaying) return;
-      setLog((l) => [...l, { t: Date.now(), input, rng: serializeRng() }]);
-    },
-    [replaying],
-  );
-
-  const registerReplay = useCallback(
-    (fn: (input: any, index: number) => void) => {
-      setReplayHandler(() => fn);
-    },
-    [],
-  );
-
-  const snapshot = useCallback(() => {
-    const data = JSON.stringify(log, null, 2);
+  const share = async (includeScore: boolean) => {
+    const url = new URL(window.location.href);
+    if (url.pathname === '/') url.searchParams.set('app', helpId);
+    const text = includeScore ? `I scored ${highScore} in ${gameId}!` : '';
     try {
-      const blob = new Blob([data], { type: 'application/json' });
+      if (navigator.share) {
+        await navigator.share({ text, url: url.href });
+      } else {
+        await navigator.clipboard.writeText([text, url.href].filter(Boolean).join(' '));
+        setNotice('Copied to clipboard.');
+      }
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') setNotice('Sharing unavailable in this browser.');
+    }
+  };
+
+  const snapshot = () => {
+    if (!recorder?.available) return;
+    try {
+      const blob = new Blob([JSON.stringify(recorder.log.current, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -156,282 +147,154 @@ const GameLayout: React.FC<GameLayoutProps> = ({
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      /* ignore download errors */
+      setNotice('Download unavailable in this browser.');
     }
-    console.log(data);
-  }, [log, gameId]);
-
-  const replay = useCallback(() => {
-    if (!replayHandler || log.length === 0) return;
-    setReplaying(true);
-    let i = 0;
-    const step = () => {
-      if (i >= log.length) {
-        setReplaying(false);
-        return;
-      }
-      const ev = log[i];
-      deserializeRng(ev.rng);
-      replayHandler(ev.input, i);
-      i += 1;
-      setTimeout(step, 100);
-    };
-    step();
-  }, [log, replayHandler]);
+  };
 
   useEffect(() => {
-    if (score === undefined || prefersReducedMotion) return;
-    setScorePulse(true);
-    const timeout = window.setTimeout(() => setScorePulse(false), 320);
-    return () => window.clearTimeout(timeout);
-  }, [score, prefersReducedMotion]);
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
-    if (highScore === undefined || prefersReducedMotion) return;
-    setHighScorePulse(true);
-    const timeout = window.setTimeout(() => setHighScorePulse(false), 360);
-    return () => window.clearTimeout(timeout);
-  }, [highScore, prefersReducedMotion]);
-
-  // Keyboard shortcut to toggle help overlay
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
-      const target = e.target as HTMLElement;
-      const isInput =
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable;
-      if (isInput) return;
-      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
-        consumeGameKey(e);
-        setShowHelp((h) => !h);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [isFocused]);
-
-  // Show tutorial overlay on first visit
-  useEffect(() => {
-    if (typeof jest !== 'undefined') return;
+    if (!hasHelp || typeof jest !== 'undefined') return;
     try {
       const key = `seen_tutorial_${gameId}`;
-      if (typeof window !== 'undefined' && !window.localStorage.getItem(key)) {
+      if (!window.localStorage.getItem(key)) {
         setShowHelp(true);
         window.localStorage.setItem(key, '1');
       }
     } catch {
-      // ignore storage errors
+      // Help remains accessible from the toolbar if storage is unavailable.
     }
-  }, [gameId]);
+  }, [gameId, hasHelp]);
 
-  // Allow closing overlay with Escape
   useEffect(() => {
-    if (!showHelp) return;
-    const handler = (e: KeyboardEvent) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
-      if (e.key === 'Escape') {
-        consumeGameKey(e);
-        setShowHelp(false);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [showHelp, isFocused]);
-
-  // Auto-pause when page becomes hidden or window loses focus
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        setPaused(true);
-      }
-    };
-    const handleBlur = () => setPaused(true);
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('blur', handleBlur);
+    if (!canPause || !isFocused) return;
+    const pause = () => setPaused(true);
+    const hidden = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('blur', pause);
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('blur', pause);
     };
-  }, []);
-
-  const resume = useCallback(() => setPaused(false), []);
-
-  const contextValue = { record, registerReplay };
+  }, [canPause, isFocused]);
 
   useEffect(() => {
-    onPauseChange?.(paused);
-  }, [onPauseChange, paused]);
+    onPauseChange?.(suspended);
+  }, [onPauseChange, suspended]);
+  const cancelReplay = recorder?.cancel;
+  useEffect(() => {
+    if (suspended) cancelReplay?.();
+  }, [cancelReplay, suspended]);
 
-  const handleRestart = useCallback(() => {
+  const restart = () => {
+    recorder?.cancel();
+    recorder?.clear();
     setPaused(false);
     onRestart?.();
-  }, [onRestart]);
+  };
+
+  const resume = () => {
+    setPaused(false);
+    const previous = lastFocus.current;
+    if (previous && previous.isConnected) previous.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
-    if (!pauseHotkeys && !restartHotkeys) return undefined;
-    const pauseKeys = pauseHotkeys?.length ? pauseHotkeys : [];
-    const restartKeys = restartHotkeys?.length ? restartHotkeys : [];
-    const handler = (e: KeyboardEvent) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
-      if (isTextInput(e.target)) return;
-      if (pauseKeys.length && matchesHotkey(e, pauseKeys)) {
-        consumeGameKey(e);
-        setPaused((p) => !p);
+    if (!paused || !isFocused) return;
+    if (viewport.current?.contains(document.activeElement)) {
+      lastFocus.current = document.activeElement as HTMLElement;
+    }
+    pauseButton.current?.focus({ preventScroll: true });
+  }, [paused, isFocused]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.repeat || !shouldHandleGameKey(event, { isFocused })) return;
+      if (showHelp || showSettings) {
+        if (event.key === 'Escape' || (event.key === '?' && showHelp)) {
+          consumeGameKey(event);
+          setShowHelp(false);
+          setShowSettings(false);
+        }
         return;
       }
-      if (restartKeys.length && matchesHotkey(e, restartKeys)) {
-        consumeGameKey(e);
-        handleRestart();
+      if (hasHelp && event.key === '?' && !paused) {
+        consumeGameKey(event);
+        setShowHelp(true);
+      } else if (canPause && matchesHotkey(event, pauseHotkeys)) {
+        consumeGameKey(event);
+        if (paused) resume();
+        else setPaused(true);
+      } else if (onRestart && matchesHotkey(event, restartHotkeys)) {
+        consumeGameKey(event);
+        restart();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [pauseHotkeys, restartHotkeys, handleRestart, isFocused]);
+  });
 
   return (
-    <RecorderContext.Provider value={contextValue}>
+    <div
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-slate-950 text-white"
+      data-reduced-motion={prefersReducedMotion}
+      data-game-viewport
+    >
       <div
-        className="relative flex h-full w-full min-h-0 flex-col"
-        data-reduced-motion={prefersReducedMotion}
-        data-game-viewport
+        role="group"
+        aria-label="Game controls"
+        inert={paused || showHelp}
+        className="flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-700 bg-slate-900 p-1.5"
       >
-        {showHelp && <HelpOverlay gameId={gameId} onClose={close} />}
-        {paused && (
-          <div
-            className="absolute inset-0 bg-black bg-opacity-75 z-50 flex items-center justify-center"
-            role="dialog"
-          aria-modal="true"
-        >
-          <button
-            type="button"
-            onClick={resume}
-            className="px-4 py-2 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-            autoFocus
-          >
-            Resume
-          </button>
-        </div>
-      )}
-      <div className="absolute top-2 right-2 z-40 flex space-x-2">
-        <button
-          type="button"
-          onClick={() => setPaused((p) => !p)}
-          className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-        >
-          {paused ? 'Resume' : 'Pause'}
-        </button>
-        {onRestart && (
-          <button
-            type="button"
-            onClick={handleRestart}
-            className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-          >
-            Restart
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={snapshot}
-          className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-        >
-          Snapshot
-        </button>
-        <button
-          type="button"
-          onClick={replay}
-          className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-        >
-          Replay
-        </button>
-        <button
-          type="button"
-          onClick={shareApp}
-          className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-        >
-          Share
-        </button>
+        {canPause && <button type="button" onClick={() => setPaused(true)} className={buttonStyle}>Pause</button>}
+        {onRestart && <button type="button" onClick={restart} className={buttonStyle}>Restart</button>}
+        {hasHelp && <button type="button" onClick={() => { setShowSettings(false); setShowHelp(true); }} className={buttonStyle}>Help</button>}
         {settingsPanel && (
-          <button
-            type="button"
-            aria-label="Settings"
-            aria-expanded={showSettings}
-            onClick={() => setShowSettings((s) => !s)}
-            className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-          >
+          <button type="button" aria-expanded={showSettings} onClick={() => setShowSettings((s) => !s)} className={buttonStyle}>
             Settings
           </button>
         )}
-        {highScore !== undefined && (
-          <button
-            type="button"
-            onClick={shareScore}
-            className="px-2 py-1 bg-gray-700 text-white rounded focus:outline-none focus:ring"
-          >
-            Share Score
+        <div className="flex shrink-0 gap-3 px-2 text-xs tabular-nums text-slate-200">
+          {stage !== undefined && <span>Stage: {stage}</span>}
+          {lives !== undefined && <span>Lives: {lives}</span>}
+          {score !== undefined && <span className="text-emerald-300">Score: {score}</span>}
+          {highScore !== undefined && <span className="text-cyan-200">{highScoreLabel}: {highScore}</span>}
+        </div>
+        {recorder && <>
+          <button type="button" onClick={snapshot} disabled={!recorder.available} className={buttonStyle}>Snapshot</button>
+          <button type="button" onClick={recorder.replaying ? recorder.cancel : recorder.replay} disabled={!recorder.available || showSettings} className={buttonStyle}>
+            {recorder.replaying ? 'Stop replay' : 'Replay'}
           </button>
+        </>}
+        <button type="button" onClick={() => share(false)} className={buttonStyle}>Share</button>
+        {highScore !== undefined && <button type="button" onClick={() => share(true)} className={buttonStyle}>Share Score</button>}
+        {!prefersReducedMotion && (
+          <button type="button" onClick={() => setShowStats(!showStats)} aria-expanded={showStats} className={buttonStyle}>FPS</button>
         )}
-        <button
-          type="button"
-          aria-label="Help"
-          aria-expanded={showHelp}
-          onClick={toggle}
-          className="bg-gray-700 text-white rounded-full w-8 h-8 flex items-center justify-center focus:outline-none focus:ring"
-        >
-          ?
-        </button>
       </div>
-      {children}
+      <div ref={viewport} inert={paused || showHelp || showSettings} className="relative isolate min-h-0 flex-1 overflow-auto">
+        {children}
+        {editor && <div className="absolute bottom-2 left-2 z-30 max-h-full max-w-full overflow-auto">{editor}</div>}
+        {showStats && isFocused && !prefersReducedMotion && <PerfOverlay />}
+      </div>
       {showSettings && settingsPanel && (
-        <div className="absolute top-12 right-2 z-50 rounded border border-slate-700/80 bg-slate-900/95 p-3 shadow-xl max-w-xs w-[18rem]">
+        <div className="absolute bottom-1 right-1 top-12 z-40 w-72 max-w-full overflow-auto rounded border border-slate-600 bg-slate-900 p-3 shadow-xl">
+          <button className={buttonStyle} onClick={() => setShowSettings(false)}>Close settings</button>
           {settingsPanel}
         </div>
       )}
-      <div
-        className="absolute top-2 left-2 z-10 text-sm flex flex-col gap-1"
-        role="status"
-        aria-live="polite"
-      >
-        {stage !== undefined && (
-          <div className="rounded px-2 py-1 bg-slate-900/60 border border-slate-700/70 backdrop-blur">
-            Stage: {stage}
-          </div>
-        )}
-        {lives !== undefined && (
-          <div className="rounded px-2 py-1 bg-slate-900/60 border border-slate-700/70 backdrop-blur">
-            Lives: {lives}
-          </div>
-        )}
-        {score !== undefined && (
-          <div
-            className={clsx(
-              'rounded px-2 py-1 bg-slate-900/70 border border-emerald-500/20 backdrop-blur shadow-sm transition-transform duration-300 ease-out',
-              !prefersReducedMotion && scorePulse &&
-                'scale-110 text-emerald-300 shadow-[0_0_18px_rgba(16,185,129,0.45)]',
-            )}
-          >
-            Score: {score}
-          </div>
-        )}
-        {highScore !== undefined && (
-          <div
-            className={clsx(
-              'rounded px-2 py-1 bg-slate-900/70 border border-indigo-400/20 backdrop-blur shadow-sm transition-transform duration-300 ease-out',
-              !prefersReducedMotion && highScorePulse &&
-                'scale-105 text-indigo-300 shadow-[0_0_16px_rgba(129,140,248,0.35)]',
-            )}
-          >
-            {highScoreLabel}: {highScore}
-          </div>
-        )}
-      </div>
-      {!prefersReducedMotion && <PerfOverlay />}
-      {editor && (
-        <div className="absolute bottom-2 left-2 z-30">{editor}</div>
+      {showHelp && <HelpOverlay gameId={helpId} onClose={closeHelp} />}
+      {paused && !showHelp && (
+        <div className="absolute inset-0 z-50 grid place-items-center bg-black/75" role="dialog" aria-label="Paused" aria-modal="true">
+          <button ref={pauseButton} type="button" onClick={resume} className={buttonStyle}>Resume</button>
+        </div>
       )}
-      </div>
-    </RecorderContext.Provider>
+      {notice && <div role="status" className="absolute bottom-2 right-2 z-50 rounded bg-slate-800 p-2 text-sm">{notice}</div>}
+    </div>
   );
 };
 

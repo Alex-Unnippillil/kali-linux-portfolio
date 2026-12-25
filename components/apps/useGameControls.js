@@ -35,7 +35,7 @@ const useGameControls = (arg, gameId = 'default', options = {}) => {
     hyperspace: false,
     joystick: { x: 0, y: 0, active: false, startX: 0, startY: 0 },
   });
-  const gamepad = useGamepad();
+  const gamepad = useGamepad(0.25, enabled && isFocused);
   const padTime = useRef(0);
 
   // keyboard controls for directional games
@@ -61,20 +61,11 @@ const useGameControls = (arg, gameId = 'default', options = {}) => {
         onDirection({ x: 1, y: 0 });
       }
     };
-    let timeout;
-    const debounced = (e) => {
-      if (e.repeat) return;
-      if (timeout) return;
-      timeout = setTimeout(() => {
-        timeout = null;
-      }, 100);
-      handleKey(e);
+    const handlePress = (event) => {
+      if (!event.repeat) handleKey(event);
     };
-    window.addEventListener('keydown', debounced);
-    return () => {
-      window.removeEventListener('keydown', debounced);
-      if (timeout) clearTimeout(timeout);
-    };
+    window.addEventListener('keydown', handlePress);
+    return () => window.removeEventListener('keydown', handlePress);
   }, [onDirection, gameId, enabled, preventDefault, isFocused]);
 
   // touch swipe controls for directional games
@@ -128,7 +119,13 @@ const useGameControls = (arg, gameId = 'default', options = {}) => {
 
   // keyboard controls for advanced games
   useEffect(() => {
-    if (onDirection || !enabled) return undefined;
+    if (onDirection || !enabled || !isFocused) return undefined;
+    const release = () => {
+      stateRef.current.keys = {};
+      stateRef.current.fire = false;
+      stateRef.current.hyperspace = false;
+      Object.assign(stateRef.current.joystick, { active: false, x: 0, y: 0 });
+    };
     const handleDown = (e) => {
       if (!shouldHandleGameKey(e, { isFocused })) return;
       const map = getMapping(gameId, defaultMap);
@@ -143,9 +140,12 @@ const useGameControls = (arg, gameId = 'default', options = {}) => {
       else if (e.key === map.hyperspace) stateRef.current.hyperspace = false;
       else stateRef.current.keys[e.key] = false;
     };
+    window.addEventListener('blur', release);
     window.addEventListener('keydown', handleDown);
     window.addEventListener('keyup', handleUp);
     return () => {
+      release();
+      window.removeEventListener('blur', release);
       window.removeEventListener('keydown', handleDown);
       window.removeEventListener('keyup', handleUp);
     };
@@ -192,19 +192,22 @@ const useGameControls = (arg, gameId = 'default', options = {}) => {
     canvas.addEventListener('touchstart', start);
     canvas.addEventListener('touchmove', move);
     canvas.addEventListener('touchend', end);
+    canvas.addEventListener('touchcancel', end);
     return () => {
       canvas.removeEventListener('touchstart', start);
       canvas.removeEventListener('touchmove', move);
       canvas.removeEventListener('touchend', end);
+      canvas.removeEventListener('touchcancel', end);
     };
   }, [canvasRef, onDirection, enabled, isFocused]);
 
   // gamepad controls for advanced games
   useEffect(() => {
     if (onDirection || !enabled || !isFocused) return;
+    stateRef.current.joystick.active = Boolean(gamepad.moveX || gamepad.moveY);
     stateRef.current.joystick.x = gamepad.moveX;
     stateRef.current.joystick.y = gamepad.moveY;
-    stateRef.current.fire = gamepad.fire || stateRef.current.fire;
+    stateRef.current.fire = gamepad.fire;
   }, [gamepad, onDirection, enabled, isFocused]);
 
   return onDirection ? null : stateRef.current;

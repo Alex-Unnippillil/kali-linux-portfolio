@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { readGamepads } from '../../../../utils/gamepad';
 
 export interface GamepadState {
   buttons: number[];
@@ -6,49 +7,42 @@ export interface GamepadState {
   connected: boolean;
 }
 
-/**
- * React hook wrapper around the Gamepad API. Polls at animation frame rate
- * and returns button/axis state. Only the first connected gamepad is used.
- */
-export default function useGamepad(): GamepadState {
-  const [state, setState] = useState<GamepadState>({
-    buttons: [],
-    axes: [],
-    connected: false,
-  });
+const idle: GamepadState = { buttons: [], axes: [], connected: false };
+
+/** Poll only while active. A stationary or disconnected pad needs no React update. */
+export default function useGamepad(enabled = true): GamepadState {
+  const [state, setState] = useState(idle);
 
   useEffect(() => {
-    const handleConnect = () =>
-      setState((s) => ({ ...s, connected: true }));
-    const handleDisconnect = () =>
-      setState({ buttons: [], axes: [], connected: false });
-    window.addEventListener("gamepadconnected", handleConnect);
-    window.addEventListener("gamepaddisconnected", handleDisconnect);
-    return () => {
-      window.removeEventListener("gamepadconnected", handleConnect);
-      window.removeEventListener("gamepaddisconnected", handleDisconnect);
-    };
-  }, []);
-
-  useEffect(() => {
+    if (!enabled) {
+      setState(idle);
+      return;
+    }
     let raf: number;
+    let previous = idle;
     const read = () => {
-      const pads = navigator.getGamepads?.();
-      const pad = pads && pads[0];
+      const pad = readGamepads().find(Boolean);
       if (pad) {
-        setState({
-          buttons: pad.buttons.map((b) => b.value),
-          axes: Array.from(pad.axes),
-          connected: true,
-        });
-      } else if (state.connected) {
-        setState({ buttons: [], axes: [], connected: false });
+        if (!previous.connected || previous.buttons.length !== pad.buttons.length ||
+            previous.axes.length !== pad.axes.length ||
+            pad.buttons.some((button, i) => previous.buttons[i] !== button.value) ||
+            pad.axes.some((value, i) => previous.axes[i] !== value)) {
+          previous = {
+            buttons: pad.buttons.map((button) => button.value),
+            axes: Array.from(pad.axes),
+            connected: true,
+          };
+          setState(previous);
+        }
+      } else if (previous.connected) {
+        previous = idle;
+        setState(idle);
       }
       raf = requestAnimationFrame(read);
     };
     raf = requestAnimationFrame(read);
     return () => cancelAnimationFrame(raf);
-  }, [state.connected]);
+  }, [enabled]);
 
   return state;
 }

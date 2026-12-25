@@ -108,7 +108,7 @@ class GamepadManager {
   }
 
   private poll = () => {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = readGamepads();
     for (const pad of pads) {
       if (!pad) continue;
 
@@ -167,6 +167,15 @@ class GamepadManager {
 export const gamepad = new GamepadManager();
 export default gamepad;
 
+export function readGamepads(): (Gamepad | null)[] {
+  try {
+    return typeof navigator !== 'undefined' ? navigator.getGamepads?.() ?? [] : [];
+  } catch {
+    // Embedded browsers can expose getGamepads but deny access via policy.
+    return [];
+  }
+}
+
 export interface TwinStickState {
   moveX: number;
   moveY: number;
@@ -182,7 +191,7 @@ export interface TwinStickState {
  */
 export function pollTwinStick(deadzone = 0.25): TwinStickState {
   const state: TwinStickState = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, fire: false };
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const pads = readGamepads();
   for (const pad of pads) {
     if (!pad) continue;
     const calib = loadCalibration(pad.id);

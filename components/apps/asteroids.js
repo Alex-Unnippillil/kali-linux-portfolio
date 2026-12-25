@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GameLoop from './Games/common/loop/GameLoop';
 import InputRemap from './Games/common/input-remap/InputRemap';
 import useInputMapping, { getMapping } from './Games/common/input-remap/useInputMapping';
+import { shouldHandleGameKey, consumeGameKey } from '../../utils/gameInput';
 import GameLayout from './GameLayout';
 import { createGame, resize as resizeGame, tick } from './asteroids-engine';
 import { POWER_UPS } from './asteroids-utils';
@@ -287,10 +288,10 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
   }
 };
 
-const Asteroids = () => {
+const Asteroids = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useRef(null);
   const [mapping, setKey] = useInputMapping('asteroids', DEFAULT_MAP);
-  const controlsRef = useRef(useGameControls(canvasRef, 'asteroids'));
   const { muted, toggleMute, screenShake, setScreenShake } = useGameSettings('asteroids');
   const [particlesEnabled, setParticlesEnabled] = usePersistedState('game:asteroids:particles', true);
   const [paused, setPaused] = useState(false);
@@ -299,6 +300,21 @@ const Asteroids = () => {
   const [liveText, setLiveText] = useState('');
   const [selectingLevel, setSelectingLevel] = useState(true);
   const [gameOver, setGameOver] = useState(false);
+  const controlsRef = useRef(useGameControls(canvasRef, 'asteroids', {
+    isFocused, enabled: !paused && !selectingLevel && !gameOver,
+  }));
+  useEffect(() => {
+    if (!isFocused || paused || gameOver || selectingLevel) return undefined;
+    const handleInventoryUse = (event) => {
+      if (!shouldHandleGameKey(event, { isFocused }) || event.repeat) return;
+      if (/^[1-9]$/.test(event.key)) {
+        consumeGameKey(event);
+        inventoryUseRef.current = Number(event.key) - 1;
+      }
+    };
+    window.addEventListener('keydown', handleInventoryUse);
+    return () => window.removeEventListener('keydown', handleInventoryUse);
+  }, [isFocused, paused, gameOver, selectingLevel]);
   const [startLevelNum, setStartLevelNum] = useState(1);
   const loopRef = useRef(null);
   const gameRef = useRef(null);
@@ -360,7 +376,11 @@ const Asteroids = () => {
       }
     };
     window.addEventListener('pointerdown', initAudio, { once: true });
-    return () => window.removeEventListener('pointerdown', initAudio);
+    return () => {
+      window.removeEventListener('pointerdown', initAudio);
+      audioRef.current?.close?.();
+      audioRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -450,6 +470,8 @@ const Asteroids = () => {
 
     resize();
     window.addEventListener('resize', resize);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+    observer?.observe(canvas);
 
     const game = createGame({
       worldW: worldRef.current.w,
@@ -466,13 +488,6 @@ const Asteroids = () => {
     setMultiplier(game.multiplier);
     setMultiplierTimer(game.multiplierTimer);
     setGameOver(false);
-
-    const handleInventoryUse = (e) => {
-      if (e.key >= '1' && e.key <= '9') {
-        inventoryUseRef.current = Number(e.key) - 1;
-      }
-    };
-    window.addEventListener('keydown', handleInventoryUse);
 
     const spawnParticles = (x, y, color, count, speed = 1) => {
       if (!particlesEnabledRef.current) return;
@@ -530,10 +545,7 @@ const Asteroids = () => {
           if (playToneRef.current) playToneRef.current(160, 0.1, 0.1);
         }
         if (evt.type === 'gameOver') {
-          // Play a "loss" sound if undesired, but user asked to stop sound.
-          // We ensure playTone checks paused status if we were to pause.
-          // Currently game doesn't strictly pause engine, but we stop inputs via overlay.
-
+          loopRef.current?.stop();
           setLiveText(`Game over. Score ${evt.score}`);
           setGameOver(true);
 
@@ -638,12 +650,13 @@ const Asteroids = () => {
     );
 
     loopRef.current = loop;
-    loop.start();
+    if (!pausedRef.current) loop.start();
 
     return () => {
       loop.stop();
       window.removeEventListener('resize', resize);
-      window.removeEventListener('keydown', handleInventoryUse);
+      observer?.disconnect();
+      loopRef.current = null;
     };
   }, [
     dpr,
@@ -739,13 +752,13 @@ const Asteroids = () => {
       score={score}
       highScore={highScores[startLevelNum]}
       settingsPanel={settingsPanel}
-      paused={paused}
+      isFocused={isFocused}
       onPauseChange={(p) => {
         pausedRef.current = p;
         setPaused(p);
         const loop = loopRef.current;
         if (!loop) return;
-        if (p) loop.stop();
+        if (p || gameOver) loop.stop();
         else loop.start();
       }}
       onRestart={restartGame}

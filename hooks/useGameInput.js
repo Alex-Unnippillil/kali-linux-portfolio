@@ -24,9 +24,9 @@ const DEFAULT_MAP = {
  * @typedef {{ action: GameInputAction; type: string }} GameInputPayload
  */
 /**
- * @param {{ onInput?: (event: GameInputPayload) => void; game?: string; isFocused?: boolean }} options
+ * @param {{ onInput?: (event: GameInputPayload) => void; game?: string; isFocused?: boolean; actions?: GameInputAction[] }} options
  */
-export default function useGameInput({ onInput, game, isFocused = true } = {}) {
+export default function useGameInput({ onInput, game, isFocused = true, actions } = {}) {
   const mapRef = useRef(DEFAULT_MAP);
 
   // Load mapping once on mount or when game changes
@@ -46,8 +46,8 @@ export default function useGameInput({ onInput, game, isFocused = true } = {}) {
     const handle = (e) => {
       if (!shouldHandleGameKey(e, { isFocused })) return;
       const map = mapRef.current;
-      const action = Object.keys(map).find((k) => map[k] === e.key);
-      if (action && onInput) {
+      const action = Object.keys(map).find((k) => map[k] === e.key || map[k] === e.code);
+      if (action && onInput && (!actions || actions.includes(action))) {
         onInput({ action, type: e.type });
         consumeGameKey(e);
       }
@@ -58,5 +58,5 @@ export default function useGameInput({ onInput, game, isFocused = true } = {}) {
       window.removeEventListener('keydown', handle);
       window.removeEventListener('keyup', handle);
     };
-  }, [onInput, isFocused]);
+  }, [onInput, isFocused, actions]);
 }

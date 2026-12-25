@@ -94,7 +94,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
   const isFocused = windowMeta?.isFocused ?? true;
   const prefersReducedMotion = usePrefersReducedMotion();
   const isTouch = useIsTouchDevice();
-  const gamepad = useGamepad();
+  const gamepad = useGamepad(isFocused);
   const { playTone, muted, setMuted } = useGameAudio();
   const { scores: localScores, addScore } = useLeaderboard('pacman', 10);
 
@@ -317,9 +317,10 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
 
   useGameInput({
     game: 'pacman',
+    actions: ['left', 'right', 'down', 'up', 'action'],
     isFocused,
     onInput: ({ action, type }) => {
-      if (type !== 'keydown') return;
+      if (type !== 'keydown' || paused) return;
       if (action === 'action' && uiState.status === 'gameover') {
         resetGame();
         return;
@@ -346,7 +347,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
   }, [gamepad.connected]);
 
   useEffect(() => {
-    if (!gamepad.connected) return;
+    if (!isFocused || paused || !gamepad.connected) return;
     const [ax, ay] = gamepad.axes;
     const dirThreshold = 0.5;
     if (Math.abs(ax) > Math.abs(ay) && Math.abs(ax) > dirThreshold) {
@@ -359,7 +360,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
     if (buttons[13] > 0.5) setBufferedDirection({ x: 0, y: 1 });
     if (buttons[14] > 0.5) setBufferedDirection({ x: -1, y: 0 });
     if (buttons[15] > 0.5) setBufferedDirection({ x: 1, y: 0 });
-  }, [gamepad, setBufferedDirection]);
+  }, [gamepad, setBufferedDirection, isFocused, paused]);
 
   useEffect(() => {
     setGhostSpeeds(
@@ -727,28 +728,32 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       if (!stateRef.current) return;
       if (!ctxRef.current) return;
       const clamped = clamp(delta, 0, MAX_DELTA);
-      accumulatorRef.current += clamped;
       const state = stateRef.current;
-      const inputDir = directionRef.current;
-      if (inputDir) directionRef.current = null;
 
       const shouldUpdate =
         started &&
         !paused &&
         state.status !== 'gameover' &&
         state.status !== 'complete';
+      // Keep held directions until a physics tick consumes them, and never
+      // accrue simulation debt on the title, pause, or end screens.
+      if (shouldUpdate) accumulatorRef.current += clamped;
+      else accumulatorRef.current = 0;
       while (shouldUpdate && accumulatorRef.current >= FIXED_STEP) {
+        const inputDir = directionRef.current;
+        directionRef.current = null;
         const result = step(stateRef.current, { direction: inputDir }, FIXED_STEP, options);
         stateRef.current = result.state;
         accumulatorRef.current -= FIXED_STEP;
         handleEvents(result.events, result.state);
+        if (result.state.status === 'gameover' || result.state.status === 'complete') break;
       }
 
       lastFrameRef.current += clamped;
       draw(stateRef.current, lastFrameRef.current);
       syncUi(stateRef.current);
     },
-    true,
+    isFocused && !paused,
   );
 
   useEffect(() => {
@@ -759,7 +764,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       }
     }
-  }, [paused]);
+  }, [paused, gamepad.connected]);
 
   const handlePlayMaze = useCallback(
     (maze: number[][]) => {

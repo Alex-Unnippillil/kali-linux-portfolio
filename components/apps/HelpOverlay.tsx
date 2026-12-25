@@ -69,7 +69,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   },
   "car-racer": {
     objective: "Avoid other cars and stay on the road.",
-    controls: "Arrow keys steer, space for brake if available.",
+    controls: "Left and right steer. Up boosts speed. Space or P pauses.",
   },
   "lane-runner": {
     objective: "Dodge obstacles by switching lanes and survive as speed ramps up.",
@@ -230,7 +230,7 @@ const HelpOverlay: React.FC<HelpOverlayProps> = ({ gameId, onClose }) => {
   const [mapping, setKey] = useInputMapping(gameId, info?.actions || {});
   const overlayRef = useRef<HTMLDivElement>(null);
   const prevFocus = useRef<HTMLElement | null>(null);
-  const noop = () => null;
+
 
   useEffect(() => {
     if (!overlayRef.current) return;
@@ -263,7 +263,9 @@ const HelpOverlay: React.FC<HelpOverlayProps> = ({ gameId, onClose }) => {
     node.addEventListener("keydown", handleKey);
     return () => {
       node.removeEventListener("keydown", handleKey);
-      prevFocus.current?.focus();
+      if (document.activeElement === document.body || node.contains(document.activeElement)) {
+        prevFocus.current?.focus({ preventScroll: true });
+      }
     };
   }, [onClose]);
 
@@ -273,9 +275,10 @@ const HelpOverlay: React.FC<HelpOverlayProps> = ({ gameId, onClose }) => {
       ref={overlayRef}
       className="absolute inset-0 bg-black bg-opacity-75 text-white flex items-center justify-center z-50"
       role="dialog"
+      aria-label={gameId + " Help"}
       aria-modal="true"
     >
-      <div className="max-w-md p-4 bg-gray-800 rounded shadow-lg">
+      <div className="max-h-full overflow-auto max-w-md p-4 bg-gray-800 rounded shadow-lg">
         <h2 className="text-xl font-bold mb-2">{gameId} Help</h2>
         <p className="mb-2">
           <strong>Objective:</strong> {info.objective}

@@ -33,7 +33,7 @@ export const exportPerfReport = (samples: PerfSample[]) => {
 };
 
 const PerfOverlay: React.FC = () => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const samplesRef = useRef<PerfSample[]>([]);
   const lastRef = useRef<number>(0);
   const rafRef = useRef<number>(0);
@@ -41,8 +41,15 @@ const PerfOverlay: React.FC = () => {
   const hiddenRef = useRef<boolean>(false);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const surface = canvasRef.current;
+    if (!surface) return;
+    // A transferred canvas cannot be reused on a Strict Mode effect remount.
+    const canvas = document.createElement('canvas');
+    canvas.width = 150;
+    canvas.height = 60;
+    canvas.setAttribute('aria-label', 'Performance monitor');
+    canvas.className = 'block';
+    surface.replaceChildren(canvas);
 
     const isInactive = () =>
       document.visibilityState === 'hidden' || document.hasFocus?.() === false;
@@ -94,6 +101,7 @@ const PerfOverlay: React.FC = () => {
 
       return () => {
         worker.terminate();
+        workerRef.current = null;
         stop();
         document.removeEventListener('visibilitychange', handleVisibility);
         window.removeEventListener('blur', handleVisibility);
@@ -172,13 +180,7 @@ const PerfOverlay: React.FC = () => {
 
   return (
       <div className="absolute bottom-2 left-2 z-50 bg-black bg-opacity-50 text-white p-1 text-xs space-y-1">
-        <canvas
-          ref={canvasRef}
-          width={150}
-          height={60}
-          className="block"
-          aria-label="Performance monitor"
-        />
+        <div ref={canvasRef} />
       <button type="button" onClick={handleExport} className="underline">
         Export JSON
       </button>

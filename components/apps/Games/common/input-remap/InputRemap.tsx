@@ -11,18 +11,15 @@ const InputRemap: React.FC<Props> = ({ mapping, setKey, actions }) => {
   const [waiting, setWaiting] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const capture = (action: string) => {
-    setWaiting(action);
-    setMessage(null);
-    const handler = (e: KeyboardEvent) => {
-      e.preventDefault();
+  const capture = (e: React.KeyboardEvent, action: string) => {
+    if (waiting !== action || e.key === 'Tab') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key !== 'Escape') {
       const conflict = setKey(action, e.key);
-      if (conflict) setMessage(`Replaced ${conflict}`);
-      else setMessage(null);
-      setWaiting(null);
-      window.removeEventListener('keydown', handler);
-    };
-    window.addEventListener('keydown', handler);
+      setMessage(conflict ? 'Swapped with ' + conflict : null);
+    }
+    setWaiting(null);
   };
 
   return (
@@ -32,7 +29,13 @@ const InputRemap: React.FC<Props> = ({ mapping, setKey, actions }) => {
           <span className="mr-2 capitalize">{action}</span>
           <button
             type="button"
-            onClick={() => capture(action)}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setWaiting(action);
+              setMessage(null);
+            }}
+            onKeyDown={(event) => capture(event, action)}
+            onBlur={() => setWaiting(null)}
             className="px-2 py-1 bg-gray-700 rounded focus:outline-none focus:ring"
           >
             {waiting === action ? 'Press key...' : formatGameKey(mapping[action])}

@@ -176,6 +176,7 @@ const Snake = ({ windowMeta } = {}) => {
   const runningRef = useRef(true);
   const scoreRef = useRef(0);
   const audioCtx = useRef(null);
+  useEffect(() => () => { audioCtx.current?.close?.(); }, []);
   const haptics = useGameHaptics();
   const prefersReducedMotion = usePrefersReducedMotion();
 
@@ -203,7 +204,7 @@ const Snake = ({ windowMeta } = {}) => {
   const [baseSpeed, setBaseSpeed] = usePersistentState(
     'snake:baseSpeed',
     DEFAULT_SPEED,
-    (v) => typeof v === 'number',
+    (v) => Number.isFinite(v) && v >= 50 && v <= 300,
   );
   const [speed, setSpeed] = useState(baseSpeed);
   const [score, setScore] = useState(0);
@@ -374,7 +375,7 @@ const Snake = ({ windowMeta } = {}) => {
         oldKey: 'snake_base_speed',
         newKey: 'snake:baseSpeed',
         setter: setBaseSpeed,
-        validator: (v) => typeof v === 'number',
+        validator: (v) => Number.isFinite(v) && v >= 50 && v <= 300,
       },
       {
         oldKey: 'snake_highscore',
@@ -862,10 +863,10 @@ const Snake = ({ windowMeta } = {}) => {
 
   const enqueueDirection = useCallback(
     ({ x, y }) => {
-      if (playingRef.current || gameOver || won) return;
+      if (!runningRef.current || playingRef.current || gameOver || won) return;
       const queue = moveQueueRef.current;
       const curr = queue.length ? queue[queue.length - 1] : dirRef.current;
-      if (curr.x + x === 0 && curr.y + y === 0) return;
+      if ((curr.x + x === 0 && curr.y + y === 0) || (curr.x === x && curr.y === y)) return;
       if (queue.length >= MAX_QUEUE) return;
       queue.push({ x, y });
       inputLogRef.current.push({
@@ -877,6 +878,7 @@ const Snake = ({ windowMeta } = {}) => {
   );
 
   useGameControls(enqueueDirection, 'snake', {
+    enabled: running,
     preventDefault: true,
     isFocused,
     targetRef: canvasRef,
@@ -949,7 +951,7 @@ const Snake = ({ windowMeta } = {}) => {
       if (settings.obstaclesEnabled !== undefined) {
         setObstaclesEnabled(settings.obstaclesEnabled);
       }
-      if (settings.baseSpeed !== undefined) {
+      if (Number.isFinite(settings.baseSpeed) && settings.baseSpeed >= 50 && settings.baseSpeed <= 300) {
         setBaseSpeed(settings.baseSpeed);
         setSpeed(settings.baseSpeed);
         speedRef.current = settings.baseSpeed;
