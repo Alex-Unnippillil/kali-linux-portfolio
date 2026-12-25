@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import Notepad from '../apps/notepad';
@@ -26,6 +26,47 @@ describe('Notepad app', () => {
     await user.click(screen.getByRole('button', { name: 'New' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/not saved/i);
     expect(localStorage.getItem(STORAGE_KEY)).toBe('{bad');
+  });
+
+  it('incorporates edits and additions from another tab without losing local changes', () => {
+    render(<Notepad />);
+    const [original] = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    const other = { ...original, id: 'other', title: 'Trip', content: 'Friday' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([original, other]));
+    fireEvent.change(screen.getByLabelText('Note content'), { target: { value: 'Changed here' } });
+    expect(screen.getByText('Trip')).toBeVisible();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual([
+      expect.objectContaining({ content: 'Changed here' }), other,
+    ]);
+  });
+
+  it('keeps both versions if another tab edited the current note', () => {
+    render(<Notepad />);
+    const [original] = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    const other = { ...original, content: 'Changed elsewhere' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([other]));
+    const editor = screen.getByLabelText('Note content');
+    fireEvent.change(editor, { target: { value: 'New' } });
+    fireEvent.change(editor, { target: { value: 'New draft' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/separate copy/i);
+    expect(editor).toHaveValue('New draft');
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    expect(saved).toEqual([other, expect.objectContaining({ content: 'New draft' })]);
+    expect(saved[1].id).not.toBe(other.id);
+    expect(localStorage.getItem('kali-notepad-active-note')).toBe(saved[1].id);
+  });
+
+  it('never deletes a newer copy from another tab or revives other deleted notes', () => {
+    render(<Notepad />);
+    const [original] = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    const [, draft] = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    const newer = { ...draft, content: 'Changed elsewhere' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([newer]));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual([newer]);
+    expect(screen.queryByText(original.title)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Note content')).toHaveValue(newer.content);
   });
 
   it('reports storage write failures without discarding the editor value', async () => {

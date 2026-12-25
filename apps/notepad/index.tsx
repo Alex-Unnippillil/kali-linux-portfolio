@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import useOPFS from '../../hooks/useOPFS';
 import styles from './notepad.module.css';
-import { filterNotes, getNoteStats, type Note } from './utils';
+import { filterNotes, getNoteStats, reconcileNotes, type Note } from './utils';
 
 const STORAGE_KEY = 'kali-notepad-notes';
 const ACTIVE_KEY = 'kali-notepad-active-note';
@@ -49,12 +49,28 @@ const isNote = (item: unknown): item is Note => {
   return typeof note.id === 'string' && typeof note.title === 'string' && typeof note.content === 'string';
 };
 
+const readNotes = (raw: string): Note[] => {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || !parsed.length || !parsed.every(isNote)
+    || new Set(parsed.map(note => note.id)).size !== parsed.length) {
+    throw new Error('Invalid saved notes');
+  }
+  return parsed;
+};
+
+const blankNote = (): Note => {
+  const now = new Date().toISOString();
+  return { id: buildNoteId(), title: 'Untitled Note', content: '', createdAt: now, updatedAt: now };
+};
+
 export default function Notepad() {
   const [notes, setNotes] = useState<Note[]>(() => [DEFAULT_NOTE]);
   const [activeId, setActiveId] = useState(DEFAULT_NOTE.id);
   const [status, setStatus] = useState('');
   const [storage, setStorage] = useState<'loading' | 'ready' | 'unreadable'>('loading');
   const [unsaved, setUnsaved] = useState(false);
+  const [conflict, setConflict] = useState('');
+  const baseline = useRef<{ raw: string | null; notes: Note[] } | null>(null);
   const [search, setSearch] = useState('');
   const storageWarning = storage === 'unreadable'
     ? 'Saved notes could not be read. Your changes are not saved locally.'
@@ -64,11 +80,8 @@ export default function Notepad() {
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      const parsed: unknown = raw === null ? [DEFAULT_NOTE] : JSON.parse(raw);
-      if (!Array.isArray(parsed) || !parsed.every(isNote) || !parsed.length) {
-        setStorage('unreadable');
-        return;
-      }
+      const parsed = raw === null ? [DEFAULT_NOTE] : readNotes(raw);
+      baseline.current = { raw, notes: parsed };
       const active = window.localStorage.getItem(ACTIVE_KEY);
       setNotes(parsed);
       setActiveId(parsed.find(note => note.id === active)?.id ?? parsed[0].id);
@@ -81,10 +94,35 @@ export default function Notepad() {
   useEffect(() => {
     // A state transition keeps initial defaults from overwriting saved notes
     // during Strict Mode's second mount effect.
-    if (storage !== 'ready') return;
+    const previous = baseline.current;
+    if (storage !== 'ready' || !previous) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
-      window.localStorage.setItem(ACTIVE_KEY, activeId);
+      let next = notes;
+      let selected = activeId;
+      // Selecting a note must never write the whole collection back.
+      if (previous.notes !== notes || previous.raw === null) {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        let notice = '';
+        if (raw !== previous.raw) {
+          const stored = raw === null ? [] : readNotes(raw);
+          const result = reconcileNotes(previous.notes, notes, stored, activeId, buildNoteId);
+          next = result.merged.length ? result.merged : [blankNote()];
+          selected = next.find(note => note.id === result.selected)?.id ?? next[0].id;
+          notice = result.notice;
+        }
+        const serialized = JSON.stringify(next);
+        window.localStorage.setItem(STORAGE_KEY, serialized);
+        baseline.current = { raw: serialized, notes: next };
+        if (next !== notes) {
+          setNotes(next);
+          setActiveId(selected);
+          if (notice) {
+            setConflict(notice);
+            setSearch('');
+          }
+        }
+      }
+      window.localStorage.setItem(ACTIVE_KEY, selected);
       setUnsaved(false);
       setStatus('Saved locally');
     } catch {
@@ -123,25 +161,17 @@ export default function Notepad() {
   };
 
   const createNote = useCallback(() => {
-    const id = buildNoteId();
-    const newNote = {
-      id,
-      title: 'Untitled Note',
-      content: '',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    const newNote = blankNote();
     setSearch('');
     setNotes((prev) => [...prev, newNote]);
-    setActiveId(id);
+    setActiveId(newNote.id);
   }, []);
 
   const deleteNote = () => {
     if (!activeNote) return;
     const next = notes.filter(note => note.id !== activeNote.id);
     if (!next.length) {
-      const now = new Date().toISOString();
-      next.push({ id: buildNoteId(), title: 'Untitled Note', content: '', createdAt: now, updatedAt: now });
+      next.push(blankNote());
       setSearch('');
     }
     setNotes(next);
@@ -279,6 +309,12 @@ export default function Notepad() {
           </div>
           <footer className="break-words px-4 py-2 border-t border-ubt-gedit-blue/60 text-xs text-white/70">
             {storageWarning && <p role="alert" className="text-amber-200">{storageWarning}</p>}
+            {conflict && (
+              <div role="alert" className="flex items-center gap-2 text-amber-200">
+                <span>{conflict}</span>
+                <button type="button" className="underline" onClick={() => setConflict('')}>Dismiss</button>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span role="status" aria-live="polite">
                 {status}

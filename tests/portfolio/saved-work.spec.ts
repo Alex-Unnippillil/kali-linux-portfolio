@@ -53,3 +53,23 @@ test('editing a different sticky note in a second tab preserves the first edit',
   await expect(first.getByRole('textbox', { name: 'Note text' }).last()).toHaveValue('Two changed');
   await expect(first.getByRole('textbox', { name: 'Note text' }).first()).toHaveValue('One changed');
 });
+
+test('Notepad preserves both drafts when a second tab saves over the same note', async ({ page, context }) => {
+  await page.goto('/?app=notepad');
+  const first = page.getByRole('region', { name: 'Notepad' });
+  await expect(first.getByRole('status')).toHaveText('Saved locally');
+  const other = await context.newPage();
+  await other.goto('/?app=notepad');
+  const second = other.getByRole('region', { name: 'Notepad' });
+  await expect(second.getByRole('status')).toHaveText('Saved locally');
+  await first.getByLabel('Note content').fill('From the first tab');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('kali-notepad-notes')))
+    .toContain('From the first tab');
+  await second.getByLabel('Note content').fill('From the second tab');
+  await expect(second.getByRole('alert')).toContainText('separate copy');
+  await second.getByRole('button', { name: 'Dismiss' }).click();
+  await other.reload();
+  await expect(second.getByLabel('Note content')).toHaveValue('From the second tab');
+  await second.getByRole('button', { name: 'Open note About Me', exact: true }).click();
+  await expect(second.getByLabel('Note content')).toHaveValue('From the first tab');
+});
