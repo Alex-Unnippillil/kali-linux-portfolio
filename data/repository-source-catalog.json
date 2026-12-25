@@ -186,6 +186,7 @@
     "__tests__/mimikatzOffline.test.tsx",
     "__tests__/minesweeper.generate.test.ts",
     "__tests__/minesweeper.metrics.test.ts",
+    "__tests__/minesweeper.ui.test.tsx",
     "__tests__/mobile-taskbar.test.tsx",
     "__tests__/moduleWorkspaceStore.test.tsx",
     "__tests__/modules/subnet.test.ts",

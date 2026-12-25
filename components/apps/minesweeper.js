@@ -11,7 +11,6 @@ import {
   computeChord,
   computeReveal,
   ensureFirstClickSafe,
-  getSafeZone,
   validateConfig,
 } from '../../games/minesweeper/logic';
 import { generateBoard } from '../../games/minesweeper/generator';
@@ -42,14 +41,6 @@ const numberColors = [
   '#000000',
   '#808080',
 ];
-
-// simple seeded pseudo random generator
-const mulberry32 = (a) => {
-  let t = (a += 0x6d2b79f5);
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
 
 // convert string seed to 32-bit number
 const hashSeed = (str) => {
@@ -103,27 +94,56 @@ const lightenColor = (value, amount) =>
 const darkenColor = (value, amount) =>
   toRgbaString(mixRgb(parseCssColor(value), { r: 0, g: 0, b: 0 }, amount));
 
-const Minesweeper = () => {
+const MAX_BOARD_SIZE = 64;
+
+// Decode both the legacy object format and compact tuples before replacing a game.
+function parseSession(raw) {
+  const data = JSON.parse(raw);
+  const size = data.board?.length ?? data.config?.size ?? DIFFICULTIES[data.difficulty]?.size;
+  if (!Number.isInteger(size) || size < 2 || size > MAX_BOARD_SIZE) throw new Error('Invalid board size');
+  const board = data.board && (Array.isArray(data.board[0]?.[0]) ? deserializeBoard(data.board) : data.board);
+  if (board && (!Array.isArray(board) || board.some((row) =>
+    !Array.isArray(row) || row.length !== size || row.some((cell) =>
+      typeof cell?.mine !== 'boolean' || !Number.isInteger(cell.adjacent) || cell.adjacent < 0 || cell.adjacent > 8)))) {
+    throw new Error('Invalid cells');
+  }
+  const mines = board ? board.flat().filter((cell) => cell.mine).length : data.config?.mines;
+  if (!Number.isInteger(mines) || mines < 0 || mines >= size * size) throw new Error('Invalid mine count');
+  const config = { size, mines };
+  const status = !board ? 'ready' : ['won', 'lost'].includes(data.status) ? data.status : 'playing';
+  const elapsed = Number.isFinite(data.elapsed) ? Math.max(0, data.elapsed) : 0;
+  return {
+    board, config, status, elapsed,
+    seed: Number.isSafeInteger(data.seed) ? data.seed : 0,
+    shareCode: typeof data.shareCode === 'string' ? data.shareCode : '',
+    bv: Number.isFinite(data.bv) ? data.bv : 0,
+    bvps: Number.isFinite(data.bvps) ? data.bvps : null,
+    paused: status === 'playing' && Boolean(data.paused),
+    flags: board ? board.flat().filter((cell) => cell.flagged).length : 0,
+  };
+}
+
+const Minesweeper = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [themeVersion, setThemeVersion] = useState(0);
+  const [hydrated, setHydrated] = useState(false);
+  const revealTimes = useRef(new Map());
+  const protectSave = useRef(false);
   const canvasRef = useRef(null);
   const audioRef = useRef(null);
   const workerRef = useRef(null);
-  const initWorker = () => {
-    if (typeof window !== 'undefined' && typeof Worker === 'function') {
-      workerRef.current = new Worker(
-        new URL('./minesweeper.worker.js', import.meta.url),
-      );
-      workerRef.current.onmessage = (e) => {
-        const { id } = e.data || {};
-        const resolver = pending.current.get(id);
-        if (resolver) {
-          pending.current.delete(id);
-          resolver(e.data);
-        }
-      };
-    } else {
-      workerRef.current = null;
-    }
+  const pending = useRef(null);
+  const requestIdRef = useRef(0);
+  const cancelReveal = () => {
+    requestIdRef.current++;
+    pending.current?.finish(null);
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    revealTimes.current.clear();
+    particlesRef.current = [];
   };
+
   const [difficulty, setDifficulty] = useState('beginner');
   const [config, setConfig] = useState(DIFFICULTIES.beginner);
   const [board, setBoard] = useState(null);
@@ -144,7 +164,7 @@ const Minesweeper = () => {
   });
   const [lastWin, setLastWin] = useState(null);
   const [paused, setPaused] = useState(false);
-  const [pauseStart, setPauseStart] = useState(0);
+
   const [sound, setSound] = useState(true);
   const [ariaMessage, setAriaMessage] = useState('');
   const prefersReducedMotion = useRef(false);
@@ -217,9 +237,6 @@ const Minesweeper = () => {
     touchRef.current.moved = false;
   };
 
-  const clampValue = (value, min, max) =>
-    Math.min(max, Math.max(min, value));
-
   const getDifficultyForConfig = (size, mines) =>
     Object.entries(DIFFICULTIES).find(
       ([, value]) => value.size === size && value.mines === mines,
@@ -228,12 +245,11 @@ const Minesweeper = () => {
   const buildShareCode = (seedValue, size, mines, x, y) =>
     `${seedValue.toString(36)}-${size}-${mines}-${x}-${y}`;
 
-  useEffect(() => {
-    initWorker();
-    return () => {
-      clearTouchTimer();
-      workerRef.current?.terminate();
-    };
+  useEffect(() => () => {
+    clearTouchTimer();
+    cancelReveal();
+    audioRef.current?.close().catch(() => {});
+    audioRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -313,72 +329,50 @@ const Minesweeper = () => {
     };
     pullTheme();
     if (typeof MutationObserver !== 'undefined') {
-      const observer = new MutationObserver(pullTheme);
+      const observer = new MutationObserver(() => {
+        pullTheme();
+        setThemeVersion((revision) => revision + 1);
+      });
       observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
       return () => observer.disconnect();
     }
     return undefined;
   }, []);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
+  const loadSaved = React.useCallback(() => {
+    if (typeof window === 'undefined') return;
+    try {
       const saved = localStorage.getItem('minesweeper-state');
-      if (saved) {
-        try {
-          const data = JSON.parse(saved);
-          if (data.config) {
-            setConfig(data.config);
-            const matched = Object.entries(DIFFICULTIES).find(
-              ([, value]) =>
-                value.size === data.config.size && value.mines === data.config.mines,
-            );
-            if (matched) setDifficulty(matched[0]);
-          } else if (data.difficulty && DIFFICULTIES[data.difficulty]) {
-            setConfig(DIFFICULTIES[data.difficulty]);
-            setDifficulty(data.difficulty);
-          }
-          if (data.board) {
-            const first = data.board[0]?.[0];
-            const hydrated = Array.isArray(first)
-              ? deserializeBoard(data.board)
-              : data.board;
-            setBoard(hydrated);
-            setHasSave(true);
-            if (!data.config) {
-              const inferredSize = hydrated.length;
-              const inferred = Object.entries(DIFFICULTIES).find(
-                ([, value]) => value.size === inferredSize,
-              );
-              if (inferred) {
-                setDifficulty(inferred[0]);
-                setConfig(DIFFICULTIES[inferred[0]]);
-              } else {
-                setConfig((prev) => ({ ...prev, size: inferredSize }));
-              }
-            }
-          } else {
-            setHasSave(false);
-          }
-          if (data.status) setStatus(data.status);
-          if (data.seed !== undefined) setSeed(data.seed);
-          if (data.shareCode) setShareCode(data.shareCode);
-          if (data.bv) setBV(data.bv);
-          if (data.bvps !== undefined) setBVPS(data.bvps);
-          if (data.flags) setFlags(data.flags);
-          if (data.paused) setPaused(data.paused);
-          if (data.status === 'playing' && !data.paused) {
-            setStartTime(Date.now() - (data.elapsed || 0) * 1000);
-            setElapsed(data.elapsed || 0);
-          } else {
-            if (data.startTime) setStartTime(data.startTime);
-            if (data.elapsed) setElapsed(data.elapsed);
-          }
-        } catch {
-          setHasSave(false);
-        }
-      }
+      if (!saved) return;
+      const data = parseSession(saved);
+      cancelReveal();
+      flagAnim.current = {};
+      setCursor({ x: 0, y: 0 });
+      setConfig(data.config);
+      const level = getDifficultyForConfig(data.config.size, data.config.mines);
+      if (level) setDifficulty(level);
+      setBoard(data.board || null);
+      setHasSave(Boolean(data.board));
+      setStatus(data.status);
+      setSeed(data.seed);
+      setShareCode(data.shareCode);
+      setBV(data.bv);
+      setBVPS(data.bvps);
+      setFlags(data.flags);
+      setPaused(data.paused);
+      setElapsed(data.elapsed);
+      setStartTime(data.status === 'playing' ? Date.now() - data.elapsed * 1000 : null);
+    } catch {
+      protectSave.current = true;
+      setHasSave(false);
+      setCopyToast('Save unavailable. Start a new board to play.');
     }
   }, []);
+
+  useEffect(() => {
+    loadSaved();
+    setHydrated(true);
+  }, [loadSaved]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -391,32 +385,44 @@ const Minesweeper = () => {
         return;
       }
     }
-    const saved = localStorage.getItem('minesweeper-state');
+    let saved;
+    try {
+      saved = localStorage.getItem('minesweeper-state');
+    } catch {
+      // A private session can still use the daily board.
+    }
     if (saved) {
       try {
         const data = JSON.parse(saved);
-        if (data.seed !== undefined) {
+        if (Number.isSafeInteger(data.seed)) {
           setSeed(data.seed);
           return;
         }
       } catch {}
     }
-    getDailySeed('minesweeper').then((s) => setSeed(hashSeed(s)));
+    let active = true;
+    const generation = requestIdRef.current;
+    getDailySeed('minesweeper').then((s) => {
+      if (active && generation === requestIdRef.current) setSeed(hashSeed(s));
+    }).catch(() => {
+      // Keep the local random seed when a daily seed cannot be loaded.
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !hydrated || !window.location.pathname.includes('/minesweeper')) return;
     const params = new URLSearchParams(window.location.search);
     params.set('seed', seed.toString(36));
     window.history.replaceState(
-      {},
+      window.history.state,
       '',
-      `${window.location.pathname}?${params.toString()}`,
+      `${window.location.pathname}?${params.toString()}${window.location.hash}`,
     );
-  }, [seed]);
+  }, [seed, hydrated]);
 
   useEffect(() => {
-    if (status === 'playing' && !paused) {
+    if (status === 'playing' && !paused && startTime != null) {
       const interval = setInterval(() => {
         setElapsed((Date.now() - startTime) / 1000);
       }, 100);
@@ -468,7 +474,10 @@ const Minesweeper = () => {
       ctx.textBaseline = 'middle';
       for (let x = 0; x < effectiveSize; x++) {
         for (let y = 0; y < effectiveSize; y++) {
-          const cell = board ? board[x][y] : defaultCell;
+          const target = revealTimes.current.get(x * effectiveSize + y);
+          const hidden = target !== undefined && now < target;
+          if (!hidden && target !== undefined) revealTimes.current.delete(x * effectiveSize + y);
+          const cell = board && !hidden ? board[x][y] : defaultCell;
           const px = y * cellSize;
           const py = x * cellSize;
           const isCursor =
@@ -594,26 +603,14 @@ const Minesweeper = () => {
         ctx.fillText('Paused', canvasSize / 2, canvasSize / 2);
       }
 
-      frame = requestAnimationFrame(renderFrame);
+      if (particlesRef.current.length || revealTimes.current.size || Object.keys(flagAnim.current).length) {
+        frame = requestAnimationFrame(renderFrame);
+      }
     };
 
     let frame = requestAnimationFrame(renderFrame);
-    const handleResize = () => {
-      canvas.width = canvasSize;
-      canvas.height = canvasSize;
-      canvas.style.maxWidth = `${canvasSize}px`;
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('resize', handleResize);
-    }
-
-    return () => {
-      cancelAnimationFrame(frame);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('resize', handleResize);
-      }
-    };
-  }, [board, status, paused, showRisk, riskMap, cursor, cursorVisible, canvasSize, effectiveSize]);
+    return () => cancelAnimationFrame(frame);
+  }, [board, status, paused, showRisk, riskMap, cursor, cursorVisible, canvasSize, effectiveSize, themeVersion]);
 
   useEffect(() => {
     if (!useQuestionMarks && board) {
@@ -632,16 +629,19 @@ const Minesweeper = () => {
     }
   }, [useQuestionMarks, board]);
 
+  const serialized = useMemo(() => board ? serializeBoard(board) : null, [board]);
+  // Save at whole-second checkpoints while running, and immediately on player actions.
+  const checkpoint = paused || status !== 'playing' ? elapsed : Math.floor(elapsed);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && hydrated && !protectSave.current) {
       try {
         const data = {
-          board: board ? serializeBoard(board) : null,
+          board: serialized,
           status,
           seed,
           shareCode,
           startTime,
-          elapsed,
+          elapsed: checkpoint,
           bv,
           bvps,
           flags,
@@ -650,19 +650,19 @@ const Minesweeper = () => {
           config,
         };
         localStorage.setItem('minesweeper-state', JSON.stringify(data));
-        setHasSave(!!board);
+        setHasSave(!!serialized);
       } catch {}
     }
-  }, [board, status, seed, shareCode, startTime, elapsed, bv, bvps, flags, paused, difficulty, config]);
+  }, [serialized, status, seed, shareCode, startTime, checkpoint, bv, bvps, flags, paused, difficulty, config, hydrated]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !hydrated) return;
     try {
       localStorage.setItem('minesweeper-scoreboard', JSON.stringify(scoreboard));
     } catch (err) {
       console.error('Failed to persist Minesweeper scoreboard', err);
     }
-  }, [scoreboard]);
+  }, [scoreboard, hydrated]);
 
   useEffect(() => {
     if (!copyToast) return;
@@ -693,8 +693,13 @@ const Minesweeper = () => {
 
   const playSound = (type) => {
     if (!sound || typeof window === 'undefined') return;
-    if (!audioRef.current)
-      audioRef.current = new (window.AudioContext || window.webkitAudioContext)();
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      if (!audioRef.current) audioRef.current = new Audio();
+    } catch {
+      return;
+    }
     const ctx = audioRef.current;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -740,7 +745,7 @@ const Minesweeper = () => {
     spawnParticles(cx, cy, 14, [themeRef.current.accent, '#ffffff'], 90);
   };
 
-  const checkAndHandleWin = (newBoard) => {
+  const checkAndHandleWin = (newBoard, started = startTime, code = shareCode, level = difficulty) => {
     if (!checkWin(newBoard)) return;
     const updated = cloneBoard(newBoard);
     let autoFlags = 0;
@@ -759,10 +764,11 @@ const Minesweeper = () => {
         cell.wrongFlag = false;
       });
     });
+    flagAnim.current = {};
     setBoard(updated);
     setFlags(autoFlags);
     setStatus('won');
-    const time = (Date.now() - startTime) / 1000;
+    const time = Math.max(0, (Date.now() - started) / 1000);
     setElapsed(time);
     const finalBV = calculate3BV(newBoard);
     setBV(finalBV);
@@ -770,72 +776,77 @@ const Minesweeper = () => {
     const entry = {
       time,
       date: Date.now(),
-      seed: shareCode || seed.toString(36),
+      seed: code || seed.toString(36),
       bv: finalBV,
-      difficulty,
+      difficulty: level,
     };
-    setScoreboard((prev) => {
-      const updated = {
-        beginner: prev.beginner || [],
-        intermediate: prev.intermediate || [],
-        expert: prev.expert || [],
-      };
-      const bucket = [...(updated[difficulty] || []), entry]
+    // Keep custom boards out of the records for the three standard difficulties.
+    if (!level || !getDifficultyForConfig(updated.length, autoFlags)) return;
+    setScoreboard((previous) => ({
+      ...previous,
+      [level]: [...(previous[level] || []), entry]
         .sort((a, b) => a.time - b.time)
-        .slice(0, 5);
-      updated[difficulty] = bucket;
-      setBestTimes((times) => ({
-        ...times,
-        [difficulty]: bucket.length ? bucket[0].time : null,
-      }));
-      return updated;
-    });
-    setLastWin(entry);
+        .slice(0, 5),
+    }));
+    setBestTimes((times) => ({ ...times, [level]: Math.min(times[level] ?? Infinity, time) }));
+    setLastWin(currentBest === null || time < currentBest ? entry : null);
   };
 
-  const pending = useRef(new Map());
-  const requestIdRef = useRef(0);
+  // At most one flood is outstanding. A reset, load or close cancels it
+  // without committing a stale board. Blocked workers fall back to the same engine.
+  const computeRevealed = (snapshot, starts) => {
+    const fallback = () => computeReveal(snapshot, starts);
+    if (typeof Worker !== 'function') return Promise.resolve(fallback());
+    const id = ++requestIdRef.current;
+    return new Promise((resolve) => {
+      const finish = (result) => {
+        clearTimeout(timer);
+        if (pending.current?.id === id) pending.current = null;
+        resolve(result);
+      };
+      const fail = () => {
+        if (pending.current?.id !== id) return;
+        workerRef.current?.terminate();
+        workerRef.current = null;
+        finish(fallback());
+      };
+      const timer = setTimeout(fail, 1200);
+      pending.current = { id, finish };
+      try {
+        const worker = workerRef.current ?? new Worker(new URL('./minesweeper.worker.js', import.meta.url));
+        workerRef.current = worker;
+        worker.onerror = fail;
+        worker.onmessage = ({ data }) => {
+          if (data?.id === id && pending.current?.id === id) finish(data);
+        };
+        worker.postMessage({ id, board: snapshot, cells: starts });
+      } catch {
+        fail();
+      }
+    });
+  };
 
-  const computeRevealed = (board, starts) => {
-    if (workerRef.current) {
-      const id = requestIdRef.current++;
-      return new Promise((resolve) => {
-        pending.current.set(id, resolve);
-        workerRef.current.postMessage({ id, board, cells: starts });
+  const revealWave = async (snapshot, x, y, started, code, level) => {
+    const result = await computeRevealed(snapshot, [[x, y]]);
+    if (!result) return;
+    const { cells } = result;
+    // Publish one atomic reveal. The canvas animates by time, independent of refresh rate.
+    const updated = applyReveal(snapshot, cells);
+    if (!prefersReducedMotion.current) {
+      const start = performance.now();
+      cells.forEach(([r, c], index) => {
+        revealTimes.current.set(r * snapshot.length + c, start + Math.min(450, Math.floor(index / 8) * 16));
       });
     }
-    return Promise.resolve(computeReveal(board, starts));
-  };
-
-  const revealWave = async (newBoard, sx, sy, onComplete) => {
-    const { cells } = await computeRevealed(newBoard, [[sx, sy]]);
-    const animate = (order) => {
-      let idx = 0;
-      const step = () => {
-        let processed = 0;
-        const limit = 8;
-        while (idx < order.length && processed < limit) {
-          const [x, y] = order[idx++];
-          const cell = newBoard[x][y];
-          if (cell.revealed || cell.flagged) continue;
-          cell.revealed = true;
-          processed++;
-        }
-        setBoard(cloneBoard(newBoard));
-        if (idx < order.length) {
-          requestAnimationFrame(step);
-        } else {
-          onComplete?.(order.length);
-        }
-      };
-      requestAnimationFrame(step);
-    };
-
-    animate(cells);
+    setBoard(updated);
+    setAriaMessage(`Revealed ${cells.length} cells`);
+    checkAndHandleWin(updated, started, code, level);
   };
 
   const finalizeLoss = (newBoard, exploded) => {
     const updated = cloneBoard(newBoard);
+    revealTimes.current.clear();
+    flagAnim.current = {};
     updated.forEach((row, x) => {
       row.forEach((cell, y) => {
         if (cell.mine) {
@@ -864,86 +875,59 @@ const Minesweeper = () => {
     setAriaMessage('Boom! Game over');
   };
 
-  const startGame = async (x, y) => {
+  const startGame = async (x, y, boardSeed = seed, settings = config) => {
+    protectSave.current = false;
+    cancelReveal();
     flagAnim.current = {};
-    const validated = validateConfig(config.size, config.mines, { start: [x, y] });
-    const generated = generateBoard(seed, {
-      size: validated.size,
-      mines: validated.mines,
-      startX: x,
-      startY: y,
-    });
-    const newBoard = ensureFirstClickSafe(generated, [x, y], seed);
-    setConfig((prev) => ({ ...prev, ...validated }));
+    const validated = validateConfig(settings.size, settings.mines, { start: [x, y] });
+    const generated = generateBoard(boardSeed, { ...validated, startX: x, startY: y });
+    const newBoard = ensureFirstClickSafe(generated, [x, y], boardSeed);
+    const started = Date.now();
+    const code = buildShareCode(boardSeed, validated.size, validated.mines, x, y);
+    const level = getDifficultyForConfig(validated.size, validated.mines);
+    if (level) setDifficulty(level);
+    setConfig(validated);
     setBoard(newBoard);
     setStatus('playing');
-    setStartTime(Date.now());
-    setShareCode(buildShareCode(seed, validated.size, validated.mines, x, y));
+    setStartTime(started);
+    setElapsed(0);
+    setShareCode(code);
     setBV(calculate3BV(newBoard));
     setBVPS(null);
     setFlags(0);
     setPaused(false);
-    const finalize = (count) => {
-      setAriaMessage(`Revealed ${count} cells`);
-      checkAndHandleWin(newBoard);
-    };
-    if (prefersReducedMotion.current) {
-      const { cells } = await computeRevealed(newBoard, [[x, y]]);
-      cells.forEach(([cx, cy]) => {
-        newBoard[cx][cy].revealed = true;
-      });
-      setBoard(cloneBoard(newBoard));
-      finalize(cells.length);
-    } else {
-      revealWave(newBoard, x, y, finalize);
-    }
+    setLastWin(null);
+    await revealWave(newBoard, x, y, started, code, level);
   };
 
-  const handleClick = async (x, y) => {
-    if (status === 'lost' || status === 'won' || paused) return;
+  const handleClick = (x, y) => {
+    if (status === 'lost' || status === 'won' || paused || pending.current) return;
     if (!board) {
-      await startGame(x, y);
+      void startGame(x, y);
       playSound('reveal');
       return;
     }
-
-    const newBoard = cloneBoard(board);
-    const cell = newBoard[x][y];
-
+    const cell = board[x]?.[y];
+    if (!cell || cell.flagged) return;
     if (cell.revealed) {
-      await handleChord(x, y);
-      return;
+      handleChord(x, y);
+    } else if (cell.mine) {
+      finalizeLoss(board, [x, y]);
     } else {
-      if (cell.mine) {
-        const { cells: revealed } = await computeRevealed(newBoard, [[x, y]]);
-        revealed.forEach(([cx, cy]) => {
-          newBoard[cx][cy].revealed = true;
-        });
-        finalizeLoss(newBoard, [x, y]);
-        return;
-      }
       playSound('reveal');
-      if (cell.adjacent === 0 && !prefersReducedMotion.current) {
-        revealWave(newBoard, x, y, (count) => {
-          setAriaMessage(`Revealed ${count} cells`);
-          checkAndHandleWin(newBoard);
-        });
-        return;
+      if (cell.adjacent === 0) {
+        void revealWave(board, x, y);
       } else {
-        const { cells: revealed } = await computeRevealed(newBoard, [[x, y]]);
-        revealed.forEach(([cx, cy]) => {
-          newBoard[cx][cy].revealed = true;
-        });
+        const updated = applyReveal(board, [[x, y]]);
         setAriaMessage(`Revealed cell at row ${x + 1}, column ${y + 1}`);
+        setBoard(updated);
+        checkAndHandleWin(updated);
       }
     }
-
-    setBoard(newBoard);
-    checkAndHandleWin(newBoard);
   };
 
   const toggleFlag = (x, y) => {
-    if (status !== 'playing' || paused || !board) return;
+    if (status !== 'playing' || paused || pending.current || !board?.[x]?.[y]) return;
     const newBoard = cloneBoard(board);
     const cell = newBoard[x][y];
     if (cell.revealed) return;
@@ -981,20 +965,15 @@ const Minesweeper = () => {
     playSound('flag');
   };
 
-  const handleChord = async (x, y) => {
-    if (status !== 'playing' || paused || !board) return;
+  const handleChord = (x, y) => {
+    if (status !== 'playing' || paused || pending.current || !board?.[x]?.[y]) return;
     const result = computeChord(board, x, y);
     if (!result) return;
     const { hit, cells } = result;
     const updated = applyReveal(board, cells);
     setBoard(updated);
     if (hit) {
-      if (cells.length) {
-        const [mx, my] = cells[0];
-        finalizeLoss(updated, [mx, my]);
-        return;
-      }
-      finalizeLoss(updated, null);
+      finalizeLoss(updated, cells.find(([r, c]) => board[r][c].mine));
       return;
     }
     checkAndHandleWin(updated);
@@ -1141,6 +1120,7 @@ const Minesweeper = () => {
   };
 
   const handleKeyDown = (e) => {
+    if (!isFocused || overlayOpen || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const key = e.key.toLowerCase();
     if (key === 'arrowup') {
       e.preventDefault();
@@ -1180,8 +1160,8 @@ const Minesweeper = () => {
   };
 
   const reset = () => {
-    workerRef.current?.terminate();
-    initWorker();
+    protectSave.current = false;
+    cancelReveal();
     flagAnim.current = {};
     setBoard(null);
     setStatus('ready');
@@ -1202,161 +1182,49 @@ const Minesweeper = () => {
     setLastWin(null);
   };
 
-  const copyCode = () => {
-    if (typeof navigator === 'undefined' || !shareCode) return;
-    navigator.clipboard
-      .writeText(shareCode)
-      .then(() => {
-        setCopyToast('Share code copied to clipboard.');
-        setAriaMessage('Share code copied to clipboard.');
-      })
-      .catch(() => {
-        setCopyToast('Unable to copy share code.');
-        setAriaMessage('Unable to copy share code.');
-      });
+  const copyCode = async () => {
+    if (!shareCode) return;
+    let message;
+    try {
+      await navigator.clipboard.writeText(shareCode);
+      message = 'Share code copied to clipboard.';
+    } catch {
+      message = 'Unable to copy share code.';
+    }
+    setCopyToast(message);
+    setAriaMessage(message);
   };
 
-  const loadFromCode = async () => {
-    if (!codeInput) return;
-    const trimmed = codeInput.trim();
-    const parts = trimmed.split('-');
-    const newSeed = parseInt(parts[0], 36);
-    if (Number.isNaN(newSeed)) return;
-    const parsedSize = parts.length >= 5 ? parseInt(parts[1], 10) : config.size;
-    const parsedMines = parts.length >= 5 ? parseInt(parts[2], 10) : config.mines;
-    const rawX = parts.length >= 5 ? parseInt(parts[3], 10) : parseInt(parts[1], 10);
-    const rawY = parts.length >= 5 ? parseInt(parts[4], 10) : parseInt(parts[2], 10);
-    const validated = validateConfig(parsedSize, parsedMines, {
-      start: [
-        Number.isNaN(rawX) ? Math.floor(parsedSize / 2) : rawX,
-        Number.isNaN(rawY) ? Math.floor(parsedSize / 2) : rawY,
-      ],
-    });
-    const startX = Number.isNaN(rawX)
-      ? Math.floor(validated.size / 2)
-      : clampValue(rawX, 0, validated.size - 1);
-    const startY = Number.isNaN(rawY)
-      ? Math.floor(validated.size / 2)
-      : clampValue(rawY, 0, validated.size - 1);
-    workerRef.current?.terminate();
-    initWorker();
-    flagAnim.current = {};
-    setSeed(newSeed);
-    setShareCode('');
-    setBoard(null);
-    setStatus('ready');
-    setStartTime(null);
-    setElapsed(0);
-    setBV(0);
-    setBVPS(null);
-    setFlags(0);
-    setPaused(false);
-    if (parts.length === 1) {
-      setCodeInput('');
+  const loadFromCode = () => {
+    const parts = codeInput.trim().split('-');
+    const boardSeed = parseInt(parts[0], 36);
+    const full = parts.length === 5;
+    const size = full ? Number(parts[1]) : config.size;
+    const mines = full ? Number(parts[2]) : config.mines;
+    const x = Number(parts[full ? 3 : 1]);
+    const y = Number(parts[full ? 4 : 2]);
+    const validStart = x >= 0 && y >= 0 && x < size && y < size;
+    if (![1, 3, 5].includes(parts.length) || !/^[a-z0-9]+$/i.test(parts[0]) ||
+        !Number.isSafeInteger(boardSeed) || parts.slice(1).some((value) => !/^\d+$/.test(value)) ||
+        size < 2 || size > MAX_BOARD_SIZE || (parts.length !== 1 &&
+          (!validStart || validateConfig(size, mines, { start: [x, y] }).mines !== mines))) {
+      setCopyToast('Invalid board code. Check the seed, board size, mines and starting cell.');
+      setAriaMessage('Invalid board code');
       return;
     }
-    if (parts.length === 3 || parts.length >= 5) {
-      setConfig((prev) => ({ ...prev, ...validated }));
-      const difficultyKey = getDifficultyForConfig(
-        validated.size,
-        validated.mines,
-      );
-      if (difficultyKey) setDifficulty(difficultyKey);
-      const generated = generateBoard(newSeed, {
-        size: validated.size,
-        mines: validated.mines,
-        startX,
-        startY,
-      });
-      const newBoard = ensureFirstClickSafe(
-        generated,
-        [startX, startY],
-        newSeed,
-      );
-      setBoard(newBoard);
-      setStatus('playing');
-      setStartTime(Date.now());
-      setShareCode(
-        buildShareCode(newSeed, validated.size, validated.mines, startX, startY),
-      );
-      setBV(calculate3BV(newBoard));
-      setFlags(0);
-      const finalize = (count) => {
-        setAriaMessage(`Revealed ${count} cells`);
-        checkAndHandleWin(newBoard);
-      };
-      if (prefersReducedMotion.current) {
-        const { cells } = await computeRevealed(newBoard, [[startX, startY]]);
-        cells.forEach(([cx, cy]) => {
-          newBoard[cx][cy].revealed = true;
-        });
-        setBoard(cloneBoard(newBoard));
-        finalize(cells.length);
-      } else {
-        revealWave(newBoard, startX, startY, finalize);
-      }
-    }
-    setCodeInput('');
-  };
-
-  const loadSaved = () => {
-    if (typeof window === 'undefined') return;
-    const saved = localStorage.getItem('minesweeper-state');
-    if (!saved) return;
-    try {
-      const data = JSON.parse(saved);
-      if (data.config) {
-        const validated = validateConfig(data.config.size, data.config.mines);
-        setConfig(validated);
-        const match = Object.entries(DIFFICULTIES).find(
-          ([, value]) =>
-            value.size === validated.size && value.mines === validated.mines,
-        );
-        if (match) setDifficulty(match[0]);
-      }
-      if (data.board) {
-        const first = data.board[0]?.[0];
-        const hydrated = Array.isArray(first) ? deserializeBoard(data.board) : data.board;
-        setBoard(hydrated);
-        setHasSave(true);
-        if (!data.config) {
-          const inferred = Object.entries(DIFFICULTIES).find(([, value]) => value.size === hydrated.length);
-          if (inferred) {
-            setDifficulty(inferred[0]);
-            setConfig(DIFFICULTIES[inferred[0]]);
-          }
-        }
-      } else {
-        setHasSave(false);
-      }
-      if (data.status) setStatus(data.status);
-      if (data.seed !== undefined) setSeed(data.seed);
-      if (data.shareCode !== undefined) setShareCode(data.shareCode);
-      if (data.bv !== undefined) setBV(data.bv);
-      if (data.bvps !== undefined) setBVPS(data.bvps);
-      if (data.flags !== undefined) setFlags(data.flags);
-      if (data.paused !== undefined) setPaused(data.paused);
-      if (data.status === 'playing' && !data.paused) {
-        const elapsedValue = data.elapsed ?? 0;
-        setStartTime(Date.now() - elapsedValue * 1000);
-        setElapsed(elapsedValue);
-      } else {
-        if (data.startTime !== undefined) setStartTime(data.startTime);
-        if (data.elapsed !== undefined) setElapsed(data.elapsed);
-      }
-    } catch {
-      setHasSave(false);
-    }
+    reset();
+    setSeed(boardSeed);
+    if (parts.length > 1) void startGame(x, y, boardSeed, { size, mines });
   };
 
   const togglePause = () => {
     if (status !== 'playing') return;
     if (!paused) {
       setPaused(true);
-      setPauseStart(Date.now());
+      setElapsed(Math.max(0, (Date.now() - startTime) / 1000));
     } else {
       setPaused(false);
-      setStartTime((s) => s + (Date.now() - pauseStart));
+      setStartTime(Date.now() - elapsed * 1000);
     }
   };
 
@@ -1379,7 +1247,7 @@ const Minesweeper = () => {
       : '🙂';
 
   return (
-    <GameLayout gameId="minesweeper">
+    <GameLayout gameId="minesweeper" isFocused={isFocused} onOverlayChange={setOverlayOpen}>
       <div className="relative flex h-full w-full justify-center overflow-y-auto bg-[color:var(--color-secondary)] p-4 text-[color:var(--color-text)]">
         <div className="flex w-full max-w-4xl flex-col gap-4">
           <div className="rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-4 shadow-lg shadow-black/20">
@@ -1397,8 +1265,8 @@ const Minesweeper = () => {
                   onMouseUp={() => {
                     setFaceBtnDown(false);
                     setFacePressed(false);
-                    reset();
                   }}
+                  onClick={reset}
                   onMouseLeave={() => {
                     setFaceBtnDown(false);
                     setFacePressed(false);
@@ -1500,6 +1368,7 @@ const Minesweeper = () => {
                     </button>
                   )}
                   <button
+                    disabled={status !== 'playing'}
                     onClick={togglePause}
                     className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
                   >
