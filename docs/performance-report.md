@@ -18,6 +18,10 @@ The baseline is b41125f. Measurements were taken locally on Windows with Node 24
 
 One catalog tooltip now mounts on hover or focus. The desktop mounts shelf entries only while the user has the list open. The list and help button share the reserved bottom area, which kept real resize targets reachable. For a repeatable check, open Firefox, measure the number of descendants of the body and of list items in the closed shelf, then run the shelf Playwright test. This counts nodes, not render duration. **The build grew slightly.** No bundle-size reduction is claimed.
 
+At 75e56b5, the Next.js production build reported 270 kB for the home page and 315 kB shared by the pages router. The static build reported 270 kB and 314 kB respectively. Each reported 109 kB shared by the app router. After the provider change in 48b20e8, the production build reported 314 kB shared by the pages router and 270 kB on the home page. These rounded build outputs describe different bundles. They should not be added together or treated as measured navigation latency.
+
+Both production and static builds at 2f6ab24 reported 270 kB on the home page, 315 kB shared by the pages router and 109 kB shared by the app router. The Connect Four and Hangman rebuilds reported the same rounded totals. The interpreter change to preserve browser policy was checked for compatibility. No change in validation latency was measured.
+
 ## Paused games
 
 For each game, open a fresh desktop page at 1366 × 768 in a production build with the first-visit tutorial acknowledged. Count calls to Worker.prototype.postMessage, navigator.getGamepads and navigator.storage.getDirectory over two seconds beginning 200 ms after Pause. Instrument the page before navigation. Counts include the desktop, with one window under test. A directory lookup is a call to the origin-private file system API, not proof of physical disk access.

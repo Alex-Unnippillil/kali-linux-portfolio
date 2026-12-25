@@ -22,9 +22,10 @@ and app shortcuts ignore editable controls and modifier combinations.
 ## Video data and playback
 
 The existing `/api/youtube/directory` and `/api/youtube/playlist-items` contracts
-are preserved. Server-side credentials remain preferred; the existing restricted
-public-key fallback is retained for static export deployments. This change does
-not add credentials or require a new service.
+are preserved. The Next.js deployment resolves both key types on the server.
+Its browser stays on the same origin for playlist data, including after an outage.
+Static exports can use a browser-restricted public key. Without one, visitors can
+open the channel link or select videos saved in this browser.
 
 The combined feed requests at most three playlists concurrently and retains a
 separate continuation cursor for each playlist. Video IDs are deduplicated across

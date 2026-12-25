@@ -6,9 +6,17 @@ The baseline is [b41125f](https://github.com/Alex-Unnippillil/kali-linux-portfol
 
 A green launch check establishes that an application appeared without the startup errors checked by the test. A workflow check exercises a particular interaction. Neither establishes that all secondary controls or long-running sessions work. The inventory records the scope of the checks for each entry. No entry has been promoted to VERIFIED on a load, a snapshot or a single interaction.
 
+## Latest code checkpoint
+
+[6075bd1](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/6075bd1) is the last application change in this review. Its [six CI jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51851976853) passed. The local Next.js server passed all 313 Chromium cases, including 101 individual desktop workflows and 101 window lifecycles. Both the Next.js server and the separate static export passed 441 of 441 launch checks, with 147 paths in each of Chromium, Firefox and WebKit. Pa11y found no issues in the 12 configured scenarios. The Pa11y exclusions and the missing performance budgets still apply.
+
+The public site served the full 6075bd1 revision. Its walkthrough used the catalog, desktop, Calculator, 2048, mobile navigation, local Spotify selection and QR image reading. It recorded 155 successful first-party paths and no page, console or HTTP errors. All 12 selected Chromium cases passed, covering the ten cases listed for ddccd96 and both Hangman round tests. External message delivery, personal accounts and physical devices were outside these checks.
+
+The inventory includes four verified folders, 80 partial repairs and 17 entries with no defect found within the stated tests. The remaining checks in each row take priority over the aggregate results. Browser tests verify specific behavior. The 707 window measurements span multiple revisions.
+
 ## Baseline and release checks
 
-The local review used Windows, Node 24.18.0, Yarn 4.9.2 via Corepack, Next.js 15.5.25 and Playwright Chromium, Firefox and WebKit. Live credentials were not required. Security demonstrations used local examples.
+The local review used Windows, Node 24.18.0, Yarn 4.9.2 via Corepack, Next.js 15.5.25 at baseline, 15.5.31 for the dependency retest and Playwright Chromium, Firefox and WebKit. Live credentials were not required. Security demonstrations used local examples.
 
 | Checkpoint | Result | Follow-up |
 | --- | --- | --- |
@@ -22,6 +30,56 @@ The local review used Windows, Node 24.18.0, Yarn 4.9.2 via Corepack, Next.js 15
 | 820c0f6 through e825f40 | WebKit focus reproduction and rollback checks passed. Chromium verified animation suspension and restoration as well as reduced motion. WebKit passed the desktop taskbar scenario with the lighter background | Retest browser-specific dialogs and focus on real touch devices. |
 
 ## Release verification
+
+### Release checks after the first inventory
+
+At 1cb2748, `yarn verify:all` passed. The gate included 331 passing Jest suites with 1,465 tests and two snapshots, 89 generated pages, 441 cold browser checks, two service worker policies, 12 Pa11y checks and four route checks. The existing raw-file suite still skipped 132 cases. Lighthouse and bundle budgets have no configured scripts. A separate immutable installation and static export generated 89 pages and passed 441 cold checks and both worker policies.
+
+The first full Chromium suite on that credential-free export passed 296 of 301 cases. All five failures were YouTube workflows whose fixtures intercepted a Next.js API route. GitHub Pages has no such route. The ordinary desktop workflow and lifecycle checks still passed for all 101 entries. The tests below exercise each supported transport separately.
+
+In 58fda7a and cce9e4a, 2048 gained validated settings transfer, demo speed, a working vibration control and effects contained in the board. Invalid input leaves the previous preferences and board intact. At 1366 × 768 the initial board had 90.8% visibility in Chromium. A first sizing pass still left a clipped last row in WebKit, where percentage height included the padding. A square grid now uses the available inner width. Both builds passed all nine 2048 browser cases in Chromium, Firefox and WebKit, the Chromium desktop and lifecycle cases, and the two service worker checks. The visibility regression requires at least 99.9% of the grid and last cell at four window sizes. The five targeted Jest suites passed 24 cases.
+
+Commit 75e56b5 separates the unconfigured YouTube library from a temporary provider failure. A 390-pixel screenshot showed that the original fallback hid its only channel link. The browser regression now verifies the link at desktop and phone widths and plays and removes a saved item before reloading. A retry remains available after a transient provider failure. In Chromium, Firefox and WebKit the server fixtures passed 21 of 21 checks. A separate static build with a placeholder public key and intercepted provider responses passed the same 21 checks. The export without a key passed all three saved-video checks, two Chromium desktop cases and both worker policies. No live provider quota or playback entitlement was tested.
+
+The full Jest run with the 75e56b5 changes passed 1,467 tests in 331 suites and both snapshots. The same production build passed 305 of 305 default Chromium cases and the credential-free export passed 441 of 441 launch checks. The 132 pre-existing skips are excluded. The published cce9e4a site also passed all three Chromium 2048 cases in fresh browser contexts.
+
+Commit 1a8f2e5 addressed Input Lab failures discovered while investigating React test warnings. The blocked read prevented the field from mounting. A full store prevented the save, a fast close dropped the last edit and the downloaded log contained events excluded by the filter. The desktop and direct route share the corrected implementation. Both builds passed the six Input Lab cases across three engines, four Chromium lifecycle and workflow checks for Input Lab and Plugin Manager, and both offline policies. The three targeted Jest suites passed 13 tests without the earlier navigation and update warnings. The theme case changes the theme before hydration, waits for it to complete and mounts a second provider. The plugin case checks the CSV link, content type and object URL cleanup.
+
+At 75e56b5 an ordinary public YouTube visit returned 43 successful same-origin API responses. With the directory response replaced by an unconfigured fixture, three direct provider connections violated the deployment’s content security policy. The public check failed twice because the server bundle still tried to use the browser key. In 48b20e8 the hook chooses one supported path for both directory and playlist data. It never retries a Next.js request through a third party. The static client path still works with a restricted public key. No network policy changed.
+
+The 48b20e8 build passed lint, type checking, both offline policies on both outputs, and all 1,469 active Jest tests in 331 suites with two snapshots. The first type check ran while Next.js was replacing generated types and reported a missing generated route. The check passed after generation finished. Missing server credentials are expected in the isolated contact rate-limit test. Cross-browser checks passed for Input Lab and YouTube on the server (27), the export without credentials (9) and YouTube on the static client build (21). The public Input Lab cases also passed on 1a8f2e5.
+
+All 307 default Playwright checks passed in Chromium on 48b20e8, including all 101 workflows and all 101 window lifecycles. All 441 launch checks passed on the credential-free export. Pa11y found no issues in 12 configured scenarios. The existing Pa11y configuration excludes some rules, including color contrast and nested interactive controls. These results do not certify WCAG conformance.
+
+On the published 48b20e8 build, the same missing-integration fixture produced one successful availability response, zero policy violations and no browser errors. The saved-video workflow passed. A separate injected HTTP 503 produced the expected HTTP console error and a retryable message, with zero blocked connections. The real public directory check used an inert player so it could never start playback.
+
+A simultaneous production smoke run recorded one Chromium connection failure on Resource Monitor. Firefox then stalled at browser page creation for the QR case, before the app loaded. The stopped run had 293 completed checks. Ten fresh Chromium sessions each loaded Resource Monitor, observed 54 successful resource paths, paused, resumed and closed the app without an HTTP, request, console or page error. The static build and the default suite had also exercised both applications. There is no evidence that either app caused the stall.
+
+### Browser creation and dependency checks
+
+In 516ee71 the smoke test gives the browser 30 seconds to create a page. A timeout is recorded as a failed check and the runner releases any page that arrives late. The isolated production run passed all 441 checks. The original incomplete run remains in the evidence.
+
+The [dependency review](dependency-security.md) records the 42 findings from the separate GitHub Actions audit at 48b20e8. Its high and critical threshold is unchanged. Windows checkout settings had converted a reviewed patch to CRLF. Patch files now retain LF, with the original checksum. Node tests exercise the decoder required by query-string and the HTML parser used by Jest.
+
+A first local upgrade exposed a browser issue before publication. Nine Firefox launches across Contact, Input Lab, VS Code, X and HTML Rewriter flagged a script policy violation. A new test confirmed the blocked evaluation event in both form routes in Chromium, Firefox and WebKit. The validator now runs in interpreter mode from its first schema. The site's policy was left intact.
+
+The first local candidate passed 432 of 441 production launch cases. The revised 2f6ab24 build passed all 441 on the Next server and all 441 on the static host. All six targeted form checks passed on the server with the original policy. The [six GitHub Actions jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51849996082) passed, including the separate registry audit. The full local verification included an immutable install, deduplication, lint, type checking, 1,469 active Jest cases in 331 suites, two snapshots, 89 generated pages, both service worker policies, 12 Pa11y cases and four route checks. The default Chromium suite passed 309 cases. The static build passed both worker policies and all 232 selected Chromium cases. The selected tests include all desktop lifecycle and workflow checks, saved work, the editor, X, 2048, Reversi and the app polish suite.
+
+### Connect Four release
+
+The phone-width reproduction on 2f6ab24 won one round in two-player mode and reloaded. The board now showed 2–0 and declared the first match over. Two more tests reproduced the blocked rematch and an exception while reading unavailable storage. The earlier code awarded points on display of a winner, kept the last match winner on restart and read storage outside the existing guarded hook. See [the gameplay review](gameplay-audit.md#connect-four-results-and-undo) for the fix and legacy save constraints.
+
+The ddccd96 build passed 1,475 active tests in 331 suites with both snapshots. The same 132 raw-file cases remain skipped. The app and solver have 19 passing Jest cases. Both builds passed the six targeted checks for the match, reload, undo, a new series, touch confirmation and preferences in Chromium, Firefox and WebKit at 390 × 844. Both passed service worker checks with registration allowed and blocked. The exported desktop also passed the two Connect Four workflow and lifecycle cases. The score and next board were inspected in phone screenshots.
+
+All 311 Chromium tests passed on the ddccd96 production build. Both production and static builds passed 441 of 441 cold checks. The [six Actions jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51850936277) passed. The live walkthrough read the exact ddccd96 revision and found 101 launcher entries. It used Calculator, window controls, 2048, the portrait education section, local Spotify selection and a QR image with Unicode text. It recorded 155 successful first-party paths with no HTTP, console or page errors. Ten public Chromium cases passed for 2048, the Contact and Input Lab fields, Input Lab storage and export, Connect Four and a simulated missing YouTube integration. All browser storage used fresh test contexts.
+
+### Hangman release
+
+On the ddccd96 server the input `1234 -- !` was accepted as one word. The importer removed unsupported characters after trimming, leaving a separator surrounded by spaces. Those characters are shown automatically, so no letters were available to guess. The editor also initialized before saved words arrived. Three regression tests failed before the repair.
+
+Commit 6075bd1 checks the actual letters and restores the editor from stored words until the player begins editing. All 18 Hangman cases across four Jest suites passed. The full Jest run passed 1,478 tests in 331 suites with two snapshots. The 132 earlier skips are excluded from the total. Both builds generated 89 pages and passed both worker policies. Each build passed six Hangman cases at 1366 × 768 and 390 × 844 across Chromium, Firefox and WebKit. Each case checks rejection, duplicate words, a custom win and loss, a 50% score after reload, editing and removal. The static shell passed the two Hangman launch and workflow checks.
+
+### Earlier checkpoints
 
 The changes through 3930c7c passed `yarn verify:all`. The run included 330 passing Jest suites, 1,449 passing tests and two passing snapshots. The production build generated 89 pages. It passed 441 launch checks across three engines, both worker policies, 12 Pa11y checks and four route checks. The default Playwright run passed all 284 Chromium cases. The portfolio configuration passed all 114 selected Chromium, Firefox and WebKit cases. Some tests are shared between those runs. Their counts should not be added together as unique cases.
 
@@ -94,6 +152,8 @@ yarn install --immutable
 yarn lint
 yarn typecheck
 yarn test --maxWorkers=4
+yarn test:dependency-security
+yarn audit:security
 yarn verify:all
 yarn build
 yarn start -H 127.0.0.1 -p 3300
@@ -110,6 +170,14 @@ yarn playwright test --config=playwright.portfolio.config.ts --workers=1
 ```
 
 Stop the production server before running `yarn export` in the same checkout. Serve `out` at the domain root on a different local port with extensionless HTML and directory indexes, set `BASE_URL` to that origin, then repeat smoke, offline recovery and desktop tests. A local server must serve the actual exported files. An unconditional rewrite to the desktop conceals missing pages. Static export has no Next server APIs or middleware.
+
+### YouTube fixtures on static hosts
+
+The default production browser suite tests the server API. The export has two additional configurations. Always point `BASE_URL` at the intended build. Keep these checks separate so a failed server request cannot be mistaken for a successful static fallback.
+
+- For an export without credentials, run `yarn playwright test --config=playwright.portfolio.config.ts youtube-responsive.spec.ts -g "local videos"`. It must keep the channel link visible at both widths, load the local list, remove a saved entry and persist the result. Use `yarn smoke` and `yarn smoke:offline` on this export.
+- For a separate local fixture build, set `NEXT_PUBLIC_YOUTUBE_API_KEY=playwright-fixture-only` for the export command. Serve that output on a different port. Set `PLAYWRIGHT_YOUTUBE_CLIENT=1` for `yarn playwright test --config=playwright.portfolio.config.ts youtube-responsive.spec.ts`. The spec intercepts the provider endpoints and embeds before navigation. It checks both pages of results, deduplication and the request after reload. Keep this placeholder build local. Remove both variables before creating a release.
+- Running the five server-fixture workflows against a credential-free static build will fail because that host cannot supply live playlists. The production suite still requires all five.
 
 ## Further validation
 
