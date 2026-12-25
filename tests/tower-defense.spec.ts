@@ -7,6 +7,43 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 });
 
+test('a delayed display frame advances the wave without repainting each physics step', async ({ page }) => {
+  const start = page.getByRole('button', { name: 'Start Waves' });
+  await expect(start).toBeEnabled();
+  await start.click();
+  await expect(page.getByTestId('tower-defense-wave')).toContainText('Next wave in');
+  // Deliver 100 ms frames to the real game loop. Keep the browser clock and
+  // each simulation step intact, counting only paints of the visible map.
+  await page.evaluate(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    const map = document.querySelector('canvas[aria-label="Tower defense map canvas"]')!;
+    let time = performance.now();
+    let current = -1;
+    let repaints = 0;
+    let frames = 0;
+    window.requestAnimationFrame = (callback) => raf((now) => {
+      if (current !== now) {
+        current = now;
+        time += 100;
+        repaints = 0;
+      }
+      callback(time);
+    });
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas === map) {
+        repaints++;
+        if (repaints === 1 && ++frames === 10) map.setAttribute('data-sampled-frames', '10');
+        if (repaints > 1) map.setAttribute('data-repeated-paint', String(repaints));
+      }
+      return clear.apply(this, args);
+    };
+  });
+  await expect(page.getByTestId('tower-defense-wave')).toContainText('enemies active');
+  await expect(page.getByLabel('Tower defense map canvas')).toHaveAttribute('data-sampled-frames', '10');
+  await expect(page.getByLabel('Tower defense map canvas')).not.toHaveAttribute('data-repeated-paint');
+});
+
 test('quick play start and pause freeze', async ({ page }) => {
   const waveStatus = page.getByTestId('tower-defense-wave');
 

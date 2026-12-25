@@ -494,18 +494,21 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   }, [engine, renderer]);
 
   useEffect(() => {
-    if (isFocused && !layoutPaused) draw();
-  }, [draw, isFocused, layoutPaused, selected, uiState]);
+    if (isFocused && !layoutPaused && !inProgress) draw();
+  }, [draw, isFocused, layoutPaused, inProgress, selected, uiState]);
 
+  // The engine already uses 120 Hz physics steps. Submit just one map per
+  // browser frame, including when a slow display requires several steps.
   useGameLoop((delta) => {
+    const before = engine.getState().stats.elapsedMs;
     engine.tick(delta);
-    draw();
+    if (engine.getState().stats.elapsedMs !== before) draw();
     uiUpdateRef.current += delta;
     if (uiUpdateRef.current >= 0.25 || engine.getState().runStatus !== uiState.runStatus) {
       uiUpdateRef.current = 0;
       syncUiState();
     }
-  }, isFocused && !layoutPaused && inProgress, 60);
+  }, isFocused && !layoutPaused && inProgress);
 
   const selectedTower = useMemo(
     () => (selected !== null ? uiState.towers[selected] : null),
