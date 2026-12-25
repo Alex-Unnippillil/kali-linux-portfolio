@@ -25,8 +25,8 @@ describe('Pinball real Matter.js simulation', () => {
     }
     expect(reached).toBe(true);
   });
-  it('has frame-rate-independent results at 30, 60, 120 and 144 Hz', () => {
-    const snapshots = [30, 60, 120, 144].map((fps) => {
+  it('has frame-rate-independent results at 30, 60, 120, 144 and 240 Hz', () => {
+    const snapshots = [30, 60, 120, 144, 240].map((fps) => {
       const world = make(); world.launchBall(0.8);
       for (let i = 0; i < fps; i += 1) world.step(1 / fps);
       return world.inspect();

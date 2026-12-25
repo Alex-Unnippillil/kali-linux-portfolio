@@ -301,7 +301,7 @@ export default function Pinball({ windowMeta }: PinballProps) {
     <span>{side === 'left' ? '◀ FLIP' : 'FLIP ▶'}</span><small>{side === 'left' ? 'A / ←' : 'D / →'}</small>
   </button>;
 
-  return <div ref={rootRef} className={styles.root} data-testid="pinball-app" data-phase={state.phase}
+  return <div className={styles.viewport}><div ref={rootRef} className={styles.root} data-testid="pinball-app" data-phase={state.phase}
     data-game-active={canRun ? 'true' : 'false'} data-left-active={pressed.left} data-right-active={pressed.right}
     data-reduced-motion={reducedMotion}>
     <header className={styles.header}>
@@ -373,5 +373,5 @@ export default function Pinball({ windowMeta }: PinballProps) {
         <button type="button" onClick={() => setDialog(null)}>Done</button>
       </div> : <div className={styles.help}><p>Your current run will end. Your personal best will be kept.</p><div className={styles.dialogActions}><button type="button" onClick={() => setDialog(null)}>Keep playing</button><button type="button" onClick={reset}>Start new game</button></div></div>}
     </GameDialog>}
-  </div>;
+  </div></div>;
 }
