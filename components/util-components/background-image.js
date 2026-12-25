@@ -19,7 +19,7 @@ const hexToRgba = (hex, alpha = 1) => {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
-export default function BackgroundImage({ theme }) {
+export default function BackgroundImage({ theme, paused = false }) {
     const { workspacePreferences } = useSettings();
     const [needsOverlay, setNeedsOverlay] = useState(false);
     const [imageError, setImageError] = useState(false);
@@ -29,7 +29,8 @@ export default function BackgroundImage({ theme }) {
     const fallbackUrl = theme?.fallbackWallpaperUrl || null;
     const effectiveUrl = (!imageError && wallpaperUrl) || fallbackUrl;
     const prefersReducedMotion = usePrefersReducedMotion();
-    const shouldAnimate = !prefersReducedMotion;
+    // Avoid repainting three full-screen layers behind a working application.
+    const shouldAnimate = !paused && !prefersReducedMotion;
 
     useEffect(() => {
         setImageError(false);

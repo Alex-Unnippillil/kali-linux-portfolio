@@ -5458,13 +5458,8 @@ export class Desktop extends Component {
     };
 
     checkAllMinimised = () => {
-        let result = true;
-        for (const key in this.state.minimized_windows) {
-            if (!this.state.closed_windows[key]) { // if app is opened
-                result = result & this.state.minimized_windows[key];
-            }
-        }
-        return result;
+        const { closed_windows, minimized_windows } = this.state;
+        return Object.keys(closed_windows).every((key) => closed_windows[key] || minimized_windows[key]);
     }
 
     handleOpenAppEvent = (e) => {
@@ -5965,7 +5960,7 @@ export class Desktop extends Component {
                 </div>
 
                 {/* Background Image */}
-                <BackgroundImage theme={theme} />
+                <BackgroundImage theme={theme} paused={!this.checkAllMinimised()} />
 
                 {/* Desktop Apps */}
                 {this.renderDesktopApps()}

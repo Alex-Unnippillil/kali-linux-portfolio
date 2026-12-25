@@ -1402,6 +1402,7 @@
     "test_output.txt",
     "tests/apps.smoke.spec.ts",
     "tests/blackjack.smoke.spec.ts",
+    "tests/desktop-effects.spec.ts",
     "tests/desktop-workflows.spec.ts",
     "tests/game-workflows.ts",
     "tests/helpers/pinball-world-mock.ts",

@@ -43,7 +43,8 @@ describe('BootingScreen message sequencing', () => {
 
   it('resets and stops advancing when boot completes', () => {
     const turnOn = jest.fn();
-    const { rerender } = render(<BootingScreen visible turnOn={turnOn} isShutDown={false} />);
+    const { rerender, container } = render(<BootingScreen visible turnOn={turnOn} isShutDown={false} />);
+    expect(container.querySelector('[class*="spin_"]')).toBeInTheDocument();
 
     act(() => {
       jest.advanceTimersByTime(BOOT_MESSAGE_INTERVAL_MS * (BOOT_MESSAGES.length - 1));
@@ -51,6 +52,7 @@ describe('BootingScreen message sequencing', () => {
     expect(getMessageStates()).toEqual(['complete', 'complete', 'active']);
 
     rerender(<BootingScreen visible={false} turnOn={turnOn} isShutDown={false} />);
+    expect(container.querySelector('[class*="spin_"]')).toBeNull();
     expect(getMessageStates()).toEqual(['upcoming', 'upcoming', 'upcoming']);
 
     act(() => {

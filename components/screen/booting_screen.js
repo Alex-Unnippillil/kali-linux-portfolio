@@ -135,7 +135,7 @@ function BootingScreen(props) {
                                 <div className="absolute inset-0 rounded-full border border-slate-700/40" />
                                 <div
                                     className={`absolute inset-0 rounded-full border-4 border-sky-400/80 border-t-transparent border-l-transparent ${
-                                        prefersReducedMotion ? '' : 'animate-[spin_2.6s_linear_infinite]'
+                                        isBooting && !prefersReducedMotion ? 'animate-[spin_2.6s_linear_infinite]' : ''
                                     }`}
                                 />
                                 <div className="absolute inset-[30%] rounded-full bg-slate-900" />
