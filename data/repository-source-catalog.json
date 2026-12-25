@@ -917,7 +917,6 @@
     "components/apps/space-invaders.tsx",
     "components/apps/space-invaders/storage.ts",
     "components/apps/spotify.jsx",
-    "components/apps/spotify.module.css",
     "components/apps/sticky_notes/index.tsx",
     "components/apps/subnet-calculator.tsx",
     "components/apps/sudoku.js",

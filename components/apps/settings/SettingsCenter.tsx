@@ -1425,24 +1425,23 @@ export default function SettingsCenter() {
                           <Switch
                             name="network"
                             title="Optional external requests"
-                            description="Allow optional requests from apps to external sites. YouTube and approved GitHub reads work without enabling this."
+                            description="Spotify, YouTube and approved GitHub reads work even when optional requests are off."
                             value={settings.allowNetwork}
                             onChange={(value) => {
                               settings.setAllowNetwork(value);
                               report(
                                 value
                                   ? "Optional external requests enabled."
-                                  : "Optional external requests disabled. YouTube remains available.",
+                                  : "Optional external requests disabled. Spotify and YouTube remain available.",
                               );
                             }}
                           />
                           <div className={styles.connection}>
                             <Icon name="check" />
                             <div>
-                              <strong>YouTube opens connected</strong>
+                              <strong>Spotify and YouTube</strong>
                               <p>
-                                Playlists are requested when you open YouTube.
-                                No extra network-enable step.
+                                Each app connects to its provider when you open it.
                               </p>
                             </div>
                             <span>Automatic</span>
