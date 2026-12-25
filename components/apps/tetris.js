@@ -1244,61 +1244,59 @@ const Tetris = ({ windowMeta } = {}) => {
   );
 
   const touchControls = isTouch ? (
-    <div className="mx-auto mt-2 grid w-full max-w-xs grid-cols-3 gap-2 text-lg">
-      <div />
+    <div className="mx-auto mt-2 grid w-full max-w-xs grid-cols-4 gap-1 text-lg">
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('rotate')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('rotate')}
+        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Rotate"
       >
         ⟳
       </button>
-      <div />
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('left')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('left')}
+        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move left"
       >
         ←
       </button>
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('down')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('down')}
+        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Soft drop"
       >
         ↓
       </button>
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('right')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('right')}
+        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move right"
       >
         →
       </button>
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('hold')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('hold')}
+        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Hold piece"
       >
         H
       </button>
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('drop')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('drop')}
+        className="col-span-2 min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Hard drop"
       >
         ⤓
       </button>
       <button
         type="button"
-        onPointerDown={() => handleTouchAction('pause')}
-        className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        onClick={() => handleTouchAction('pause')}
+        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label={paused ? 'Resume' : 'Pause'}
       >
         {paused ? '▶' : 'Ⅱ'}
@@ -1442,7 +1440,7 @@ const Tetris = ({ windowMeta } = {}) => {
           <div className="relative min-w-0 grow basis-60 rounded-3xl border border-slate-800/70 bg-slate-900/70 p-2 shadow-[0_25px_70px_rgba(15,23,42,0.65)]">
             <div
               className="relative mx-auto flex w-full max-w-[320px] aspect-[10/20] items-center justify-center focus:outline-none"
-              style={{ maxHeight: 'clamp(272px, calc(100cqh - 5rem), 640px)' }}
+              style={{ maxHeight: isTouch ? 'clamp(220px, calc(100cqh - 11rem), 640px)' : 'clamp(272px, calc(100cqh - 5rem), 640px)' }}
               ref={boardContainerRef}
               tabIndex={0}
               role="application"
@@ -1644,7 +1642,7 @@ const Tetris = ({ windowMeta } = {}) => {
             </section>
             <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg">
               <h2 className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">Controls</h2>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div className="mt-3 grid gap-4">
                 <div>
                   <p className="mb-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">Keyboard</p>
                   <ul className="space-y-2 text-xs text-slate-300">
