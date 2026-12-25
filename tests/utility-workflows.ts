@@ -11,6 +11,10 @@ export const utilityWorkflows: Workflows = {
   },
   spotify: async (frame) => {
     const { body } = controls(frame);
+    const focus = body.getByRole('button', { name: 'Focus', exact: true });
+    await focus.click();
+    await expect(focus).toHaveAttribute('aria-pressed', 'true');
+    await expect(body.locator('iframe')).toHaveCount(0);
     const open = body.getByRole('link', { name: 'Open on Spotify' }).first();
     await open.focus();
     await expect(open).toHaveAttribute('href', /^https:\/\/open\.spotify\.com/);

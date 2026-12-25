@@ -152,7 +152,7 @@ These tools are simulations designed for educational purposes. They do not perfo
 | Screen Recorder | Uses `MediaRecorder` for screen capture and local saving. | `components/apps/screen-recorder` |
 | Serial Terminal | Serial console simulation for device communication. | `components/apps/serial-terminal` |
 | Settings | Desktop settings and personalization controls. | `components/apps/settings` |
-| Spotify | Embedded Spotify web player with constrained iframe permissions. | `components/apps/spotify` |
+| Spotify | Local playlist picker with a saved selection. Enable optional requests and choose Load player to connect. The full player and mini player share one sandboxed frame. | `components/apps/spotify` |
 | Sticky Notes | Sticky notes widget with local persistence. | `components/apps/sticky_notes` |
 | Subnet Calculator | IPv4 subnetting calculator and reference tables. | `components/apps/subnet-calculator` |
 | Terminal | `xterm.js` shell simulation with custom parsing and OPFS integration. | `components/apps/terminal` |
