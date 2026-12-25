@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { Overlay, useGameLoop } from './Games/common';
+import { Overlay } from './Games/common';
 import {
   BOARD_WIDTH,
   GEM_IDS,
@@ -30,12 +30,15 @@ import {
 import usePersistentState from '../../hooks/usePersistentState';
 import { getAudioContext } from '../../utils/audio';
 
-const cellSize = 48;
-const gridGap = 8;
 const MOVES_PER_LEVEL = 24;
 const SESSION_KEY = 'candy-crush:session';
 
 const computeTargetScore = (level) => 750 + (level - 1) * 320;
+
+const cascadePoints = (result) => result.cascades.reduce(
+  (total, cascade, index) => total + scoreCascade(cascade, index + 1),
+  0,
+);
 
 const isBoolean = (value) => typeof value === 'boolean';
 
@@ -235,7 +238,7 @@ const CandyCrush = () => {
     isBoolean,
   );
   const dragSource = useRef(null);
-  const cascadeSource = useRef('auto');
+  const [saveFailed, setSaveFailed] = useState(false);
   const started = useRef(false);
   const burstTimers = useRef([]);
   const gridCellRefs = useRef([]);
@@ -311,7 +314,12 @@ const CandyCrush = () => {
       return;
     }
 
-    const raw = window.localStorage.getItem(SESSION_KEY);
+    let raw;
+    try {
+      raw = window.localStorage.getItem(SESSION_KEY);
+    } catch {
+      setSaveFailed(true);
+    }
     if (!raw) {
       setSessionHydrated(true);
       return;
@@ -342,7 +350,13 @@ const CandyCrush = () => {
           hintTimeout.current = null;
         }
         started.current = parsed.started;
-        cascadeSource.current = parsed.cascadeSource;
+        // A legacy save may still contain an unresolved match.
+        if (parsed.cascadeSource === 'player' && findMatches(parsed.board).length) {
+          const result = resolveBoard(parsed.board, BOARD_WIDTH, GEM_IDS, rngRef.current);
+          setBoard(result.board);
+          setScore(parsed.score + cascadePoints(result));
+          setStreak(parsed.streak + 1);
+        }
       }
     } catch (error) {
       // Ignore invalid/corrupt session payloads.
@@ -371,11 +385,16 @@ const CandyCrush = () => {
       showEndScreen,
       activeIndex,
       started: started.current,
-      cascadeSource: cascadeSource.current,
+      cascadeSource: 'auto',
     };
 
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    setSessionSavedAt(session.savedAt);
+    try {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      setSessionSavedAt(session.savedAt);
+      setSaveFailed(false);
+    } catch {
+      setSaveFailed(true);
+    }
   }, [
     activeIndex,
     board,
@@ -413,7 +432,7 @@ const CandyCrush = () => {
 
   useEffect(() => {
     const target = gridCellRefs.current[activeIndex];
-    if (target && target !== document.activeElement) {
+    if (target && target !== document.activeElement && gridCellRefs.current.includes(document.activeElement)) {
       target.focus();
     }
   }, [activeIndex]);
@@ -444,60 +463,24 @@ const CandyCrush = () => {
     }
   }, [movesLeft, levelComplete, levelFailed, score, targetScore]);
 
-  const step = useCallback(() => {
-    let cascadeDetails = null;
-    setBoard((current) => {
-      const result = resolveBoard(current, BOARD_WIDTH, GEM_IDS, rngRef.current);
-      if (result.cascades.length === 0) {
-        return current;
-      }
-      const totalPoints = result.cascades.reduce(
-        (total, cascade, index) => total + scoreCascade(cascade, index + 1),
-        0,
-      );
-      const uniquePositions = Array.from(
-        new Set(result.cascades.flatMap((cascade) => cascade.matches.flat())),
-      );
-      cascadeDetails = {
-        totalPoints,
-        cleared: result.cleared,
-        chain: result.cascades.length,
-        positions: uniquePositions,
-        colors: uniquePositions.map((index) => current[index]?.gem ?? GEM_IDS[0]),
-        triggeredByPlayer: cascadeSource.current === 'player',
-      };
-      return result.board;
-    });
-
-    if (!cascadeDetails) {
-      return;
-    }
-
-    const { chain, cleared, totalPoints, positions, colors, triggeredByPlayer } = cascadeDetails;
-
-    const shouldAnnounce = triggeredByPlayer || started.current;
-
-    if (totalPoints > 0 && shouldAnnounce) {
-      setScore((prev) => prev + totalPoints);
-      setLastCascade({ chain, cleared, points: totalPoints, positions });
-      setMessage(
-        chain > 1
-          ? `Chain x${chain}! Cleared ${cleared} gems (+${totalPoints}).`
-          : `Cleared ${cleared} gems (+${totalPoints}).`,
-      );
-      setComboBanner({ id: `${Date.now()}-${chain}`, chain, points: totalPoints });
-      queueBurst({ id: `${Date.now()}-${Math.random()}`, positions, colors });
-      playMatchSound();
-    }
-
-    if (triggeredByPlayer && totalPoints > 0) {
-      setStreak((prev) => prev + 1);
-    }
-
-    cascadeSource.current = 'auto';
+  // Resolve the board and award the cascade in the same turn as the move.
+  // The level outcome must include points from the final available move.
+  const settleBoard = useCallback((next) => {
+    const result = resolveBoard(next, BOARD_WIDTH, GEM_IDS, rngRef.current);
+    setBoard(result.board);
+    const chain = result.cascades.length;
+    if (!chain) return;
+    const points = cascadePoints(result);
+    const positions = Array.from(new Set(result.cascades.flatMap((cascade) => cascade.matches.flat())));
+    const colors = positions.map((index) => next[index].gem);
+    setScore((prev) => prev + points);
+    setLastCascade({ chain, cleared: result.cleared, points, positions });
+    setMessage(`${chain > 1 ? `Chain ×${chain}! ` : ''}Cleared ${result.cleared} gems (+${points}).`);
+    setComboBanner({ id: `${Date.now()}-${chain}`, chain, points });
+    queueBurst({ id: `${Date.now()}-${Math.random()}`, positions, colors });
+    playMatchSound();
+    setStreak((prev) => prev + 1);
   }, [playMatchSound, queueBurst]);
-
-  useGameLoop(step, !paused);
 
   const isInteractionDisabled = paused || levelComplete || levelFailed || showEndScreen;
 
@@ -532,36 +515,20 @@ const CandyCrush = () => {
         return;
       }
 
-      let matched = false;
-      let shouldBuzz = false;
-
-      setBoard((current) => {
-        const next = swapCandies(current, from, to);
-        const matches = findMatches(next, BOARD_WIDTH);
-        if (matches.length === 0) {
-          shouldBuzz = true;
-          return current;
-        }
-        matched = true;
-        cascadeSource.current = 'player';
-        return next;
-      });
-
+      const next = swapCandies(board, from, to);
       setSelected(null);
-
-      if (!matched) {
+      if (!findMatches(next, BOARD_WIDTH).length) {
         setStreak(0);
         setMessage('No match. Streak reset.');
-        if (shouldBuzz) playFailSound();
+        playFailSound();
         return;
       }
-
       started.current = true;
       setMoves((prev) => prev + 1);
       setMovesLeft((prev) => Math.max(0, prev - 1));
-      setMessage('Match found! Cascade incoming.');
+      settleBoard(next);
     },
-    [isInteractionDisabled, playFailSound],
+    [board, isInteractionDisabled, playFailSound, settleBoard],
   );
 
   const handleCellClick = useCallback(
@@ -613,63 +580,28 @@ const CandyCrush = () => {
 
   const handleShuffle = useCallback(() => {
     if (isInteractionDisabled) return;
-    let allowed = false;
-    setBoosters((prev) => {
-      if (prev.shuffle === 0) return prev;
-      allowed = true;
-      return { ...prev, shuffle: prev.shuffle - 1 };
-    });
-    if (!allowed) {
-      setMessage('No shuffle boosters remaining.');
-      return;
-    }
+    if (!boosters.shuffle) return;
+    setBoosters((prev) => ({ ...prev, shuffle: prev.shuffle - 1 }));
     started.current = true;
-    cascadeSource.current = 'player';
-    setBoard((current) => shuffleBoard(current, rngRef.current));
     setMoves((prev) => prev + 1);
     setMovesLeft((prev) => Math.max(0, prev - 1));
+    setSelected(null);
     clearHint();
     setMessage('Grid reconfigured. Seek new breaches.');
-  }, [clearHint, isInteractionDisabled]);
+    settleBoard(shuffleBoard(board, rngRef.current));
+  }, [board, boosters.shuffle, clearHint, isInteractionDisabled, settleBoard]);
 
   const handleColorBomb = useCallback(() => {
-    if (isInteractionDisabled) return;
-    let allowed = false;
-    setBoosters((prev) => {
-      if (prev.colorBomb === 0) return prev;
-      allowed = true;
-      return { ...prev, colorBomb: prev.colorBomb - 1 };
-    });
-    if (!allowed) {
-      setMessage('No color bombs available.');
-      return;
-    }
-
-    let removed = 0;
-    let cascadePositions = [];
-    let detonatedColor = null;
-    setBoard((current) => {
-      const result = detonateColorBomb(current, BOARD_WIDTH, GEM_IDS, rngRef.current);
-      removed = result.removed;
-      detonatedColor = result.color;
-      if (removed > 0) {
-        cascadePositions = current
-          .map((cell, index) => (cell?.gem === result.color ? index : null))
-          .filter((index) => index !== null);
-      }
-      if (removed > 0) {
-        cascadeSource.current = 'player';
-        started.current = true;
-        return result.board;
-      }
-      return current;
-    });
-
-    if (removed === 0) {
-      setMessage('Color bomb fizzled—no gems cleared.');
-      return;
-    }
-
+    if (isInteractionDisabled || !boosters.colorBomb) return;
+    const result = detonateColorBomb(board, BOARD_WIDTH, GEM_IDS, rngRef.current);
+    const { removed, color: detonatedColor } = result;
+    if (!removed) return;
+    const cascadePositions = board
+      .map((cell, index) => (cell.gem === detonatedColor ? index : null))
+      .filter((index) => index !== null);
+    started.current = true;
+    setBoosters((prev) => ({ ...prev, colorBomb: prev.colorBomb - 1 }));
+    setSelected(null);
     const bonus = removed * 12;
     setScore((prev) => prev + bonus);
     setMoves((prev) => prev + 1);
@@ -683,7 +615,8 @@ const CandyCrush = () => {
       colors: cascadePositions.map(() => detonatedColor ?? GEM_IDS[0]),
     });
     playMatchSound();
-  }, [clearHint, isInteractionDisabled, playMatchSound, queueBurst]);
+    settleBoard(result.board);
+  }, [board, boosters.colorBomb, clearHint, isInteractionDisabled, playMatchSound, queueBurst, settleBoard]);
 
   const resetBoardState = useCallback(
     (nextLevel) => {
@@ -703,7 +636,6 @@ const CandyCrush = () => {
       setShowEndScreen(false);
       setLevelFailed(false);
       setLevelComplete(false);
-      cascadeSource.current = 'auto';
       started.current = false;
       setMessage(nextLevel ? 'New objective loaded. Chain the hacks!' : 'New grid ready. Match three gems!');
     },
@@ -717,13 +649,10 @@ const CandyCrush = () => {
   }, [resetBoardState]);
 
   const handleNextLevel = useCallback(() => {
-    setLevel((prev) => {
-      const nextLevel = prev + 1;
-      setTargetScore(computeTargetScore(nextLevel));
-      resetBoardState(true);
-      return nextLevel;
-    });
-  }, [resetBoardState]);
+    setLevel(level + 1);
+    setTargetScore(computeTargetScore(level + 1));
+    resetBoardState(true);
+  }, [level, resetBoardState]);
 
   const handleRetryLevel = useCallback(() => {
     setTargetScore(computeTargetScore(level));
@@ -858,8 +787,8 @@ const CandyCrush = () => {
 
   const gridStyle = useMemo(
     () => ({
-      gridTemplateColumns: `repeat(${BOARD_WIDTH}, ${cellSize}px)`,
-      gridAutoRows: `${cellSize}px`,
+      gridTemplateColumns: `repeat(${BOARD_WIDTH}, minmax(0, 1fr))`,
+      gridTemplateRows: `repeat(${BOARD_WIDTH}, minmax(0, 1fr))`,
     }),
     [],
   );
@@ -884,7 +813,7 @@ const CandyCrush = () => {
         : 'border-cyan-500/60 bg-cyan-500/10 text-cyan-100 shadow-[0_0_18px_rgba(14,165,233,0.35)]';
 
   return (
-    <div className="relative flex flex-col gap-6 rounded-3xl border border-cyan-500/10 bg-gradient-to-br from-slate-950 via-slate-950/85 to-slate-900/90 p-6 text-sm text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.45)] backdrop-blur-xl sm:text-base">
+    <div className="relative flex flex-col gap-4 rounded-3xl border border-cyan-500/10 bg-gradient-to-br from-slate-950 via-slate-950/85 to-slate-900/90 p-3 text-sm text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.45)] backdrop-blur-xl sm:text-base">
       <Overlay
         onPause={handlePause}
         onResume={handleResume}
@@ -893,9 +822,9 @@ const CandyCrush = () => {
         onToggleSound={handleToggleSound}
         onReset={handleRetryLevel}
       />
-      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-        <div className="flex w-full flex-col gap-6 xl:max-w-sm">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap gap-4 items-start justify-center">
+        <div className="order-2 flex min-w-0 flex-[1_1_18rem] max-w-lg flex-col gap-4">
+          <div className="flex flex-wrap gap-3 items-center justify-between">
             <div>
               <h2 className="text-lg font-semibold uppercase tracking-[0.35em] text-cyan-200 sm:text-xl">
                 Kali Crush
@@ -936,7 +865,7 @@ const CandyCrush = () => {
             )}
             {sessionHydrated && (
               <p className="mt-2 text-xs uppercase tracking-[0.2em] text-cyan-400/70">
-                Auto-save: ON{sessionSavedAt ? ` • ${new Date(sessionSavedAt).toLocaleTimeString()}` : ''}
+                {saveFailed ? 'Auto-save unavailable' : 'Auto-save: ON'}{!saveFailed && sessionSavedAt ? ` • ${new Date(sessionSavedAt).toLocaleTimeString()}` : ''}
               </p>
             )}
             <div className="mt-4 space-y-3">
@@ -1045,17 +974,15 @@ const CandyCrush = () => {
             </button>
           </div>
         </div>
-        <div className="flex flex-1 flex-col items-center gap-4">
-          <div className="relative rounded-3xl border border-cyan-500/20 bg-slate-950/60 p-4 shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-lg">
+        <div className="order-1 flex min-w-0 flex-[1_1_20rem] max-w-[30rem] flex-col items-center gap-4">
+          <div className="relative w-full rounded-3xl border border-cyan-500/20 bg-slate-950/60 p-2 shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-lg">
             <LayoutGroup>
               <div className="relative">
                 <div
-                  className="grid gap-2"
+                  className="grid aspect-square w-full gap-1"
                   style={gridStyle}
-                  role="grid"
+                  role="group"
                   aria-label="Kali Crush grid"
-                  aria-rowcount={BOARD_WIDTH}
-                  aria-colcount={BOARD_WIDTH}
                   aria-describedby="candy-crush-instructions"
                   onKeyDown={handleGridKeyDown}
                 >
@@ -1074,8 +1001,7 @@ const CandyCrush = () => {
                         key={cell.id}
                         type="button"
                         layout
-                        role="gridcell"
-                        aria-selected={selected === index}
+                        aria-pressed={selected === index}
                         tabIndex={isActive ? 0 : -1}
                         draggable={!isDisabled}
                         disabled={isDisabled}
@@ -1102,7 +1028,6 @@ const CandyCrush = () => {
                               ? 'border-cyan-300/60'
                               : 'hover:shadow-[0_0_14px_rgba(56,189,248,0.35)]'
                           }`}
-                        style={{ width: cellSize, height: cellSize }}
                       >
                         <GemSprite cell={cell} gem={gem} streak={streak} colorblindMode={colorblindMode} />
                       </motion.button>
@@ -1130,8 +1055,8 @@ const CandyCrush = () => {
                         const row = Math.floor(index / BOARD_WIDTH);
                         const col = index % BOARD_WIDTH;
                         const gem = getGem(burst.colors[particleIndex] ?? GEM_IDS[0]);
-                        const left = col * (cellSize + gridGap) + cellSize / 2;
-                        const top = row * (cellSize + gridGap) + cellSize / 2;
+                        const left = `${((col + 0.5) / BOARD_WIDTH) * 100}%`;
+                        const top = `${((row + 0.5) / BOARD_WIDTH) * 100}%`;
                         return (
                           <motion.span
                             key={`${burst.id}-${index}`}

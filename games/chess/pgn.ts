@@ -27,16 +27,15 @@ export type OpeningLine = {
   moves: PgnMove[];
 };
 
-const safeLoadPgn = (game: Chess, pgn: string): boolean => {
-  if (typeof (game as Chess & { load_pgn?: (text: string) => boolean }).load_pgn === "function") {
-    const result = (game as Chess & { load_pgn: (text: string) => boolean }).load_pgn(pgn);
-    return typeof result === "boolean" ? result : true;
+export const safeLoadPgn = (game: Chess, pgn: string): boolean => {
+  if (!pgn?.trim()) return false;
+  try {
+    // chess.js 1.x returns void on success and throws on invalid moves.
+    game.loadPgn(pgn);
+    return true;
+  } catch {
+    return false;
   }
-  if (typeof (game as Chess & { loadPgn?: (text: string) => boolean }).loadPgn === "function") {
-    const result = (game as Chess & { loadPgn: (text: string) => boolean }).loadPgn(pgn);
-    return typeof result === "boolean" ? result : true;
-  }
-  return false;
 };
 
 const splitPgnGames = (pgn: string): string[] =>

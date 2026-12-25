@@ -81,6 +81,7 @@
     "__tests__/candyCrush.logic.test.ts",
     "__tests__/candyCrush.persistence.test.ts",
     "__tests__/candyCrush.session.test.ts",
+    "__tests__/candyCrush.ui.test.tsx",
     "__tests__/carRacer.test.ts",
     "__tests__/carRacerApp.test.tsx",
     "__tests__/certs.test.tsx",

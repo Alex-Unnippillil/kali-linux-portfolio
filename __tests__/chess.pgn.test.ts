@@ -1,4 +1,6 @@
 import { parseOpeningPgn, parsePgnGames, parsePuzzlePgn } from "../games/chess/pgn";
+import { readFileSync } from "node:fs";
+import { Chess } from "chess.js";
 
 const puzzlePgn = `[Event "Mate in 1"]
 [Site "?"]
@@ -20,6 +22,21 @@ const openingPgn = `[Event "Ruy Lopez"]
 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *`;
 
 describe("PGN parsing helpers", () => {
+  test("the shipped puzzle's advertised line really is mate", () => {
+    const puzzles = parsePuzzlePgn(readFileSync("public/chess/puzzles.pgn", "utf8"));
+    expect(puzzles.length).toBeGreaterThan(0);
+    for (const puzzle of puzzles) {
+      const game = new Chess(puzzle.fen);
+      for (const move of puzzle.solution) game.move(move.san);
+      expect(game.isCheckmate()).toBe(true);
+    }
+  });
+
+  test("a malformed game does not discard the other bundled openings", () => {
+    const data = readFileSync("public/chess/openings.pgn", "utf8");
+    expect(parseOpeningPgn(`[Event "Invalid"]\n1. Ke8 *\n\n${data}`)).toHaveLength(2);
+  });
+
   test("parsePgnGames extracts headers and SAN tokens", () => {
     const games = parsePgnGames(openingPgn);
     expect(games).toHaveLength(1);

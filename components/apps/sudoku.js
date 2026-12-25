@@ -660,9 +660,9 @@ const Sudoku = () => {
                 role="grid"
                 aria-label="Sudoku board"
               >
-                <div className="grid grid-cols-9 gap-[2px]">
+                <div className="grid gap-[2px]">
                   {board.map((row, r) => (
-                    <React.Fragment key={`row-${r}`}>
+                    <div key={`row-${r}`} role="row" className="grid grid-cols-9 gap-[2px]">
                       {row.map((cell, c) => {
                         const original = puzzle[r][c] !== 0;
                         const val = cell.value;
@@ -748,7 +748,7 @@ const Sudoku = () => {
                           </div>
                         );
                       })}
-                    </React.Fragment>
+                    </div>
                   ))}
                 </div>
               </div>

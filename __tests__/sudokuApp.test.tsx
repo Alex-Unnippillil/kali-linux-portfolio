@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Sudoku from '../components/apps/sudoku';
 import { generateSudoku } from '../apps/games/sudoku';
 import { explainNextStep, getHint } from '../workers/sudokuSolver';
@@ -49,6 +49,13 @@ describe('Sudoku app UI', () => {
       jest.runOnlyPendingTimers();
     });
     jest.useRealTimers();
+  });
+
+  test('the grid exposes nine rows of nine cells to assistive technology', () => {
+    render(<Sudoku />);
+    const rows = within(screen.getByRole('grid')).getAllByRole('row');
+    expect(rows).toHaveLength(9);
+    rows.forEach((row) => expect(within(row).getAllByRole('gridcell')).toHaveLength(9));
   });
 
   test('keyboard shortcuts undo and redo', async () => {

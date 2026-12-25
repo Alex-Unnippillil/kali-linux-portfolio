@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Chess } from "chess.js";
 import {
   parseOpeningPgn,
+  safeLoadPgn,
   parsePuzzlePgn,
 } from "../../games/chess/pgn";
 import { createEngineRequestTracker } from "../../games/chess/engine/engineProtocol";
@@ -144,27 +145,25 @@ const readStoredSession = () => {
   }
 };
 
-const safeLoadPgn = (game, pgn) => {
-  if (!game || !pgn) return false;
-  if (typeof game.load_pgn === "function") return game.load_pgn(pgn);
-  if (typeof game.loadPgn === "function") return game.loadPgn(pgn);
-  return false;
+const storedNumber = (key, fallback) => {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved && Number.isFinite(Number(saved)) ? Number(saved) : fallback;
+  } catch {
+    return fallback;
+  }
 };
 
-const safeLoadFen = (game, fen) => {
-  if (!game || !fen) return false;
-  if (typeof game.load === "function") return game.load(fen);
-  return false;
-};
-
-const ChessGame = () => {
+const ChessGame = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const storedSession = useMemo(() => readStoredSession(), []);
   const storedSettings = useMemo(
     () => storedSession?.settings ?? {},
     [storedSession],
   );
   const storedGame = useMemo(() => storedSession?.game ?? {}, [storedSession]);
-  const skipInitialResetRef = useRef(Boolean(storedGame?.pgn));
+  const previousModeRef = useRef("play");
+  const previousSettingsRef = useRef(null);
   const hasRestoredRef = useRef(false);
   const aiMoveRef = useRef(null);
   const engineWorkerRef = useRef(null);
@@ -272,11 +271,7 @@ const ChessGame = () => {
   const [puzzleStep, setPuzzleStep] = useState(0);
   const [puzzleStatus, setPuzzleStatus] = useState("");
   const [puzzleSolutionShown, setPuzzleSolutionShown] = useState(false);
-  const [puzzleStreak, setPuzzleStreak] = useState(() =>
-    typeof window !== "undefined"
-      ? Number(localStorage.getItem("chessPuzzleStreak") || 0)
-      : 0,
-  );
+  const [puzzleStreak, setPuzzleStreak] = useState(() => storedNumber("chessPuzzleStreak", 0));
   const [openings, setOpenings] = useState([]);
   const [openingIndex, setOpeningIndex] = useState(0);
   const [openingStep, setOpeningStep] = useState(0);
@@ -284,11 +279,7 @@ const ChessGame = () => {
   const [openingOutOfLine, setOpeningOutOfLine] = useState(false);
   const [promotionPrompt, setPromotionPrompt] = useState(null);
   const [promotionIndex, setPromotionIndex] = useState(0);
-  const [elo, setElo] = useState(() =>
-    typeof window !== "undefined"
-      ? Number(localStorage.getItem("chessElo") || 1200)
-      : 1200,
-  );
+  const [elo, setElo] = useState(() => storedNumber("chessElo", 1200));
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -364,6 +355,12 @@ const ChessGame = () => {
       clearTimeout(aiTimeoutRef.current);
       aiTimeoutRef.current = null;
     }
+    // Invalidate a worker reply even when the timer which launched it already fired.
+    aiTrackerRef.current.next();
+    for (const key of engineCallbacksRef.current.keys()) {
+      if (key.startsWith("ai:")) engineCallbacksRef.current.delete(key);
+    }
+    aiThinkingRef.current = false;
     setAiThinking(false);
   }, []);
 
@@ -558,9 +555,8 @@ const ChessGame = () => {
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const width = entry.contentRect.width;
-        const height = entry.contentRect.height;
-        const size = Math.floor(Math.min(width, height));
-        if (size > 0) setBoardPixelSize(clamp(size, 260, SIZE));
+        // Height is set by the canvas itself and would prevent growth after resizing.
+        if (width > 0) setBoardPixelSize(Math.min(Math.floor(width), SIZE));
       }
     });
     ro.observe(boardWrapperRef.current);
@@ -591,11 +587,13 @@ const ChessGame = () => {
   }, [boardPixelSize, requestRender]);
 
   useEffect(() => {
+    if (!isFocused || mode !== "play") return;
+    clockRef.current.lastTick = performance.now();
     const id = setInterval(() => {
       if (!pausedRef.current && !gameOverRef.current) advanceClock();
     }, 250);
     return () => clearInterval(id);
-  }, []);
+  }, [isFocused, mode]);
 
   useEffect(() => {
     syncBoardFromChess();
@@ -614,12 +612,14 @@ const ChessGame = () => {
     cancelReplay();
     chessRef.current.reset();
 
-    const loaded = safeLoadPgn(chessRef.current, storedGame.pgn);
+    const restored = new Chess();
+    const loaded = safeLoadPgn(restored, storedGame.pgn);
     if (!loaded) {
       hasRestoredRef.current = true;
       return;
     }
 
+    chessRef.current = restored;
     syncBoardFromChess();
     setSanLog(chessRef.current.history());
     setSelected(null);
@@ -636,7 +636,7 @@ const ChessGame = () => {
     setGameOver(isOver);
     gameOverRef.current = isOver;
 
-    if (storedGame?.paused) {
+    if (storedGame?.paused || isOver) {
       pausedRef.current = true;
       setPaused(true);
       clockRef.current.active = null;
@@ -720,9 +720,9 @@ const ChessGame = () => {
   ]);
 
   useEffect(() => {
-    if (!hasRestoredRef.current) return;
+    if (!hasRestoredRef.current || mode !== "play") return;
     persistSession();
-  }, [persistSession, sanLog]);
+  }, [persistSession, sanLog, mode]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -760,9 +760,14 @@ const ChessGame = () => {
   }, []);
 
   useEffect(() => {
+    const renderState = renderStateRef.current;
     return () => {
       stopAi();
       cancelReplay();
+      if (renderState.raf != null) {
+        cancelAnimationFrame(renderState.raf);
+        renderState.raf = null;
+      }
       if (audioCtxRef.current) {
         audioCtxRef.current.close().catch(() => {});
         audioCtxRef.current = null;
@@ -849,7 +854,7 @@ const ChessGame = () => {
     } catch {}
   };
 
-  const checkGameState = (defaultStatus) => {
+  const checkGameState = (defaultStatus, rated = true) => {
     const game = chessRef.current;
 
     if (game.isCheckmate()) {
@@ -869,7 +874,7 @@ const ChessGame = () => {
       setPaused(true);
       advanceClock();
       clockRef.current.active = null;
-      if (modeRef.current === "play" && opponentMode === "ai") {
+      if (rated && modeRef.current === "play" && opponentMode === "ai") {
         endGame(youWin ? "win" : "loss");
       }
       return true;
@@ -889,7 +894,7 @@ const ChessGame = () => {
       setPaused(true);
       advanceClock();
       clockRef.current.active = null;
-      if (modeRef.current === "play" && opponentMode === "ai") {
+      if (rated && modeRef.current === "play" && opponentMode === "ai") {
         endGame("draw");
       }
       return true;
@@ -991,7 +996,7 @@ const ChessGame = () => {
     let nextStep = openingStep + 1;
     const nextExpected = opening.moves[nextStep];
     if (nextExpected && sideRef.current !== playerSideRef.current) {
-      setTimeout(() => applyOpeningTrainerMove(nextExpected), reduceMotion ? 60 : 220);
+      aiTimeoutRef.current = setTimeout(() => applyOpeningTrainerMove(nextExpected), reduceMotion ? 60 : 220);
       nextStep += 1;
     }
     setOpeningStep(nextStep);
@@ -1039,7 +1044,7 @@ const ChessGame = () => {
     }
     const nextExpected = puzzle.solution[nextStep];
     if (nextExpected && sideRef.current !== playerSideRef.current) {
-      setTimeout(() => applyPuzzleReplyMove(nextExpected), reduceMotion ? 60 : 220);
+      aiTimeoutRef.current = setTimeout(() => applyPuzzleReplyMove(nextExpected), reduceMotion ? 60 : 220);
       nextStep += 1;
     }
     setPuzzleStep(nextStep);
@@ -1111,14 +1116,15 @@ const ChessGame = () => {
     updateEval();
     updateMateHints();
 
+    if (modeRef.current === "puzzle" && !auto) {
+      handlePuzzleProgress(res);
+      return true;
+    }
+
     const ended = checkGameState(getDefaultStatus());
     if (ended) {
       stopAi();
       return true;
-    }
-
-    if (modeRef.current === "puzzle" && !auto) {
-      handlePuzzleProgress(res);
     }
 
     if (modeRef.current === "opening" && !auto) {
@@ -1265,8 +1271,8 @@ const ChessGame = () => {
       cancelReplay();
 
       chessRef.current.reset();
-      const loaded = safeLoadFen(chessRef.current, puzzle.fen);
-      if (!loaded) return;
+      // parsePuzzlePgn has validated the complete line and its starting position.
+      chessRef.current.load(puzzle.fen);
 
       syncBoardFromChess();
       setSanLog([]);
@@ -1383,7 +1389,12 @@ const ChessGame = () => {
   );
 
   useEffect(() => {
+    const previousMode = previousModeRef.current;
+    previousModeRef.current = mode;
     if (mode === "play") {
+      // Loading trainer data or changing arrows/hints also changes these callbacks.
+      // A play session must reset only when the player actually switches modes.
+      if (previousMode === mode) return;
       if (skipModeResetRef.current) {
         skipModeResetRef.current = false;
         return;
@@ -1414,10 +1425,10 @@ const ChessGame = () => {
   ]);
 
   useEffect(() => {
-    if (skipInitialResetRef.current) {
-      skipInitialResetRef.current = false;
-      return;
-    }
+    const key = [aiDifficulty, opponentMode, playerSide].join("-");
+    const previous = previousSettingsRef.current;
+    previousSettingsRef.current = key;
+    if (previous === key || (previous === null && storedGame?.pgn)) return;
     if (modeRef.current !== "play") return;
     if (opponentMode === "local") {
       if (playerSide !== WHITE) {
@@ -1429,14 +1440,16 @@ const ChessGame = () => {
       setOrientation(playerSide === WHITE ? "white" : "black");
     }
     resetGame({ autoplayAi: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aiDifficulty, opponentMode, playerSide]);
+  }, [aiDifficulty, opponentMode, playerSide, resetGame, storedGame]);
 
   const undoMove = () => {
     if (modeRef.current !== "play") return;
+    if (chessRef.current.history().length === 0) return;
     stopAi();
     cancelReplay();
-    if (chessRef.current.history().length === 0) return;
+    setGameOver(false);
+    gameOverRef.current = false;
+    setPromotionPrompt(null);
 
     chessRef.current.undo();
     syncBoardFromChess();
@@ -1444,7 +1457,7 @@ const ChessGame = () => {
 
     if (
       opponentMode === "ai" &&
-      chessRef.current.turn() === "b" &&
+      sideRef.current !== playerSideRef.current &&
       chessRef.current.history().length > 0
     ) {
       chessRef.current.undo();
@@ -1530,12 +1543,21 @@ const ChessGame = () => {
     setOrientation((o) => (o === "white" ? "black" : "white"));
   };
 
-  const copyMoves = () => {
-    navigator.clipboard?.writeText(chessRef.current.pgn());
+  const copyMoves = async () => {
+    try {
+      await navigator.clipboard.writeText(chessRef.current.pgn());
+      setStatus("PGN copied.");
+    } catch {
+      setPgnError("Clipboard unavailable. Check your browser's clipboard permission.");
+    }
   };
 
   const loadPGNString = (pgn) => {
-    if (!pgn) return;
+    const imported = new Chess();
+    if (!safeLoadPgn(imported, pgn)) {
+      setPgnError("Invalid PGN. Please check the file and try again.");
+      return;
+    }
     if (modeRef.current !== "play") {
       skipModeResetRef.current = true;
       setMode("play");
@@ -1543,15 +1565,8 @@ const ChessGame = () => {
     resetGame({ autoplayAi: false });
     setPgnError("");
 
-    if (!safeLoadPgn(chessRef.current, pgn)) {
-      setPgnError("Invalid PGN. Please check the file and try again.");
-      setStatus("PGN load failed.");
-      resetGame({ autoplayAi: true });
-      return;
-    }
-
-    const movesList = chessRef.current.history({ verbose: true });
-    chessRef.current.reset();
+    const movesList = imported.history({ verbose: true });
+    chessRef.current.load(movesList[0]?.before ?? imported.fen());
     syncBoardFromChess();
     setSanLog([]);
 
@@ -1574,7 +1589,10 @@ const ChessGame = () => {
         pausedRef.current = false;
         setPaused(false);
         startClockForSide(sideRef.current);
-        checkGameState(opponentMode === "local" ? `${sideRef.current === WHITE ? "White" : "Black"} to move` : "Your move");
+        const ended = checkGameState(getDefaultStatus(), false);
+        if (!ended && opponentMode === "ai" && sideRef.current !== playerSideRef.current) {
+          aiTimeoutRef.current = setTimeout(() => aiMoveRef.current?.(), 260);
+        }
         return;
       }
       const m = movesList[i++];
@@ -1611,7 +1629,6 @@ const ChessGame = () => {
       updateEval();
       updateMateHints();
       playBeep();
-      checkGameState(undefined);
 
       replayTimeoutRef.current = setTimeout(playNext, 500);
     };
@@ -1624,6 +1641,7 @@ const ChessGame = () => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => loadPGNString(String(reader.result || ""));
+    reader.onerror = () => setPgnError("Unable to read this PGN file.");
     reader.readAsText(file);
     e.target.value = "";
   };
@@ -2190,9 +2208,9 @@ const ChessGame = () => {
     "rounded-full border border-slate-700/70 bg-slate-900/70 px-3 py-1.5 font-semibold uppercase tracking-wide text-slate-200 transition-colors duration-150 hover:border-sky-400 hover:bg-slate-800/80 focus:outline-none focus:ring-2 focus:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
-    <div className="h-full w-full select-none bg-ub-cool-grey p-2 text-white">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 lg:flex-row">
-        <div className="flex flex-1 flex-col items-center gap-4">
+    <div className="h-full w-full overflow-auto select-none bg-ub-cool-grey p-2 text-white">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-4">
+        <div className="flex min-w-0 flex-[1_1_22rem] flex-col items-center gap-4">
           <div ref={boardWrapperRef} className="w-full">
             <div className="mx-auto flex justify-center">
               <div
@@ -2313,7 +2331,7 @@ const ChessGame = () => {
             </button>
           </div>
         </div>
-        <aside className="w-full flex-shrink-0 rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-900/80 via-slate-900/60 to-slate-800/40 p-5 shadow-[0_20px_45px_rgba(0,0,0,0.55)] backdrop-blur-md lg:w-80">
+        <aside className="min-w-0 max-w-full flex-[1_1_18rem] rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-900/80 via-slate-900/60 to-slate-800/40 p-5 shadow-[0_20px_45px_rgba(0,0,0,0.55)] backdrop-blur-md">
           <div className="space-y-6">
             <section>
               <h2 className="flex items-center gap-2 text-lg font-semibold uppercase tracking-wide text-slate-200">

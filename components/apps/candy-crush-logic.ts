@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import usePersistentState from '../../hooks/usePersistentState';
 
 export const BOARD_WIDTH = 8;
@@ -389,10 +390,10 @@ export function useCandyCrushStats() {
   const [bestScore, setBestScore] = usePersistentState('candy-crush:best-score', 0, isNonNegativeNumber);
   const [bestStreak, setBestStreak] = usePersistentState('candy-crush:best-streak', 0, isNonNegativeNumber);
 
-  const updateStats = (score: number, streak: number) => {
+  const updateStats = useCallback((score: number, streak: number) => {
     setBestScore((prev) => (score > prev ? score : prev));
     setBestStreak((prev) => (streak > prev ? streak : prev));
-  };
+  }, [setBestScore, setBestStreak]);
 
   return { bestScore, bestStreak, updateStats };
 }
