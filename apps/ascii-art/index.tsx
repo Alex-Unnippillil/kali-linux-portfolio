@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, ChangeEvent, ReactNode } from 'react';
+import { useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import figlet from 'figlet';
 import Standard from 'figlet/importable-fonts/Standard.js';
 import Slant from 'figlet/importable-fonts/Slant.js';
@@ -147,16 +147,11 @@ function wrapAnsi(text: string, fgHex: string, bgHex: string) {
 }
 
 const AsciiArtApp = () => {
-  /**
-   * UI pain points worth tracking while iterating on the tool:
-   * - Input editor: the auto-resizing textarea currently grows without a ceiling, so long payloads
-   *   can push the preview pane below the fold and cause layout shift.
-   * - Preview panel: the ASCII preview inherits its height from content, collapsing between runs
-   *   and producing large jumps when the output length changes dramatically.
-   * - Preset controls: the sample snippets act on hover only, leaving keyboard users without a
-   *   clear affordance or feedback loop when tabbing through the grid.
-   */
   const router = useRouter();
+  const [initialized, setInitialized] = useState(false);
+  const [message, setMessage] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imageReady, setImageReady] = useState(false);
   const [tab, setTab] = useState<'text' | 'image'>('text');
   const [text, setText] = useState('');
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -180,7 +175,7 @@ const AsciiArtApp = () => {
 
   // load from query string on first render
   useEffect(() => {
-    if (!router.isReady) return;
+    if (!router.isReady || initialized) return;
     const { t, f, b, c } = router.query;
     if (typeof t === 'string') setText(t);
     if (typeof f === 'string' && fontList.includes(f)) setFont(f);
@@ -192,21 +187,30 @@ const AsciiArtApp = () => {
       const ct = parseFloat(c);
       if (!Number.isNaN(ct) && ct >= 0 && ct <= 2) setContrast(ct);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router.isReady]);
+    setInitialized(true);
+  }, [initialized, router]);
 
-  // update query string permalink
+  // A shallow navigation creates a new router object. Only replace a changed
+  // permalink after the editor settles, preserving unrelated query fields.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams();
+    if (!initialized) return;
+    const current = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(current);
+    for (const key of ['t', 'f', 'b', 'c']) params.delete(key);
     if (text) params.set('t', text);
     if (font && font !== 'Standard') params.set('f', font);
     if (brightness !== 0) params.set('b', String(brightness));
     if (contrast !== 1) params.set('c', String(contrast));
-    const qs = params.toString();
-    const url = qs ? `${router.pathname}?${qs}` : router.pathname;
-    router.replace(url, undefined, { shallow: true });
-  }, [router, text, font, brightness, contrast]);
+    if (params.toString() === current.toString()) return;
+    const timeout = setTimeout(() => {
+      void router.replace(
+        { pathname: router.pathname, query: Object.fromEntries(params), hash: window.location.hash },
+        undefined,
+        { shallow: true, scroll: false },
+      ).catch(() => setMessage('Unable to update the link.'));
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [initialized, router, text, font, brightness, contrast]);
 
   // auto resize textarea based on content
   useEffect(() => {
@@ -230,30 +234,34 @@ const AsciiArtApp = () => {
       const colored = value ? wrapAnsi(value, fgColor, bgColor) : '';
       await navigator.clipboard.writeText(colored);
     } catch {
-      // ignore
+      setMessage('Copy failed. Select the preview and copy it manually.');
+      return;
     }
+    setMessage('ASCII copied.');
   };
 
-  const handleImage = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  useEffect(() => {
+    setImageReady(false);
+    if (tab !== 'image' || !imageFile) return;
+    const url = URL.createObjectURL(imageFile);
     const img = new Image();
     img.onload = () => {
       const canvas = canvasRef.current;
-      if (!canvas) return;
-      const maxWidth = 80;
-      const scale = maxWidth / img.width;
-      const w = maxWidth;
-      const h = Math.floor(img.height * scale * 0.5); // adjust for font aspect
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, w, h);
-      renderImageAscii();
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
+      canvas.width = 80;
+      canvas.height = Math.max(1, Math.min(1000, Math.round(40 * img.height / img.width)));
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      setImageReady(true);
     };
-    img.src = URL.createObjectURL(file);
-  };
+    img.onerror = () => setMessage('Unable to read this image. Choose another file.');
+    img.src = url;
+    return () => {
+      img.onload = null;
+      img.onerror = null;
+      URL.revokeObjectURL(url);
+    };
+  }, [imageFile, tab]);
 
   const renderImageAscii = useCallback(() => {
     const canvas = canvasRef.current;
@@ -279,8 +287,8 @@ const AsciiArtApp = () => {
   }, [brightness, contrast]);
 
   useEffect(() => {
-    renderImageAscii();
-  }, [renderImageAscii]);
+    if (imageReady) renderImageAscii();
+  }, [imageReady, renderImageAscii]);
 
   const renderCanvas = useCallback(
     (value: string) => {
@@ -321,7 +329,7 @@ const AsciiArtApp = () => {
   };
 
   const previewPaneClasses =
-    'min-h-[12rem] whitespace-pre overflow-auto rounded border border-[color:var(--kali-border)] bg-[var(--kali-panel)] p-[6px] font-mono leading-tight text-[color:var(--color-text)] shadow-inner shadow-[color:color-mix(in_srgb,var(--kali-panel-border)_65%,rgba(8,15,23,0.6))]';
+    'min-h-[12rem] max-h-96 whitespace-pre overflow-auto rounded border border-[color:var(--kali-border)] bg-[var(--kali-panel)] p-[6px] font-mono leading-tight text-[color:var(--color-text)] shadow-inner shadow-[color:color-mix(in_srgb,var(--kali-panel-border)_65%,rgba(8,15,23,0.6))]';
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-auto bg-kali-background p-4 font-mono text-kali-text">
@@ -349,6 +357,7 @@ const AsciiArtApp = () => {
           Image
         </button>
       </div>
+      {message && <p role="status">{message}</p>}
       {tab === 'text' && (
         <div className="flex flex-col gap-3">
           <ControlPanel title="Text styling">
@@ -356,7 +365,7 @@ const AsciiArtApp = () => {
               ref={textAreaRef}
               rows={1}
               aria-label="ASCII input editor"
-              className="resize-none overflow-hidden rounded border border-[color:var(--kali-border)] bg-[color:var(--color-text)] px-2 py-1 font-mono leading-none text-[color:var(--color-inverse)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
+              className="max-h-36 resize-none overflow-y-auto rounded border border-[color:var(--kali-border)] bg-[color:var(--color-text)] px-2 py-1 font-mono leading-none text-[color:var(--color-inverse)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
               style={{ fontFamily: 'monospace', lineHeight: '1', fontSize: `${fontSize}px` }}
               placeholder="Enter text"
               value={text}
@@ -400,7 +409,7 @@ const AsciiArtApp = () => {
             </button>
             <button
               type="button"
-              className="rounded border border-[color:var(--color-terminal)] bg-kali-terminal px-2 py-1 text-sm font-medium text-[color:var(--kali-terminal-text)] transition-colors hover:bg-kali-terminal/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
+              className="rounded border border-[color:var(--color-terminal)] bg-kali-terminal px-2 py-1 text-sm font-medium text-black transition-colors hover:bg-kali-terminal/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
               onClick={() => download(wrapAnsi(output, fgColor, bgColor), 'ascii-art.txt')}
             >
               Download Text
@@ -422,19 +431,20 @@ const AsciiArtApp = () => {
           <canvas
             ref={displayCanvasRef}
             aria-hidden="true"
-            className="mt-2"
-            style={{ imageRendering: 'pixelated' }}
+            className="hidden"
           />
           <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {samples.map((s, i) => (
-              <pre
+              <button
+                type="button"
+                aria-label={`Copy sample ${i + 1}`}
                 key={i}
-                onMouseEnter={() => copy(s)}
+                onClick={() => copy(s)}
                 className="cursor-pointer whitespace-pre rounded border border-[color:var(--kali-border)] bg-[var(--kali-panel)] p-2 font-mono leading-none text-[color:var(--color-text)] transition-colors hover:bg-[var(--kali-panel-highlight)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
                 style={{ imageRendering: 'pixelated' }}
               >
                 {s}
-              </pre>
+              </button>
             ))}
           </div>
         </div>
@@ -446,7 +456,11 @@ const AsciiArtApp = () => {
               type="file"
               accept="image/*"
               aria-label="Upload image for ASCII conversion"
-              onChange={handleImage}
+              onChange={(event) => {
+                setMessage('');
+                setImgOutput('');
+                setImageFile(event.target.files?.[0] ?? null);
+              }}
             />
             <ControlRow className="gap-4">
               <label className="flex items-center gap-2 text-sm text-kali-text">
@@ -497,7 +511,7 @@ const AsciiArtApp = () => {
             </button>
             <button
               type="button"
-              className="rounded border border-[color:var(--color-terminal)] bg-kali-terminal px-2 py-1 text-sm font-medium text-[color:var(--kali-terminal-text)] transition-colors hover:bg-kali-terminal/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
+              className="rounded border border-[color:var(--color-terminal)] bg-kali-terminal px-2 py-1 text-sm font-medium text-black transition-colors hover:bg-kali-terminal/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
               onClick={() => download(wrapAnsi(imgOutput, fgColor, bgColor), 'image-ascii.txt')}
             >
               Download Text
@@ -520,8 +534,7 @@ const AsciiArtApp = () => {
           <canvas
             ref={displayCanvasRef}
             aria-hidden="true"
-            className="mt-2"
-            style={{ imageRendering: 'pixelated' }}
+            className="hidden"
           />
         </div>
       )}

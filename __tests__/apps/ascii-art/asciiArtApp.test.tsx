@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useRouter } from 'next/router';
 
 jest.mock('next/router', () => ({
@@ -22,7 +22,7 @@ describe('AsciiArtApp panels and tabs', () => {
   const replaceMock = jest.fn();
 
   beforeEach(() => {
-    replaceMock.mockReset();
+    replaceMock.mockReset().mockResolvedValue(true);
     useRouterMock.mockReturnValue({
       isReady: true,
       pathname: '/apps/ascii-art',
@@ -33,6 +33,29 @@ describe('AsciiArtApp panels and tabs', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    jest.useRealTimers();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('preserves a shared link and only updates it once for a burst of edits', () => {
+    jest.useFakeTimers();
+    window.history.replaceState(null, '', '/apps/ascii-art?t=Shared');
+    const router = { isReady: true, pathname: '/apps/ascii-art', query: { t: 'Shared' }, replace: replaceMock };
+    useRouterMock.mockReturnValue(router);
+    const { rerender } = render(<AsciiArtApp />);
+    const editor = screen.getByLabelText('ASCII input editor');
+    expect(editor).toHaveValue('Shared');
+    act(() => jest.advanceTimersByTime(500));
+    expect(replaceMock).not.toHaveBeenCalled();
+    fireEvent.change(editor, { target: { value: 'New' } });
+    fireEvent.change(editor, { target: { value: 'New link' } });
+    act(() => jest.advanceTimersByTime(500));
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    window.history.replaceState(null, '', '/apps/ascii-art?t=New%20link');
+    useRouterMock.mockReturnValue({ ...router, query: { t: 'New link' } });
+    rerender(<AsciiArtApp />);
+    act(() => jest.advanceTimersByTime(500));
+    expect(replaceMock).toHaveBeenCalledTimes(1);
   });
 
   it('renders grouped panels on the text tab', () => {
