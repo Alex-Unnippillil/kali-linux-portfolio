@@ -7,6 +7,27 @@ const change = (label: string, value: string) =>
 
 beforeEach(() => localStorage.clear());
 
+it('edits a restored task with numeric id zero and keeps identical IDs in other lists separate', () => {
+  localStorage.setItem('portfolio-tasks', JSON.stringify({
+    Today: [{ id: 0, title: 'Today task' }], Upcoming: [{ id: 0, title: 'Next task' }],
+  }));
+  render(<Todoist />);
+  const today = screen.getByRole('list', { name: 'Today' });
+  fireEvent.click(within(today).getByRole('button', { name: /edit/i }));
+  const edit = within(today).getByLabelText('Edit task title');
+  expect(screen.getAllByLabelText('Edit task title')).toHaveLength(1);
+  fireEvent.change(edit, { target: { value: 'Revised title' } });
+  fireEvent.keyDown(edit, { key: 'Enter' });
+  expect(screen.getByText('Revised title')).toBeVisible();
+  expect(screen.getByText('Next task')).toBeVisible();
+  fireEvent.keyDown(within(today).getByRole('listitem'), { key: 'ArrowRight' });
+  const upcoming = screen.getByRole('list', { name: 'Upcoming' });
+  const boxes = within(upcoming).getAllByRole('checkbox');
+  fireEvent.click(boxes[1]);
+  expect(boxes[0]).not.toBeChecked();
+  expect(boxes[1]).toBeChecked();
+});
+
 it('launches, moves, saves and restores a task without stealing keys from another app', () => {
   const { unmount } = render(<><Todoist /><button>Other app</button></>);
   const outside = screen.getByText('Other app');

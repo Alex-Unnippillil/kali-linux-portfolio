@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RRule } from 'rrule';
 import { parseRecurring } from '../../apps/todoist/utils/recurringParser';
+import { appendTasksCsv, exportTasksCsv } from '../../apps/todoist/utils/tasksCsv';
 
 const STORAGE_KEY = 'portfolio-tasks';
 
@@ -27,6 +28,10 @@ function localDay(date = new Date()) {
     String(date.getDate()).padStart(2, '0')].join('-');
 }
 
+function newTaskId() {
+  return globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + '-' + Math.random();
+}
+
 function parseGroups(text) {
   const value = JSON.parse(text);
   if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -41,12 +46,19 @@ function parseGroups(text) {
         task[key] == null || typeof task[key] === 'string'))) {
       throw new Error('Invalid task data');
     }
+    const seen = new Set();
+    for (const task of tasks) {
+      if (seen.has(String(task.id))) task.id = newTaskId();
+      seen.add(String(task.id));
+    }
   }
   return { ...initialGroups, ...value };
 }
 
 export default function Todoist() {
   const [groups, setGroups] = useState(initialGroups);
+  const latestGroups = useRef(initialGroups);
+  const pendingImport = useRef(null);
   const [animating, setAnimating] = useState('');
   const [form, setForm] = useState({
     title: '',
@@ -86,15 +98,22 @@ export default function Todoist() {
   useEffect(() => {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
-      if (data) setGroups(parseGroups(data));
+      if (data) {
+        latestGroups.current = parseGroups(data);
+        setGroups(latestGroups.current);
+      }
     } catch {
       storageBlocked.current = true;
       setStorageWarning('Could not read saved tasks. Changes are temporary. Export them before closing.');
     }
-    return () => clearTimeout(animationTimer.current);
+    return () => {
+      clearTimeout(animationTimer.current);
+      pendingImport.current?.abort();
+    };
   }, []);
 
   const updateGroups = (newGroups) => {
+    latestGroups.current = newGroups;
     setGroups(newGroups);
     if (storageBlocked.current) return;
     try {
@@ -127,7 +146,7 @@ export default function Todoist() {
   const handleDrop = (group) => (e) => {
     e.preventDefault();
     const { group: from, id, title } = dragged.current;
-    if (!id || from === group) return;
+    if (id == null || from === group) return;
     if (WIP_LIMITS[group] && groups[group].length >= WIP_LIMITS[group]) return;
     finalizeMove(moveTask(groups, from, group, id), title, group);
   };
@@ -143,7 +162,8 @@ export default function Todoist() {
     const index = newGroups[from].findIndex((t) => t.id === id);
     if (index > -1) {
       const [task] = newGroups[from].splice(index, 1);
-      newGroups[to].push(task);
+      const duplicate = newGroups[to].some(other => String(other.id) === String(task.id));
+      newGroups[to].push(duplicate ? { ...task, id: newTaskId() } : task);
     }
     return newGroups;
   };
@@ -151,7 +171,7 @@ export default function Todoist() {
   const handleDayDrop = (date) => (e) => {
     e.preventDefault();
     const { group, id, title } = dragged.current;
-    if (!id) return;
+    if (id == null) return;
     const newGroups = {
       ...groups,
       [group]: groups[group].map((t) =>
@@ -164,7 +184,7 @@ export default function Todoist() {
 
   const saveEditing = () => {
     const { id, group, title } = editingTask;
-    if (!id) return;
+    if (id == null) return;
     const newGroups = {
       ...groups,
       [group]: [...groups[group]],
@@ -286,7 +306,7 @@ export default function Todoist() {
     if (!form.title.trim() || (form.recurring.trim() && !schedule)) return;
     if (WIP_LIMITS.Today && groups.Today.length >= WIP_LIMITS.Today) return;
     const newTask = {
-      id: Date.now(),
+      id: newTaskId(),
       title: form.title.trim(),
       due: form.due || recurringPreview[0]?.toISOString().slice(0, 10),
       priority: form.priority,
@@ -411,7 +431,7 @@ export default function Todoist() {
       }
     }
     const newTask = {
-      id: Date.now(),
+      id: newTaskId(),
       title: title || quick,
       due,
       priority,
@@ -428,165 +448,53 @@ export default function Todoist() {
     setQuick('');
   };
 
-  const handleExport = () => {
+  const handleExport = (csv) => {
     try {
-      const blob = new Blob([JSON.stringify(groups)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
+      const body = csv ? exportTasksCsv(groups) : JSON.stringify(groups);
+      const type = csv ? 'text/csv;charset=utf-8' : 'application/json';
+      const url = URL.createObjectURL(new Blob([body], { type }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'tasks.json';
-      a.click();
-      URL.revokeObjectURL(url);
+      a.download = csv ? 'tasks.csv' : 'tasks.json';
+      try {
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      setError('');
     } catch {
       setError('Export failed. Check your browser download settings.');
     }
   };
 
-  const handleImport = (e) => {
+  const handleImport = (e, csv) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
+    pendingImport.current?.abort();
     const reader = new FileReader();
+    pendingImport.current = reader;
     reader.onload = () => {
       try {
-        const imported = parseGroups(reader.result);
-        if (Object.values(groups).some((tasks) => tasks.length)
+        const current = latestGroups.current;
+        const imported = csv
+          ? appendTasksCsv(current, reader.result, localDay())
+          : parseGroups(reader.result);
+        if (!csv && Object.values(current).some((tasks) => tasks.length)
           && !window.confirm('Replace your current tasks with the imported list?')) return;
         updateGroups(imported);
         setActiveProject('all');
         setError('');
       } catch {
-        setError('Invalid task file. Existing tasks are unchanged.');
+        setError(csv
+          ? 'Invalid CSV. Check the header, quotes, dates and task values. Existing tasks are unchanged.'
+          : 'Invalid task file. Existing tasks are unchanged.');
       }
     };
     reader.onerror = () => setError('Could not read the task file.');
-    reader.readAsText(file);
-  };
-
-  const handleExportCsv = () => {
-    try {
-      const header = ['title', 'due', 'priority', 'section', 'recurring'];
-      const rows = Object.values(groups)
-        .flat()
-        .map((t) => [
-          t.title,
-          t.due || '',
-          t.priority,
-          t.section || '',
-          t.recurring || '',
-        ]);
-      const csv = [header, ...rows]
-        .map((r) =>
-          r
-            .map((c) => `"${String(c).replace(/"/g, '""')}"`)
-            .join(',')
-        )
-        .join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'tasks.csv';
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      setError('Export failed. Check your browser download settings.');
-    }
-  };
-
-  const parseCsvLine = (line) => {
-    const result = [];
-    let current = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inQuotes) {
-        if (ch === '"') {
-          if (line[i + 1] === '"') {
-            current += '"';
-            i++;
-          } else {
-            inQuotes = false;
-          }
-        } else {
-          current += ch;
-        }
-      } else if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ',') {
-        result.push(current);
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-    result.push(current);
-    return result.map((c) => c.trim());
-  };
-
-  const handleImportCsv = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const text = String(reader.result || '');
-        const lines = text
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean);
-        if (lines.length < 2) throw new Error('Missing rows');
-        const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
-        const idx = {
-          title: headers.indexOf('title'),
-          due: headers.indexOf('due'),
-          priority: headers.indexOf('priority'),
-          section: headers.indexOf('section'),
-          recurring: headers.indexOf('recurring'),
-        };
-        const imported = lines.slice(1).map((line) => {
-          const cols = parseCsvLine(line);
-          if (!cols[idx.title]) throw new Error('Missing title');
-          let due = cols[idx.due] || '';
-          let recurring = cols[idx.recurring] || '';
-          let rrule;
-          if (recurring) {
-            const text = recurring.trim().toLowerCase();
-            const full = text.startsWith('every') ? text : `every ${text}`;
-            const parsed = parseRecurring(
-              full,
-              new Date(due || localDay())
-            );
-            rrule = parsed?.rrule;
-            if (!due && parsed?.preview[0]) {
-              due = parsed.preview[0].toISOString().split('T')[0];
-            }
-          }
-          return {
-            id: Date.now() + Math.random(),
-            title: cols[idx.title] || '',
-            due: due || undefined,
-            priority: cols[idx.priority] || 'medium',
-            section: cols[idx.section] || undefined,
-            recurring: recurring || undefined,
-            rrule,
-            completed: false,
-          };
-        });
-        const newGroups = {
-          ...groups,
-          Today: [...groups.Today, ...imported],
-        };
-        updateGroups(newGroups);
-        setError('');
-      } catch {
-        setError('Invalid CSV. Check the title column and each row.');
-      }
+    reader.onloadend = () => {
+      if (pendingImport.current === reader) pendingImport.current = null;
     };
-    reader.onerror = () => setError('Could not read the CSV file.');
     reader.readAsText(file);
   };
 
@@ -601,7 +509,7 @@ export default function Todoist() {
   };
 
   const renderTask = (group, task) => {
-    const isEditing = editingTask.id === task.id;
+    const isEditing = editingTask.group === group && editingTask.id === task.id;
     const today = localDay();
     let chipColor = 'bg-blue-100 text-blue-700';
     if (task.due) {
@@ -614,6 +522,7 @@ export default function Todoist() {
           tabIndex={0}
           draggable
           onDragStart={handleDragStart(group, task)}
+          onDragEnd={() => { dragged.current = { group: '', id: null, title: '' }; }}
           onKeyDown={handleKeyDown(group, task)}
           className="rounded shadow bg-white text-black flex items-center px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
           role="listitem"
@@ -971,15 +880,15 @@ export default function Todoist() {
           <button className="px-2 py-1 border rounded" onClick={() => setView('today')}>Today</button>
           <button className="px-2 py-1 border rounded" onClick={() => setView('upcoming')}>Upcoming</button>
           <button className="px-2 py-1 border rounded" onClick={() => setView('calendar')}>Calendar</button>
-          <button className="px-2 py-1 border rounded" onClick={handleExport}>Export</button>
-          <button className="px-2 py-1 border rounded" onClick={handleExportCsv}>Export CSV</button>
+          <button className="px-2 py-1 border rounded" onClick={() => handleExport(false)}>Export</button>
+          <button className="px-2 py-1 border rounded" onClick={() => handleExport(true)}>Export CSV</button>
           <label className="px-2 py-1 border rounded cursor-pointer">
             Import
-            <input aria-label="Import JSON" type="file" accept="application/json" onChange={handleImport} className="sr-only" />
+            <input aria-label="Import JSON" type="file" accept="application/json" onChange={(event) => handleImport(event, false)} className="sr-only" />
           </label>
           <label className="px-2 py-1 border rounded cursor-pointer">
             Import CSV
-            <input aria-label="Import CSV" type="file" accept="text/csv" onChange={handleImportCsv} className="sr-only" />
+            <input aria-label="Import CSV" type="file" accept="text/csv" onChange={(event) => handleImport(event, true)} className="sr-only" />
           </label>
         </div>
         <div className="flex flex-1 flex-wrap">

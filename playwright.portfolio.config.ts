@@ -28,13 +28,13 @@ export default defineConfig({
     {
       name: "webkit",
       testMatch:
-        /(?:saved-work|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/,
+        /(?:saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/,
       use: { ...devices["Desktop Safari"] },
     },
     {
       name: "firefox",
       testMatch:
-        /(?:saved-work|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/,
+        /(?:saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/,
       use: { ...devices["Desktop Firefox"] },
     },
   ],
