@@ -42,3 +42,9 @@ jobs:
           PGUSER: postgres
           PGDATABASE: postgres
         run: bash sql/tests/run-floorplan-rls.sh
+      - name: Check portfolio access on disposable PostgreSQL
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: psql -X --no-password -v ON_ERROR_STOP=1 -f sql/tests/portfolio.sql

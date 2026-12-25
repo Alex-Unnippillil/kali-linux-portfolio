@@ -1,5 +1,20 @@
 # Database security patches
 
+## Fresh portfolio project
+
+For the dedicated Kali Supabase project, apply [portfolio.sql](portfolio.sql)
+and [leaderboard.sql](leaderboard.sql) in the same transaction on an empty
+public schema. The scripts intentionally fail if a matching table already
+exists. These bootstrap scripts are separate from the incremental floorplan
+migration below. Do not provision floorplan tables in the portfolio project.
+
+The server can store contact messages, app events and scores. Visitors can
+read ranking fields and explicitly published notes. No browser role needs
+direct write access. Never expose server credentials in client settings.
+[The disposable test](tests/portfolio.sql) exercises both browser roles,
+service inserts and protection of unpublished notes inside a rolled-back
+transaction in CI. Never run test fixtures on Supabase.
+
 Database SQL and the canonical files in `supabase/migrations/` are applied
 separately from the application. GitHub Actions,
 Vercel builds, and GitHub Pages deployments do **not** apply them to Supabase.
