@@ -301,6 +301,7 @@
     "__tests__/trashState.test.ts",
     "__tests__/ubuntu.test.tsx",
     "__tests__/ubuntuApp.pointer.test.tsx",
+    "__tests__/videoGallery.test.tsx",
     "__tests__/volatilityApp.test.tsx",
     "__tests__/volatilityPluginBrowser.test.tsx",
     "__tests__/vscode.test.tsx",

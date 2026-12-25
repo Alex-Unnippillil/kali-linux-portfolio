@@ -1,91 +1,75 @@
 import { test, expect } from '@playwright/test';
 
-// Test that components gracefully handle missing OffscreenCanvas and PiP support
-
 test.describe('browser API fallbacks', () => {
-  test('falls back when OffscreenCanvas is unsupported', async ({ browser }) => {
-    const context = await browser.newContext();
-    await context.addInitScript(() => {
-      // @ts-ignore
-      delete window.OffscreenCanvas;
-    });
-    const page = await context.newPage();
-    let pageError: Error | undefined;
-    page.on('pageerror', (err) => (pageError = err));
+  test('renders and plays Car Racer when OffscreenCanvas is unsupported', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => { Reflect.deleteProperty(window, 'OffscreenCanvas'); });
+    await page.goto('/?app=car-racer');
 
-    await page.setContent('<div id="root"></div>');
-    const reactPath = require.resolve('react');
-    const reactDomPath = require.resolve('react-dom');
-    await page.addScriptTag({ path: reactPath.replace('index.js', 'umd/react.development.js') });
-    await page.addScriptTag({ path: reactDomPath.replace('index.js', 'umd/react-dom.development.js') });
-    await page.addScriptTag({ content: `
-      const { useRef, useEffect } = React;
-      function PerfOverlayTest() {
-        const ref = useRef(null);
-        useEffect(() => {
-          const canvas = ref.current;
-          if (!canvas) return;
-          if ('OffscreenCanvas' in window) {
-            canvas.dataset.mode = 'offscreen';
-          } else {
-            canvas.dataset.mode = 'fallback';
-          }
-        }, []);
-        return React.createElement('canvas', { id: 'perf', ref });
-      }
-      ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(PerfOverlayTest));
-    ` });
-
-    await page.waitForSelector('#perf');
-    const mode = await page.getAttribute('#perf', 'data-mode');
-    expect(mode).toBe('fallback');
-    expect(pageError).toBeUndefined();
-    await context.close();
+    const racer = page.locator('[id="car-racer"][data-window-state]');
+    const track = racer.getByLabel('Three-lane race track');
+    await expect(track).toBeVisible();
+    expect(await page.evaluate(() => 'OffscreenCanvas' in window)).toBe(false);
+    await racer.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect.poll(() => track.evaluate((canvas: HTMLCanvasElement) => {
+      const context = canvas.getContext('2d');
+      return context?.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3];
+    })).toBeGreaterThan(0);
+    await racer.getByRole('button', { name: 'Pause' }).click();
+    await expect(racer.getByText('Paused', { exact: true })).toBeVisible();
+    await racer.getByRole('button', { name: 'Resume' }).click();
+    await expect(racer.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    expect(errors).toEqual([]);
   });
 
-  test('hides PiP controls when Picture-in-Picture unsupported', async ({ browser }) => {
-    const context = await browser.newContext();
-    await context.addInitScript(() => {
+  test('retains native local video controls when PiP is unsupported', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
       Object.defineProperty(document, 'pictureInPictureEnabled', { value: false });
-      // @ts-ignore
-      delete HTMLVideoElement.prototype.requestPictureInPicture;
+      Object.defineProperty(window, 'documentPictureInPicture', { value: undefined });
+      Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestPictureInPicture');
     });
-    const page = await context.newPage();
-    let pageError: Error | undefined;
-    page.on('pageerror', (err) => (pageError = err));
+    await page.goto('/video-gallery');
+    const picker = page.getByLabel('Preview local video');
+    await expect(picker).toBeVisible();
 
-    await page.setContent('<div id="root"></div>');
-    const reactPath2 = require.resolve('react');
-    const reactDomPath2 = require.resolve('react-dom');
-    await page.addScriptTag({ path: reactPath2.replace('index.js', 'umd/react.development.js') });
-    await page.addScriptTag({ path: reactDomPath2.replace('index.js', 'umd/react-dom.development.js') });
-    await page.addScriptTag({ content: `
-      const { useRef, useEffect, useState } = React;
-      function VideoPlayerTest() {
-        const ref = useRef(null);
-        const [supported, setSupported] = useState(false);
-        useEffect(() => {
-          const video = ref.current;
-          setSupported(
-            !!document.pictureInPictureEnabled &&
-              !!video &&
-              typeof video.requestPictureInPicture === 'function'
-          );
-        }, []);
-        return React.createElement(
-          'div',
-          null,
-          React.createElement('video', { id: 'vid', ref }),
-          supported ? React.createElement('button', { id: 'pip' }, 'PiP') : null
-        );
+    // Produce a tiny silent clip in a format the current browser can encode.
+    const clip = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const context = canvas.getContext('2d')!;
+      const stream = canvas.captureStream(10);
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      const stopped = new Promise<void>(resolve => { recorder.onstop = () => resolve(); });
+      recorder.ondataavailable = event => chunks.push(event.data);
+      recorder.start();
+      for (const color of ['navy', 'blue', 'teal']) {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 32, 32);
+        await new Promise(resolve => setTimeout(resolve, 120));
       }
-      ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(VideoPlayerTest));
-    ` });
-
-    await page.waitForSelector('#vid');
-    const pipButton = await page.$('#pip');
-    expect(pipButton).toBeNull();
-    expect(pageError).toBeUndefined();
-    await context.close();
+      recorder.stop();
+      await stopped;
+      stream.getTracks().forEach(track => track.stop());
+      const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+      return { mimeType: chunks[0].type.split(';')[0], bytes: Array.from(bytes) };
+    });
+    await picker.setInputFiles({
+      name: `preview.${clip.mimeType.split('/')[1]}`,
+      mimeType: clip.mimeType,
+      buffer: Buffer.from(clip.bytes),
+    });
+    const video = page.locator('video');
+    await expect(video).toHaveAttribute('src', /^blob:/);
+    await expect(video).toBeVisible();
+    await expect(video).toHaveJSProperty('controls', true);
+    await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(32);
+    await expect(page.getByRole('button', { name: /PiP/i })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close video' }).click();
+    await expect(video).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 });

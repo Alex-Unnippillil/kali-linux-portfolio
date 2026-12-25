@@ -7,12 +7,14 @@ interface VideoPlayerProps {
   src: string;
   poster?: string;
   className?: string;
+  onError?: () => void;
 }
 
 const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
   src,
   poster,
   className = "",
+  onError,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const { open, close } = usePipPortal();
@@ -41,6 +43,7 @@ const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
     return () => {
       video?.removeEventListener("leavepictureinpicture", handleLeave);
       video?.removeEventListener("ended", handleEnd);
+      close();
     };
   }, [close]);
 
@@ -60,39 +63,26 @@ const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
     }
   };
 
-  // Listen for messages from the Doc-PiP window
-  useEffect(() => {
-    const handler = (e: MessageEvent) => {
-      if (!videoRef.current || e.data?.source !== "doc-pip") return;
-      const video = videoRef.current;
-      switch (e.data.type) {
-        case "toggle":
-          if (video.paused) video.play();
-          else video.pause();
-          break;
-        case "seek":
-          video.currentTime = Math.max(
-            0,
-            Math.min(video.duration || 0, video.currentTime + Number(e.data.delta || 0))
-          );
-          break;
-        case "volume":
-          video.volume = Math.max(0, Math.min(1, Number(e.data.value)));
-          break;
-        default:
-      }
-    };
-    window.addEventListener("message", handler);
-    return () => window.removeEventListener("message", handler);
-  }, []);
+  // React portals retain access to this player's refs, including when a
+  // browser falls back to rendering controls in the current window.
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => onError?.());
+    else video.pause();
+  };
+
+  const seek = (delta: number) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(video.duration)) return;
+    video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta));
+  };
 
   const openDocPip = async () => {
     if (!docPipSupported) return;
     const initialVolume = videoRef.current?.volume ?? 1;
     const DocPipControls: React.FC<{ initialVolume: number }> = ({ initialVolume }) => {
       const [vol, setVol] = useState(initialVolume);
-      const send = (msg: any) =>
-        window.opener?.postMessage({ source: "doc-pip", ...msg }, "*");
       return (
         <div
           style={{
@@ -105,11 +95,12 @@ const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
             alignItems: "center",
           }}
         >
-          <button onClick={() => send({ type: "toggle" })}>Play/Pause</button>
-          <button onClick={() => send({ type: "seek", delta: -5 })}>-5s</button>
-          <button onClick={() => send({ type: "seek", delta: 5 })}>+5s</button>
+          <button onClick={togglePlayback}>Play/Pause</button>
+          <button onClick={() => seek(-5)}>-5s</button>
+          <button onClick={() => seek(5)}>+5s</button>
           <input
             type="range"
+            aria-label="Volume"
             min={0}
             max={1}
             step={0.05}
@@ -117,7 +108,7 @@ const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
             onChange={(e) => {
               const v = parseFloat(e.target.value);
               setVol(v);
-              send({ type: "volume", value: v });
+              if (videoRef.current) videoRef.current.volume = v;
             }}
           />
         </div>
@@ -129,12 +120,12 @@ const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
 
   return (
     <div className={`relative ${className}`.trim()}>
-      <video ref={videoRef} src={src} poster={poster} controls className="w-full h-auto" />
+      <video aria-label="Video player" ref={videoRef} src={src} poster={poster} onError={onError} controls playsInline className="w-full h-auto max-h-[65vh]" />
       {pipSupported && (
         <button
           type="button"
           onClick={togglePiP}
-          className="absolute bottom-2 right-2 rounded bg-black bg-opacity-50 px-2 py-1 text-xs text-white"
+          className="absolute top-2 right-2 rounded bg-black bg-opacity-50 px-2 py-1 text-xs text-white"
         >
           {isPip ? "Exit PiP" : "PiP"}
         </button>
@@ -143,7 +134,7 @@ const VideoPlayerInner: React.FC<VideoPlayerProps> = ({
         <button
           type="button"
           onClick={openDocPip}
-          className="absolute bottom-2 right-16 rounded bg-black bg-opacity-50 px-2 py-1 text-xs text-white"
+          className="absolute top-2 right-16 rounded bg-black bg-opacity-50 px-2 py-1 text-xs text-white"
         >
           Doc-PiP
         </button>
