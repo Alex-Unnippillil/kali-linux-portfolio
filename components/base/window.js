@@ -2284,7 +2284,7 @@ export class Window extends Component {
                                 addFolder={this.props.id === "terminal" ? this.props.addFolder : null}
                                 openApp={this.props.openApp}
                                 context={this.props.context}
-                                windowMeta={{ windowId: this.props.id, isFocused: this.props.isFocused }} />)}
+                                windowMeta={{ windowId: this.props.id, isFocused: this.props.isFocused, isMinimized: this.props.minimized }} />)}
                     </div>
                 </Draggable >
             </>

@@ -3,12 +3,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 // Number of samples to keep in the timeline
 const MAX_POINTS = 60;
 
-const ResourceMonitor = () => {
+const ResourceMonitor = ({ windowMeta }) => {
   const cpuCanvas = useRef(null);
   const memCanvas = useRef(null);
   const fpsCanvas = useRef(null);
   const netCanvas = useRef(null);
-  const workerRef = useRef(null);
+  const [hidden, setHidden] = useState(false);
 
   const dataRef = useRef({ cpu: [], mem: [], fps: [], net: [] });
   const displayRef = useRef({ cpu: [], mem: [], fps: [], net: [] });
@@ -17,6 +17,7 @@ const ResourceMonitor = () => {
   const THROTTLE_MS = 1000;
 
   const [paused, setPaused] = useState(false);
+  const suspended = paused || hidden || windowMeta?.isMinimized;
   const [stress, setStress] = useState(false);
   const [fps, setFps] = useState(0);
   const [themeTokens, setThemeTokens] = useState(() => ({
@@ -33,100 +34,6 @@ const ResourceMonitor = () => {
 
   useEffect(() => () => cancelAnimationFrame(animRef.current), []);
 
-  // Spawn worker for network speed tests
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof Worker !== 'function') return;
-    workerRef.current = new Worker(
-      new URL('./speedtest.worker.js', import.meta.url),
-    );
-    workerRef.current.onmessage = (e) => {
-      const { speed } = e.data || {};
-      pushSample('net', speed);
-      scheduleDraw();
-    };
-    workerRef.current.postMessage({ type: 'start' });
-    return () => workerRef.current?.terminate();
-  }, [scheduleDraw]);
-
-  useEffect(() => {
-    if (workerRef.current) {
-      workerRef.current.postMessage({ type: paused ? 'stop' : 'start' });
-    }
-  }, [paused]);
-
-  // Sampling loop using requestAnimationFrame
-  useEffect(() => {
-    let raf;
-    let lastFrame = performance.now();
-    let lastSample = performance.now();
-
-    const sample = (now) => {
-      const dt = now - lastFrame;
-      lastFrame = now;
-      const currentFps = 1000 / dt;
-      if (!paused) setFps(currentFps);
-
-      if (!paused && now - lastSample >= 1000) {
-        const target = 1000 / 60; // 60 FPS ideal frame time
-        const cpu = Math.min(100, Math.max(0, ((dt - target) / target) * 100));
-        let mem = 0;
-        if (performance && performance.memory) {
-          const { usedJSHeapSize, totalJSHeapSize } = performance.memory;
-          mem = (usedJSHeapSize / totalJSHeapSize) * 100;
-        }
-        pushSample('cpu', cpu);
-        pushSample('mem', mem);
-        pushSample('fps', currentFps);
-        scheduleDraw();
-        lastSample = now;
-      }
-      raf = requestAnimationFrame(sample);
-    };
-    raf = requestAnimationFrame(sample);
-    return () => cancelAnimationFrame(raf);
-  }, [paused, scheduleDraw]);
-
-  // Stress test animation – many moving windows
-  useEffect(() => {
-    let raf;
-    const animate = () => {
-      if (stress && !paused) {
-        const rect = containerRef.current?.getBoundingClientRect();
-        stressWindows.current.forEach((w, i) => {
-          w.x += w.vx;
-          w.y += w.vy;
-          if (rect) {
-            if (w.x < 0 || w.x > rect.width - 20) w.vx *= -1;
-            if (w.y < 0 || w.y > rect.height - 20) w.vy *= -1;
-          }
-          const el = stressEls.current[i];
-          if (el) el.style.transform = `translate(${w.x}px, ${w.y}px)`;
-        });
-      }
-      raf = requestAnimationFrame(animate);
-    };
-    raf = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(raf);
-  }, [stress, paused]);
-
-  // Create or clear stress windows when toggled
-  useEffect(() => {
-    if (stress) {
-      const rect = containerRef.current?.getBoundingClientRect();
-      const width = rect?.width || 300;
-      const height = rect?.height || 200;
-      stressWindows.current = Array.from({ length: 40 }, () => ({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        vx: (Math.random() - 0.5) * 4,
-        vy: (Math.random() - 0.5) * 4,
-      }));
-    } else {
-      stressWindows.current = [];
-      stressEls.current = [];
-    }
-  }, [stress]);
-
   const pushSample = (key, value) => {
     const arr = dataRef.current[key];
     arr.push(value);
@@ -135,17 +42,17 @@ const ResourceMonitor = () => {
 
   const drawCharts = useCallback(
     (dataset = dataRef.current) => {
-      drawChart(cpuCanvas.current, dataset.cpu, themeTokens.cpu, themeTokens.label, 'CPU %', 100);
-      drawChart(memCanvas.current, dataset.mem, themeTokens.mem, themeTokens.label, 'Memory %', 100);
-      drawChart(fpsCanvas.current, dataset.fps, themeTokens.fps, themeTokens.label, 'FPS', 120);
-      drawChart(netCanvas.current, dataset.net, themeTokens.net, themeTokens.label, 'Mbps', 100);
+      drawChart(cpuCanvas.current, dataset.cpu, themeTokens.cpu, themeTokens.label, 'Frame loss vs 60 Hz (%)', 100);
+      drawChart(memCanvas.current, dataset.mem, themeTokens.mem, themeTokens.label, 'JS heap (%)', 100);
+      drawChart(fpsCanvas.current, dataset.fps, themeTokens.fps, themeTokens.label, 'FPS', 250);
+      drawChart(netCanvas.current, dataset.net, themeTokens.net, themeTokens.label, 'Page traffic (Mbps)', 100);
     },
     [themeTokens],
   );
 
   const animateCharts = useCallback(() => {
     const from = { ...displayRef.current };
-    const to = { ...dataRef.current };
+    const to = Object.fromEntries(Object.entries(dataRef.current).map(([k, v]) => [k, v.slice()]));
     const start = performance.now();
     const duration = 300;
 
@@ -193,18 +100,100 @@ const ResourceMonitor = () => {
   }, []);
 
   useEffect(() => {
-    scheduleDraw();
-  }, [scheduleDraw]);
+    if (!suspended) drawCharts();
+  }, [drawCharts, suspended]);
+
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+
+  useEffect(() => {
+    if (suspended) {
+      cancelAnimationFrame(animRef.current);
+      return;
+    }
+    let raf;
+    let lastSample = performance.now();
+    let frames = 0;
+    let bytes = 0;
+    // Measure actual resource transfers without downloading a synthetic
+    // payload in the background. Cross-origin timings may be redacted.
+    const observer = typeof PerformanceObserver !== 'undefined' &&
+      PerformanceObserver.supportedEntryTypes?.includes('resource')
+      ? new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) bytes += entry.transferSize || 0;
+      }) : null;
+    observer?.observe({ entryTypes: ['resource'] });
+    const sample = (now) => {
+      frames++;
+      const elapsed = now - lastSample;
+      if (elapsed >= 1000) {
+        const rate = frames * 1000 / elapsed;
+        setFps(rate);
+        pushSample('cpu', Math.max(0, (1 - rate / 60) * 100));
+        const heap = performance.memory;
+        if (heap?.totalJSHeapSize > 0) pushSample('mem', heap.usedJSHeapSize / heap.totalJSHeapSize * 100);
+        pushSample('fps', rate);
+        if (observer) pushSample('net', bytes * 8 / elapsed / 1000);
+        scheduleDraw();
+        lastSample = now;
+        frames = 0;
+        bytes = 0;
+      }
+      raf = requestAnimationFrame(sample);
+    };
+    raf = requestAnimationFrame(sample);
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [suspended, scheduleDraw]);
+
+  useEffect(() => {
+    if (!stress || suspended) return;
+    let raf;
+    let previous = performance.now();
+    const animate = (now) => {
+      const dt = Math.min(0.05, Math.max(0, now - previous) / 1000);
+      previous = now;
+      const rect = containerRef.current.getBoundingClientRect();
+      const maxX = Math.max(0, rect.width - 32);
+      const maxY = Math.max(0, rect.height - 24);
+      stressWindows.current.forEach((w, i) => {
+        w.x = Math.min(maxX, Math.max(0, w.x + w.vx * dt));
+        w.y = Math.min(maxY, Math.max(0, w.y + w.vy * dt));
+        if (w.x === 0 || w.x === maxX) w.vx *= -1;
+        if (w.y === 0 || w.y === maxY) w.vy *= -1;
+        const el = stressEls.current[i];
+        if (el) el.style.transform = `translate(${w.x}px, ${w.y}px)`;
+      });
+      raf = requestAnimationFrame(animate);
+    };
+    raf = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(raf);
+  }, [stress, suspended]);
 
   const togglePause = () => setPaused((p) => !p);
-  const toggleStress = () => setStress((s) => !s);
+  const toggleStress = () => {
+    const { width, height } = containerRef.current.getBoundingClientRect();
+    stressWindows.current = stress ? [] : Array.from({ length: 40 }, () => ({
+      x: Math.random() * Math.max(0, width - 32),
+      y: Math.random() * Math.max(0, height - 24),
+      vx: (Math.random() - 0.5) * 240,
+      vy: (Math.random() - 0.5) * 240,
+    }));
+    setStress(!stress);
+  };
 
   return (
     <div
       ref={containerRef}
       className="relative h-full w-full flex flex-col bg-[color:var(--kali-panel)] text-white font-ubuntu overflow-hidden"
     >
-      <div className="p-2 flex gap-2 items-center">
+      <div className="p-2 flex flex-wrap gap-2 items-center">
         <button
           onClick={togglePause}
           className="px-3 py-1.5 rounded border border-[color:var(--kali-panel-border)] bg-kali-control text-kali-inverse font-semibold transition-colors hover:bg-kali-control/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-control focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
@@ -219,22 +208,22 @@ const ResourceMonitor = () => {
         </button>
         <span className="ml-auto text-sm">FPS: {fps.toFixed(1)}</span>
       </div>
-      <div className="flex flex-1 items-center justify-evenly gap-4 p-4">
+      <div className="grid min-h-0 flex-1 items-center gap-3 overflow-auto p-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))' }}>
         <canvas
           ref={cpuCanvas}
           width={300}
           height={100}
           role="img"
-          aria-label="CPU usage chart"
-          className="rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
+          aria-label="Frame loss chart"
+          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
         />
         <canvas
           ref={memCanvas}
           width={300}
           height={100}
           role="img"
-          aria-label="Memory usage chart"
-          className="rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
+          aria-label="JavaScript heap chart"
+          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
         />
         <canvas
           ref={fpsCanvas}
@@ -242,15 +231,15 @@ const ResourceMonitor = () => {
           height={100}
           role="img"
           aria-label="FPS chart"
-          className="rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
+          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
         />
         <canvas
           ref={netCanvas}
           width={300}
           height={100}
           role="img"
-          aria-label="Network speed chart"
-          className="rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
+          aria-label="Page traffic chart"
+          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
         />
       </div>
       {stressWindows.current.map((_, i) => (
@@ -283,10 +272,10 @@ function drawChart(canvas, values, strokeColor, labelColor, label, maxVal) {
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  const latest = values[values.length - 1] || 0;
+  const latest = values.at(-1);
   ctx.fillStyle = labelColor;
   ctx.font = '12px sans-serif';
-  ctx.fillText(`${label}: ${latest.toFixed(1)}`, 4, 12);
+  ctx.fillText(`${label}: ${latest == null ? 'N/A' : latest.toFixed(1)}`, 4, 12);
 }
 
 export default ResourceMonitor;
