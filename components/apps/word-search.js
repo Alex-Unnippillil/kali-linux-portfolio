@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import seedrandom from "seedrandom";
+import usePersistentState from "../../hooks/usePersistentState";
 import useOPFS from "../../hooks/useOPFSJson";
 import { copyToClipboard } from "../../utils/clipboard";
 
@@ -8,6 +9,9 @@ const CELL_SIZE = 32;
 const GAP_SIZE = 4; // grid gap-1 in pixels
 
 const DEFAULT_LISTS = {
+  animales: { language: "es", words: ["GATO", "PERRO", "LEON", "CABALLO", "RANA", "MONO", "OSO", "ZORRO"] },
+  animaux: { language: "fr", words: ["CHAT", "CHIEN", "LION", "CHEVAL", "SINGE", "OURS", "RENARD", "TIGRE"] },
+  tiere: { language: "de", words: ["KATZE", "HUND", "FUCHS", "PFERD", "AFFE", "HASE", "TIGER", "WOLF"] },
   tech: {
     language: "en",
     words: [
@@ -97,12 +101,12 @@ export const parseWordSearchPermalink = (urlOrQuery) => {
   if (seed) parsed.seed = seed;
 
   const difficulty = params.get("difficulty");
-  if (difficulty && DIFFICULTIES[difficulty]) {
+  if (difficulty && Object.hasOwn(DIFFICULTIES, difficulty)) {
     parsed.difficulty = difficulty;
   }
 
   const language = params.get("lang");
-  if (language && ALPHABETS[language]) {
+  if (language && Object.hasOwn(ALPHABETS, language)) {
     parsed.language = language;
   }
 
@@ -139,33 +143,9 @@ export const parseWordSearchPermalink = (urlOrQuery) => {
   return parsed;
 };
 
-const usePersistentState = (key, initial) => {
-  const [state, setState] = useState(() => {
-    if (typeof window !== "undefined") {
-      const stored = window.localStorage.getItem(key);
-      if (stored) {
-        try {
-          return JSON.parse(stored);
-        } catch {
-          // ignore parse errors
-        }
-      }
-    }
-    return typeof initial === "function" ? initial() : initial;
-  });
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(key, JSON.stringify(state));
-    }
-  }, [key, state]);
-
-  return [state, setState];
-};
-
 const pickWords = (count, list, rng, lists, language) => {
   let pool;
-  if (list && lists[list]) {
+  if (list && Object.hasOwn(lists, list) && lists[list]?.language === language) {
     pool = lists[list].words;
   } else {
     const available = Object.values(lists).filter(
@@ -174,7 +154,12 @@ const pickWords = (count, list, rng, lists, language) => {
     const chosen = available[Math.floor(rng() * available.length)]?.words || [];
     pool = chosen;
   }
-  return [...pool].sort(() => rng() - 0.5).slice(0, count);
+  const shuffled = [...pool];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled.slice(0, count);
 };
 const randomLetter = (rng, alphabet) =>
   alphabet[Math.floor(rng() * alphabet.length)];
@@ -205,25 +190,19 @@ export const generatePuzzle = (
   const grid = Array.from({ length: size }, () => Array(size).fill(""));
   const placements = {};
 
-  words.forEach((word) => {
+  new Set(words).forEach((word) => {
+    if (!word || word.length > size) return;
     let placed = false;
     for (let attempt = 0; attempt < 100 && !placed; attempt++) {
       const dirs = diagonals ? ALL_DIRECTIONS : ORTHO_DIRECTIONS;
       const dir = dirs[Math.floor(rng() * dirs.length)];
-      const maxRow =
-        dir.dy > 0
-          ? size - word.length
-          : dir.dy < 0
-            ? word.length - 1
-            : size - 1;
-      const maxCol =
-        dir.dx > 0
-          ? size - word.length
-          : dir.dx < 0
-            ? word.length - 1
-            : size - 1;
-      const row = Math.floor(rng() * (maxRow + 1));
-      const col = Math.floor(rng() * (maxCol + 1));
+      // For a negative direction the first letter needs room before it.
+      const origin = (delta) => {
+        const span = Math.abs(delta) * (word.length - 1);
+        return (delta < 0 ? span : 0) + Math.floor(rng() * (size - span));
+      };
+      const row = origin(dir.dy);
+      const col = origin(dir.dx);
 
       let fits = true;
       for (let i = 0; i < word.length; i++) {
@@ -253,7 +232,7 @@ export const generatePuzzle = (
     }
   }
 
-  return { grid, placements, words };
+  return { grid, placements, words: Object.keys(placements) };
 };
 
 const getPath = (start, end) => {
@@ -272,7 +251,8 @@ const getPath = (start, end) => {
   return path;
 };
 
-const WordSearch = () => {
+const WordSearch = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const [difficulty, setDifficulty] = usePersistentState(
     "wordsearch-difficulty",
     "easy",
@@ -293,7 +273,7 @@ const WordSearch = () => {
     {},
   );
   const allLists = { ...DEFAULT_LISTS, ...customLists };
-  const { size: SIZE } = DIFFICULTIES[difficulty];
+  const { size: SIZE } = DIFFICULTIES[difficulty] || DIFFICULTIES.easy;
   const [bestTimes, setBestTimes] = usePersistentState(
     "wordsearch-best-times",
     {},
@@ -322,7 +302,8 @@ const WordSearch = () => {
   const [foundWords, setFoundWords] = useState([]);
   const [foundCells, setFoundCells] = useState([]);
   const [time, setTime] = useState(challenge ? timeLimit : 0);
-  const [paused, setPaused] = useState(false);
+  const [manualPause, setPaused] = useState(false);
+  const paused = manualPause || !isFocused;
   const [start, setStart] = useState(null);
   const [end, setEnd] = useState(null);
   const [selecting, setSelecting] = useState(false);
@@ -335,7 +316,14 @@ const WordSearch = () => {
   const [shareFallbackUrl, setShareFallbackUrl] = useState("");
   const timerRef = useRef(null);
   const gridRef = useRef(null);
-  const skipNextAutoResetRef = useRef(false);
+  const hintTimer = useRef(null);
+  const winTimer = useRef(null);
+  const activeSeed = useRef(seed);
+
+  useEffect(() => () => {
+    clearTimeout(hintTimer.current);
+    clearTimeout(winTimer.current);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -351,8 +339,7 @@ const WordSearch = () => {
       typeof window !== "undefined"
         ? parseWordSearchPermalink(window.location.search)
         : {};
-    skipNextAutoResetRef.current = true;
-    reset({ failed: true, ...parsed, seed: parsed.seed || seed });
+    reset({ failed: false, ...parsed, seed: parsed.seed || seed });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listsReady]);
 
@@ -376,7 +363,7 @@ const WordSearch = () => {
   };
 
   useEffect(() => {
-    if (!paused) {
+    if (!paused && words.length) {
       timerRef.current = setInterval(
         () => setTime((t) => (challenge ? t - 1 : t + 1)),
         1000,
@@ -385,10 +372,10 @@ const WordSearch = () => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [paused, challenge]);
+  }, [paused, challenge, words.length]);
 
   useEffect(() => {
-    if (challenge && time <= 0) {
+    if (challenge && time <= 0 && words.length && !paused) {
       setStreak(0);
       reset({ failed: true });
     }
@@ -398,15 +385,16 @@ const WordSearch = () => {
   useEffect(() => {
     if (words.length && foundWords.length === words.length) {
       setPaused(true);
+      const elapsed = challenge ? timeLimit - time : time;
       setBestTimes((bt) => {
         const best = bt[difficulty];
-        if (!best || time < best) {
-          return { ...bt, [difficulty]: time };
+        if (best === undefined || elapsed < best) {
+          return { ...bt, [difficulty]: elapsed };
         }
         return bt;
       });
       setStreak((s) => s + 1);
-      setTimeout(() => reset({ failed: false }), 500);
+      winTimer.current = setTimeout(() => reset({ failed: false }), 1500);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [foundWords, words, time, difficulty, setBestTimes]);
@@ -421,7 +409,8 @@ const WordSearch = () => {
   useEffect(() => {
     if (!lassos.length || prefersReducedMotion.current) return;
     const poly = polyRefs.current[lassos.length - 1];
-    if (!poly) return;
+    if (!poly?.getTotalLength) return;
+    let frame;
     const length = poly.getTotalLength();
     poly.style.strokeDasharray = length;
     poly.style.strokeDashoffset = length;
@@ -430,20 +419,11 @@ const WordSearch = () => {
       if (begin === undefined) begin = ts;
       const progress = Math.min((ts - begin) / 600, 1);
       poly.style.strokeDashoffset = length * (1 - progress);
-      if (progress < 1) requestAnimationFrame(animate);
+      if (progress < 1) frame = requestAnimationFrame(animate);
     };
-    requestAnimationFrame(animate);
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
   }, [lassos]);
-
-  useEffect(() => {
-    if (!listsReady) return;
-    if (skipNextAutoResetRef.current) {
-      skipNextAutoResetRef.current = false;
-      return;
-    }
-    reset({ failed: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [difficulty, listName, challenge, timeLimit, language, listsReady]);
 
   const handleMouseDown = (r, c) => {
     if (paused) return;
@@ -461,7 +441,10 @@ const WordSearch = () => {
     if (selection.length && !paused) {
       const letters = selection.map(([r, c]) => grid[r][c]).join("");
       const reverse = letters.split("").reverse().join("");
-      const match = words.find((w) => w === letters || w === reverse);
+      const isDiagonal = selection.length > 1 && selection[0][0] !== selection[1][0]
+        && selection[0][1] !== selection[1][1];
+      const match = (diagonals || !isDiagonal)
+        && words.find((w) => w === letters || w === reverse);
       if (match && !foundWords.includes(match)) {
         setFoundWords([...foundWords, match]);
         setFoundCells([...foundCells, ...selection]);
@@ -481,8 +464,8 @@ const WordSearch = () => {
     if (paused) return;
     const touch = e.touches[0];
     const rect = gridRef.current.getBoundingClientRect();
-    const c = Math.floor((touch.clientX - rect.left) / (CELL_SIZE + GAP_SIZE));
-    const r = Math.floor((touch.clientY - rect.top) / (CELL_SIZE + GAP_SIZE));
+    const c = Math.floor(((touch.clientX - rect.left) / rect.width) * SIZE);
+    const r = Math.floor(((touch.clientY - rect.top) / rect.height) * SIZE);
     if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) {
       handleMouseDown(r, c);
     }
@@ -493,8 +476,8 @@ const WordSearch = () => {
     if (paused || !selecting) return;
     const touch = e.touches[0];
     const rect = gridRef.current.getBoundingClientRect();
-    const c = Math.floor((touch.clientX - rect.left) / (CELL_SIZE + GAP_SIZE));
-    const r = Math.floor((touch.clientY - rect.top) / (CELL_SIZE + GAP_SIZE));
+    const c = Math.floor(((touch.clientX - rect.left) / rect.width) * SIZE);
+    const r = Math.floor(((touch.clientY - rect.top) / rect.height) * SIZE);
     if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) {
       handleMouseEnter(r, c);
     }
@@ -505,7 +488,7 @@ const WordSearch = () => {
     handleMouseUp();
   };
 
-  const useHint = () => {
+  const showHint = () => {
     const remaining = words.filter((w) => !foundWords.includes(w));
     if (!remaining.length) return;
     const word = remaining[Math.floor(Math.random() * remaining.length)];
@@ -517,20 +500,29 @@ const WordSearch = () => {
       cells.push([r, c]);
     }
     setHintCells(cells);
-    setTimeout(() => setHintCells([]), 1000);
+    clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setHintCells([]), 1000);
   };
 
-  const addList = () => {
+  const addList = async () => {
     if (!newListName.trim() || !newListWords.trim()) return;
-    const wordsArr = newListWords
-      .split(",")
-      .map((w) => w.trim().toUpperCase())
-      .filter(Boolean);
-    if (!wordsArr.length) return;
-    setCustomLists({
+    const name = newListName.trim();
+    const wordsArr = [...new Set(newListWords.split(",")
+      .map((w) => cleanWordToken(w, ALPHABETS[newListLang]))
+      .filter(Boolean))];
+    if (!wordsArr.length || wordsArr.some((word) => word.length > SIZE)) {
+      setAnnouncement(`Use words with 1 to ${SIZE} letters.`);
+      return;
+    }
+    if (Object.hasOwn(DEFAULT_LISTS, name) || name === "random") {
+      setAnnouncement("Choose another list name.");
+      return;
+    }
+    const saved = await setCustomLists({
       ...customLists,
-      [newListName]: { language: newListLang, words: wordsArr },
+      [name]: { language: newListLang, words: wordsArr },
     });
+    setAnnouncement(saved ? `Saved ${name}. Select it in Word list.` : `${name} is available for this session only.`);
     setNewListName("");
     setNewListWords("");
   };
@@ -538,7 +530,8 @@ const WordSearch = () => {
   const share = () => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    url.searchParams.set("seed", seed);
+    url.searchParams.set("seed", activeSeed.current);
+    if (!url.pathname.includes("/apps/word_search")) url.searchParams.set("app", "word-search");
     url.searchParams.set("difficulty", difficulty);
     url.searchParams.set("diagonals", diagonals ? "1" : "0");
     url.searchParams.set("challenge", challenge ? "1" : "0");
@@ -575,12 +568,10 @@ const WordSearch = () => {
       wordsOverride,
     } = options;
 
-    const effectiveDifficulty =
-      difficultyOverride && DIFFICULTIES[difficultyOverride]
-        ? difficultyOverride
-        : difficulty;
+    const requestedDifficulty = difficultyOverride ?? difficulty;
+    const effectiveDifficulty = Object.hasOwn(DIFFICULTIES, requestedDifficulty) ? requestedDifficulty : "easy";
     const effectiveLanguage =
-      languageOverride && ALPHABETS[languageOverride] ? languageOverride : language;
+      Object.hasOwn(ALPHABETS, languageOverride ?? language) ? languageOverride ?? language : "en";
     const effectiveChallenge =
       challengeOverride !== undefined ? challengeOverride : challenge;
     const effectiveTimeLimit =
@@ -590,18 +581,21 @@ const WordSearch = () => {
     const requestedListName =
       listNameOverride !== undefined ? listNameOverride : listName;
     const effectiveListName =
-      requestedListName === "random" || allLists[requestedListName]
+      requestedListName === "random" || allLists[requestedListName]?.language === effectiveLanguage
         ? requestedListName
         : "random";
     const { size: effectiveSize, count: effectiveWordCount } =
       DIFFICULTIES[effectiveDifficulty] || DIFFICULTIES.easy;
 
     const s = seedOverride || Math.random().toString(36).slice(2, 10);
+    clearTimeout(winTimer.current);
+    clearTimeout(hintTimer.current);
+    activeSeed.current = s;
     setSeed(s);
-    if (difficultyOverride && difficultyOverride !== difficulty) {
+    if (effectiveDifficulty !== difficulty) {
       setDifficulty(effectiveDifficulty);
     }
-    if (languageOverride && effectiveLanguage !== language) {
+    if (effectiveLanguage !== language) {
       setLanguage(effectiveLanguage);
     }
     if (challengeOverride !== undefined && effectiveChallenge !== challenge) {
@@ -613,7 +607,7 @@ const WordSearch = () => {
     if (diagonalsOverride !== undefined && effectiveDiagonals !== diagonals) {
       setDiagonals(effectiveDiagonals);
     }
-    if (listNameOverride !== undefined && effectiveListName !== listName) {
+    if (effectiveListName !== listName) {
       setListName(effectiveListName);
     }
 
@@ -624,20 +618,22 @@ const WordSearch = () => {
         : pickWords(
             effectiveWordCount,
             effectiveListName === "random" ? undefined : effectiveListName,
-            rng,
+            seedrandom(`list:${s}`),
             allLists,
             effectiveLanguage,
           );
 
-    setPuzzle(
-      generatePuzzle(
-        effectiveSize,
-        chosenWords,
-        rng,
-        ALPHABETS[effectiveLanguage] || ALPHABETS.en,
-        effectiveDiagonals,
-      ),
+    const next = generatePuzzle(
+      effectiveSize,
+      chosenWords,
+      rng,
+      ALPHABETS[effectiveLanguage] || ALPHABETS.en,
+      effectiveDiagonals,
     );
+    setPuzzle(next);
+    setAnnouncement(next.words.length
+      ? ""
+      : "No words fit this grid. Select a different list or difficulty.");
     setFoundWords([]);
     setFoundCells([]);
     setTime(effectiveChallenge ? effectiveTimeLimit : 0);
@@ -647,24 +643,27 @@ const WordSearch = () => {
     setSelection([]);
     setLassos([]);
     polyRefs.current = [];
-    setAnnouncement("");
+    setSelecting(false);
     setPaused(false);
     if (failed) setStreak(0);
   }
 
   return (
-    <div className="h-full w-full flex items-start justify-center bg-ub-cool-grey text-white p-4 select-none">
-      <div className="flex">
+    <div className="h-full w-full overflow-auto bg-ub-cool-grey text-white p-3 select-none">
+      <div className="flex flex-wrap items-start justify-center gap-4">
         <div
-          className="relative mr-4"
-          style={{ width: GRID_PIXELS, height: GRID_PIXELS }}
+          className="relative aspect-square max-w-full"
+          style={{ width: GRID_PIXELS }}
           onMouseLeave={handleMouseUp}
         >
           <div
             ref={gridRef}
-            className="grid gap-1"
+            role="group"
+            aria-label="Letter grid"
+            className="grid h-full w-full gap-px"
             style={{
-              gridTemplateColumns: `repeat(${SIZE}, 2rem)`,
+              gridTemplateColumns: `repeat(${SIZE}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${SIZE}, minmax(0, 1fr))`,
               touchAction: "none",
             }}
             onTouchStart={handleTouchStart}
@@ -689,7 +688,7 @@ const WordSearch = () => {
                     onMouseDown={() => handleMouseDown(r, c)}
                     onMouseEnter={() => handleMouseEnter(r, c)}
                     onMouseUp={handleMouseUp}
-                    className={`h-8 w-8 flex items-center justify-center border border-gray-600 cursor-pointer ${
+                    className={`flex items-center justify-center border border-gray-600 cursor-pointer ${
                       isFound
                         ? "bg-green-600"
                         : isHint
@@ -707,13 +706,14 @@ const WordSearch = () => {
           </div>
           <svg
             className="absolute top-0 left-0 pointer-events-none"
-            width={GRID_PIXELS}
-            height={GRID_PIXELS}
+            width="100%"
+            height="100%"
+            viewBox={`0 0 ${GRID_PIXELS} ${GRID_PIXELS}`}
           >
             {lassos.map((l, i) => (
               <polyline
                 key={l.word}
-                ref={(el) => (polyRefs.current[i] = el)}
+                ref={(el) => { polyRefs.current[i] = el; }}
                 points={l.path
                   .map(
                     ([r, c]) =>
@@ -730,7 +730,7 @@ const WordSearch = () => {
             ))}
           </svg>
         </div>
-        <div className="flex flex-col w-48">
+        <div className="flex min-w-0 flex-col w-60 max-w-full">
           <div className="mb-2">
             <div>
               Time: {time}s{" "}
@@ -754,10 +754,14 @@ const WordSearch = () => {
               </div>
             ))}
           </div>
+          <p role="status" className="mb-2 text-sm text-amber-200">
+            {words.length > 0 && foundWords.length === words.length ? "Puzzle solved!" : announcement}
+          </p>
           <div className="flex flex-col gap-2">
             <button
               className="px-4 py-1 bg-gray-700 hover:bg-gray-600"
-              onClick={useHint}
+              onClick={showHint}
+              disabled={paused || !words.length}
             >
               Hint
             </button>
@@ -771,7 +775,7 @@ const WordSearch = () => {
               className="px-4 py-1 bg-gray-700 hover:bg-gray-600"
               onClick={() => setPaused((p) => !p)}
             >
-              {paused ? "Resume" : "Pause"}
+              {manualPause ? "Resume" : "Pause"}
             </button>
             <button
               className="px-4 py-1 bg-gray-700 hover:bg-gray-600"
@@ -797,7 +801,7 @@ const WordSearch = () => {
                 type="checkbox"
                 checked={challenge}
                 aria-label="Timed mode"
-                onChange={(e) => setChallenge(e.target.checked)}
+                onChange={(e) => reset({ challenge: e.target.checked })}
               />
               <span>Timed Mode</span>
             </label>
@@ -805,7 +809,8 @@ const WordSearch = () => {
               <select
                 className="px-2 py-1 text-black"
                 value={timeLimit}
-                onChange={(e) => setTimeLimit(Number(e.target.value))}
+                aria-label="Time limit"
+                onChange={(e) => reset({ timeLimit: Number(e.target.value) })}
               >
                 <option value={60}>60s</option>
                 <option value={120}>120s</option>
@@ -814,7 +819,7 @@ const WordSearch = () => {
             )}
             <div className="flex gap-1">
               <input
-                className="px-2 py-1 text-black flex-1"
+                className="min-w-0 px-2 py-1 text-black flex-1"
                 value={seed}
                 aria-label="Puzzle seed"
                 onChange={(e) => setSeed(e.target.value)}
@@ -851,7 +856,8 @@ const WordSearch = () => {
             <select
               className="px-2 py-1 text-black"
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              aria-label="Language"
+              onChange={(e) => reset({ language: e.target.value, listName: "random" })}
             >
               <option value="en">English</option>
               <option value="es">Spanish</option>
@@ -860,11 +866,11 @@ const WordSearch = () => {
             </select>
             <select
               className="px-2 py-1 text-black"
+              aria-label="Word list"
               value={listName}
               onChange={(e) => {
-                setListName(e.target.value);
-                const l = allLists[e.target.value];
-                if (l?.language) setLanguage(l.language);
+                const name = e.target.value;
+                reset({ listName: name, language: allLists[name]?.language ?? language });
               }}
             >
               <option value="random">Random List</option>
@@ -877,7 +883,8 @@ const WordSearch = () => {
             <select
               className="px-2 py-1 text-black"
               value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value)}
+              aria-label="Difficulty"
+              onChange={(e) => reset({ difficulty: e.target.value })}
             >
               {Object.keys(DIFFICULTIES).map((d) => (
                 <option key={d} value={d}>
@@ -895,6 +902,7 @@ const WordSearch = () => {
               />
               <select
                 className="px-2 py-1 text-black"
+                aria-label="Custom list language"
                 value={newListLang}
                 onChange={(e) => setNewListLang(e.target.value)}
               >
@@ -919,9 +927,6 @@ const WordSearch = () => {
             </div>
           </div>
         </div>
-      </div>
-      <div aria-live="polite" className="sr-only">
-        {announcement}
       </div>
     </div>
   );

@@ -11,22 +11,20 @@ import {
   findHint,
   autoFillLines,
 } from "./nonogramUtils";
+import usePersistentState from "../../hooks/usePersistentState";
 import { getDailyPuzzle } from "../../utils/dailyPuzzle";
 
 // visual settings
 const CELL_SIZE = 30;
 const CLUE_SPACE = 60; // space for row/column clues around grid
 
-const Nonogram = () => {
+const Nonogram = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
+  const audioRef = useRef(null);
   const puzzle = useMemo(() => getDailyPuzzle("nonogram", puzzles), []);
-
-
-
-  const rows = puzzle?.rows || [];
-  const cols = puzzle?.cols || [];
+  const { rows, cols, grid: solution } = puzzle;
   const height = rows.length;
   const width = cols.length;
-  const solution = puzzle?.grid || [];
 
   // progress tracking
   const [rowTargets, setRowTargets] = useState(Array(height).fill(0));
@@ -59,26 +57,40 @@ const Nonogram = () => {
   const animationRef = useRef();
 
   const [mode, setMode] = useState("paint"); // paint or mark
-  const [paused, setPaused] = useState(false);
+  const [manualPause, setPaused] = useState(false);
+  const paused = manualPause || !isFocused;
   const [sound, setSound] = useState(true);
   const [preventIllegal, setPreventIllegal] = useState(false);
   const [time, setTime] = useState(0);
-  const [highScore, setHighScore] = useState(null);
+  const [highScore, setHighScore] = usePersistentState("nonogramHighScore", null,
+    (v) => Number.isFinite(v) && v >= 0);
   const [mistakes, setMistakes] = useState(0);
   const startTime = useRef(Date.now());
-  const completed = useRef(false);
+  const [completed, setCompleted] = useState(false);
+  const pauseStarted = useRef(null);
 
-  // load stored high score
+  useEffect(() => () => { audioRef.current?.close(); }, []);
+
   useEffect(() => {
-    const hs = localStorage.getItem("nonogramHighScore");
-    if (hs) setHighScore(parseInt(hs, 10));
-    reset();
-  }, [reset]);
+    if (completed) return;
+    if (paused) {
+      pauseStarted.current = Date.now();
+      return;
+    }
+    if (pauseStarted.current !== null) {
+      startTime.current += Date.now() - pauseStarted.current;
+      pauseStarted.current = null;
+    }
+    const clock = setInterval(() => {
+      setTime(Math.floor((Date.now() - startTime.current) / 1000));
+    }, 250);
+    return () => clearInterval(clock);
+  }, [paused, completed]);
 
   const playSound = useCallback(() => {
     if (!sound) return;
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = audioRef.current ??= new (window.AudioContext || window.webkitAudioContext)();
       const osc = ctx.createOscillator();
       osc.frequency.value = 880;
       osc.connect(ctx.destination);
@@ -89,50 +101,28 @@ const Nonogram = () => {
     }
   }, [sound]);
 
-  const checkSolved = useCallback(
-    (ng) => {
-      if (validateSolution(ng, rows, cols) && !completed.current) {
-        completed.current = true;
+  const setCellValue = useCallback(
+    (i, j, value, assist = false) => {
+      if (paused || completed || gridRef.current[i][j] === value) return;
+      if ((value === 1 && solution[i][j] !== 1) || (value === -1 && solution[i][j] === 1)) {
+        setMistakes((m) => m + 1);
+        if (preventIllegal) return;
+      }
+      const updated = gridRef.current.map((row) => row.slice());
+      updated[i][j] = value;
+      // Reserve the solver for hints so ordinary moves leave the puzzle to the player.
+      const next = assist ? autoFillLines(updated, rows, cols) : updated;
+      gridRef.current = next;
+      setGrid(next);
+      if (validateSolution(next, rows, cols)) {
+        setCompleted(true);
         const elapsed = Math.floor((Date.now() - startTime.current) / 1000);
         setTime(elapsed);
-        if (highScore === null || elapsed < highScore) {
-          localStorage.setItem("nonogramHighScore", String(elapsed));
-          setHighScore(elapsed);
-        }
-        playSound();
-        alert("Puzzle solved!");
+        setHighScore((best) => best === null ? elapsed : Math.min(best, elapsed));
       }
-    },
-    [rows, cols, highScore, playSound],
-  );
-
-  const setCellValue = useCallback(
-    (i, j, value) => {
-      if (paused || completed.current) return;
-      const current = gridRef.current[i][j];
-      if (current !== value) {
-        if (
-          (value === 1 && solution[i][j] !== 1) ||
-          (value === -1 && solution[i][j] === 1)
-        ) {
-          setMistakes((m) => m + 1);
-        }
-      }
-      setGrid((g) => {
-        const ng = g.map((row) => row.slice());
-        if (preventIllegal) {
-          if (value === 1 && solution[i][j] !== 1) return g;
-          if (value === -1 && solution[i][j] === 1) return g;
-        }
-        if (ng[i][j] === value) return g;
-        ng[i][j] = value;
-        const auto = autoFillLines(ng, rows, cols);
-        checkSolved(auto);
-        return auto;
-      });
       playSound();
     },
-    [paused, preventIllegal, solution, checkSolved, playSound, rows, cols],
+    [paused, completed, preventIllegal, solution, playSound, rows, cols, setHighScore],
   );
 
   const reset = useCallback(() => {
@@ -143,7 +133,9 @@ const Nonogram = () => {
     );
     startTime.current = Date.now();
     setTime(0);
-    completed.current = false;
+    pauseStarted.current = null;
+    setCompleted(false);
+    setLiveMessage("");
     setPaused(false);
     setMistakes(0);
   }, [height, width]);
@@ -221,30 +213,45 @@ const Nonogram = () => {
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
     canvas.width = CLUE_SPACE + width * CELL_SIZE + 1;
     canvas.height = CLUE_SPACE + height * CELL_SIZE + 1;
 
-    const render = () => {
+    let lastTick = performance.now();
+    const render = (timestamp) => {
+      const frames = Math.max(0, (timestamp - lastTick) * 0.06);
+      lastTick = timestamp;
+      let animating = false;
+      const approach = (value, target, rate) => {
+        if (reduceMotion || Math.abs(target - value) < 0.001) return target;
+        animating = true;
+        return value + (target - value) * (1 - (1 - rate) ** frames);
+      };
+      const pulse = (value) => {
+        if (!value || reduceMotion) return 0;
+        animating = true;
+        return Math.max(0, value - frames);
+      };
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       // animate progress toward targets
       rowProgress.current = rowProgress.current.map((p, i) => {
         const target = rowTargets[i];
-        return reduceMotion ? target : p + (target - p) * 0.1;
+        return approach(p, target, 0.1);
       });
       colProgress.current = colProgress.current.map((p, j) => {
         const target = colTargets[j];
-        return reduceMotion ? target : p + (target - p) * 0.1;
+        return approach(p, target, 0.1);
       });
       rowCross.current = rowCross.current.map((p, i) => {
         const target = rowTargets[i] === 1 ? 1 : 0;
-        return reduceMotion ? target : p + (target - p) * 0.2;
+        return approach(p, target, 0.2);
       });
       colCross.current = colCross.current.map((p, j) => {
         const target = colTargets[j] === 1 ? 1 : 0;
-        return reduceMotion ? target : p + (target - p) * 0.2;
+        return approach(p, target, 0.2);
       });
-      rowPulse.current = rowPulse.current.map((p) => (p > 0 ? p - 1 : 0));
-      colPulse.current = colPulse.current.map((p) => (p > 0 ? p - 1 : 0));
+      rowPulse.current = rowPulse.current.map(pulse);
+      colPulse.current = colPulse.current.map(pulse);
 
       // draw progress bars
       rowProgress.current.forEach((p, i) => {
@@ -367,11 +374,8 @@ const Nonogram = () => {
         ctx.fillStyle = "#fff";
         ctx.textAlign = "center";
         ctx.fillText("Paused", canvas.width / 2, canvas.height / 2);
-      } else if (!completed.current) {
-        setTime(Math.floor((Date.now() - startTime.current) / 1000));
       }
-
-      animationRef.current = requestAnimationFrame(render);
+      if (animating) animationRef.current = requestAnimationFrame(render);
     };
 
     animationRef.current = requestAnimationFrame(render);
@@ -398,8 +402,8 @@ const Nonogram = () => {
 
   const getCell = useCallback((e) => {
     const rect = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left - CLUE_SPACE;
-    const y = e.clientY - rect.top - CLUE_SPACE;
+    const x = ((e.clientX - rect.left) / rect.width) * canvasRef.current.width - CLUE_SPACE;
+    const y = ((e.clientY - rect.top) / rect.height) * canvasRef.current.height - CLUE_SPACE;
     return {
       i: Math.floor(y / CELL_SIZE),
       j: Math.floor(x / CELL_SIZE),
@@ -452,17 +456,22 @@ const Nonogram = () => {
     const up = () => {
       painting.current = false;
     };
-    window.addEventListener("mouseup", up);
-    return () => window.removeEventListener("mouseup", up);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
   }, []);
 
   const handleHint = useCallback(() => {
     const hint = findHint(rows, cols, gridRef.current);
-    if (hint) setCellValue(hint.i, hint.j, hint.value);
+    if (hint) setCellValue(hint.i, hint.j, hint.value, true);
+    else setLiveMessage("Check your marked cells for a contradiction.");
   }, [rows, cols, setCellValue]);
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white select-none">
+    <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white select-none p-3">
       <div className="sr-only" aria-live="polite">
         {liveMessage}
       </div>
@@ -494,14 +503,16 @@ const Nonogram = () => {
         Time: {time}s{highScore !== null && ` | Best: ${highScore}s`}
         {` | Mistakes: ${mistakes}`}
       </div>
+      {completed && <p role="status" className="mb-2 font-bold text-emerald-300">Puzzle solved!</p>}
       <canvas
+        aria-label="Nonogram puzzle"
         ref={canvasRef}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
+        onPointerDown={handleMouseDown}
+        onPointerMove={handleMouseMove}
         onContextMenu={(e) => e.preventDefault()}
-        className="bg-gray-200"
+        className="bg-gray-200 max-w-full shrink-0 touch-none rounded"
       />
-      <div className="mt-2 space-x-2">
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
         <button
           className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded"
           onClick={() => setMode(mode === "paint" ? "mark" : "paint")}
@@ -516,15 +527,17 @@ const Nonogram = () => {
         </button>
         <button
           className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded"
+          disabled={paused || completed}
           onClick={handleHint}
         >
           Hint
         </button>
         <button
           className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded"
+          disabled={completed}
           onClick={() => setPaused((p) => !p)}
         >
-          {paused ? "Resume" : "Pause"}
+          {manualPause ? "Resume" : "Pause"}
         </button>
         <button
           className={`px-3 py-1 rounded ${sound ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-500"
