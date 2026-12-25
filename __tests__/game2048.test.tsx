@@ -120,6 +120,32 @@ test('ignores browser key repeat events', async () => {
 
 
 
+test('touch arrows merge tiles and Undo immediately restores the saved board', async () => {
+  const initial = [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  localStorage.setItem('2048-board', JSON.stringify(initial));
+  const { getByRole } = render(<Game2048 />);
+  fireEvent(window, Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+  await act(async () => { jest.advanceTimersByTime(500); });
+  const button = (name: string) => getByRole('button', { name, exact: true });
+  const undo = button('Undo last move');
+  expect(undo).toBeDisabled();
+  expect(getByRole('group', { name: 'Move tiles' }).querySelectorAll('button')).toHaveLength(4);
+  fireEvent.click(button('Move left'));
+  expect(JSON.parse(localStorage.getItem('2048-board')!)[0][0]).toBe(4);
+  expect(undo).toBeEnabled();
+  fireEvent.click(undo);
+  expect(JSON.parse(localStorage.getItem('2048-board')!)).toEqual(initial);
+  expect(undo).toBeDisabled();
+  fireEvent.click(button('Pause'));
+  expect(button('Move right')).toBeDisabled();
+  fireEvent.click(button('Resume'));
+  expect(button('Move right')).toBeEnabled();
+  fireEvent.click(button('Settings'));
+  expect(getByRole('combobox', { name: /demo speed/i })).toBeVisible();
+  expect(button('Export Settings')).toBeVisible();
+  expect(button('Import Settings')).toBeVisible();
+});
+
 test('tracks moves and allows multiple undos', async () => {
   window.localStorage.setItem('2048-board', JSON.stringify([
     [2, 2, 0, 0],

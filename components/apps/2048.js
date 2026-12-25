@@ -815,8 +815,9 @@ const Game2048 = ({ windowMeta } = {}) => {
     'rounded-2xl border border-white/5 bg-slate-900/60 p-4 shadow-[0_35px_60px_rgba(2,6,23,0.45)] backdrop-blur';
   const boardContainerClass =
     'relative aspect-square w-full max-w-[clamp(14rem,100cqh_-_1rem,28rem)] overflow-hidden [container-type:inline-size] rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
-  const instructionsCopy =
-    'Arrows, swipe or gamepad · U to undo · R to reset';
+  const instructionsCopy = isTouch
+    ? 'Swipe or tap an arrow to merge equal tiles.'
+    : 'Arrows, swipe or gamepad · U to undo · R to reset';
 
   const controls = (
     <div className="run-tools">
@@ -866,10 +867,11 @@ const Game2048 = ({ windowMeta } = {}) => {
   );
 
   const touchControls = isTouch ? (
-    <div className="mt-3 grid w-full max-w-xs grid-cols-3 gap-2 text-lg">
+    <div role="group" aria-label="Move tiles" className="touch-pad mt-3 grid w-full max-w-xs grid-cols-3 gap-2 text-lg">
       <div />
       <button
         type="button"
+        disabled={suspended || won || lost}
         onClick={() => handlePlayerDirection({ x: 0, y: -1 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move up"
@@ -879,6 +881,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       <div />
       <button
         type="button"
+        disabled={suspended || won || lost}
         onClick={() => handlePlayerDirection({ x: -1, y: 0 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move left"
@@ -887,6 +890,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       </button>
       <button
         type="button"
+        disabled={suspended || won || lost}
         onClick={() => handlePlayerDirection({ x: 0, y: 1 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move down"
@@ -895,6 +899,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       </button>
       <button
         type="button"
+        disabled={suspended || won || lost}
         onClick={() => handlePlayerDirection({ x: 1, y: 0 })}
         className="rounded-xl bg-slate-800/80 px-4 py-3 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Move right"
@@ -1108,7 +1113,7 @@ const Game2048 = ({ windowMeta } = {}) => {
                 </div>
               )}
             </div>
-            <div className="text-xs text-slate-300 sm:text-sm">{instructionsCopy}</div>
+            <div className="play-tip text-xs text-slate-300 sm:text-sm">{instructionsCopy}</div>
             {touchControls}
           </div>
           {sortedHistory.length > 0 && (
@@ -1164,6 +1169,32 @@ const Game2048 = ({ windowMeta } = {}) => {
           .metrics :global(.run-tools button:enabled:hover) { filter: brightness(1.18); }
           .metrics :global(.run-tools div) { grid-column: 1/-1; }
           .metrics :global(.run-tools div:empty) { display: none; }
+          @container tiles (max-width: 559px) {
+            .tile-shell :global([aria-label="Game controls"]) { padding: 5px 7px; gap: 6px; justify-content: center; }
+            .tile-shell :global([aria-label="Game controls"] button) { flex: 1 0 auto; min-height: 38px; padding: 5px 7px; }
+            .tile-shell :global([aria-label="Game controls"]:has([aria-expanded="false"]) label),
+            .tile-shell :global([aria-label="Game controls"]:has([aria-expanded="false"]) [aria-label$=" Settings"]) { display: none; }
+            .tile-shell :global([aria-label="Game controls"] label) { order: 1; }
+            .tile-game { gap: 8px; }
+            .play-tip { color: #c4d9ed; font-size: 13px; }
+            .tile-game > .order-1 { flex-basis: 100%; gap: 7px; }
+            .tile-board { max-width: clamp(170px,100cqh - 150px,448px); }
+            .tile-game :global(.touch-pad) { margin: 0; grid-template-columns: repeat(4,minmax(0,1fr)); max-width: 100%; }
+            .tile-game :global(.touch-pad > div) { display: none; }
+            .tile-game :global(.touch-pad button) { min-height: 44px; padding: 4px; font-size: 22px;
+              background: #1e3856; color: #e2f4ff; border: 1px solid #395776; touch-action: manipulation; }
+            .tile-game :global(.touch-pad [aria-label="Move left"]) { order: -1; }
+            .metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 6px; padding: 8px; }
+            .metrics > *, .metrics :global(.run-tools div) { grid-column: 1/-1; margin: 0; }
+            .metrics :global(.run-tools) { display: contents; }
+            .metrics :global(.run-tools button:nth-child(-n+2)) { order: -1; min-height: 44px; font-size: 16px; touch-action: manipulation; }
+          }
+          @container tiles (max-width: 559px) and (max-height: 425px) {
+            .tile-game { gap: 4px; padding: 4px; }
+            .tile-game > .order-1 { gap: 4px; }
+            .play-tip { font-size: 12px; line-height: 15px; }
+            .metrics { padding: 4px; }
+          }
           @container tiles (min-width: 560px) and (max-height: 335px) {
             .tile-shell :global(.game-shell) { display: grid; grid-template-columns: minmax(0,1fr) 139px; grid-template-rows: 100%; }
             .tile-shell :global([aria-label="Game controls"]) { grid-area: 1/2; align-content: start; gap: 4px; padding: 5px; overflow: auto; }

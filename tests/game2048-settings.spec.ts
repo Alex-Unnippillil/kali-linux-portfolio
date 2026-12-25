@@ -1,5 +1,37 @@
 import { expect, test } from '@playwright/test';
 
+test.describe('2048 touch controls', () => {
+  test.use({ hasTouch: true });
+  for (const [width, height] of [[320, 568], [390, 844]]) {
+    test(`a swipe alternative and Undo fit with the board at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.addInitScript(() => {
+        localStorage.setItem('2048-seed', JSON.stringify(new Date().toISOString().slice(0, 10)));
+        localStorage.setItem('2048-board', JSON.stringify([
+          [2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0],
+        ]));
+      });
+      await page.goto('/?app=2048');
+      const game = page.locator('[data-window-state][id="2048"]');
+      await game.getByRole('button', { name: 'Close', exact: true }).tap();
+      const grid = game.getByRole('grid', { name: '2048 board' });
+      const pad = game.getByRole('group', { name: 'Move tiles' });
+      const undo = game.getByRole('button', { name: 'Undo last move' });
+      await expect(grid).toBeInViewport({ ratio: 0.999 });
+      await expect(pad).toBeInViewport({ ratio: 0.999 });
+      await expect(undo).toBeInViewport({ ratio: 0.999 });
+      await pad.getByRole('button', { name: 'Move left' }).tap();
+      await expect(grid.getByRole('gridcell').first()).toHaveAttribute('data-value', '4');
+      await undo.tap();
+      await expect(grid.locator('[data-value="2"]')).toHaveCount(2);
+      const shell = game.locator('.game-shell');
+      await shell.getByRole('button', { name: 'Settings', exact: true }).tap();
+      await expect(shell.getByRole('combobox', { name: /speed/i })).toBeVisible();
+      await expect(shell.getByRole('button', { name: 'Export Settings' })).toBeVisible();
+    });
+  }
+});
+
 test('2048 keeps all sixteen cells in view when the window and toolbar change size', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?app=2048');
