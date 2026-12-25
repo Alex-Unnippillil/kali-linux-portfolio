@@ -54,7 +54,7 @@ const DIFFICULTIES = {
 };
 
 const DEFAULT_BOARD_SIZE = 420;
-const MIN_BOARD_SIZE = 240;
+const MIN_BOARD_SIZE = 155;
 const MAX_BOARD_SIZE = 520;
 const SETTINGS_STORAGE_KEY = 'reversiSettings';
 const WINS_STORAGE_KEY = 'reversiWins';
@@ -193,7 +193,7 @@ const Reversi = ({ windowMeta } = {}) => {
       if (!rect.width) return;
       const newSize = Math.min(
         Math.max(Math.floor(rect.width) - 4, MIN_BOARD_SIZE),
-        Math.max(windowHeight - 66, MIN_BOARD_SIZE),
+        Math.max(windowHeight - 56, MIN_BOARD_SIZE),
         MAX_BOARD_SIZE,
       );
       setBoardSize(newSize);

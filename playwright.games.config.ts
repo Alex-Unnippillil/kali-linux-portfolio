@@ -17,12 +17,13 @@ export default defineConfig({
   testMatch: [
     '**/desktop-workflows.spec.ts', '**/apps.smoke.spec.ts',
     '**/arcade-touch.spec.ts', '**/solitaire-variants.spec.ts',
+    '**/tabletop-landscape.spec.ts', '**/portfolio/puzzle-windows.spec.ts',
     '**/portfolio/arcade.spec.ts', '**/portfolio/puzzle-arcade.spec.ts',
   ],
   grep: new RegExp([
     '(?:desktop workflow for|restores and reopens) (' + names.join('|') + ')$',
     'each registered launch target has an interaction scenario',
-    '(?:arcade|arcade-touch|solitaire-variants)\\.spec\\.ts ',
+    '(?:arcade|arcade-touch|solitaire-variants|tabletop-landscape|puzzle-windows)\\.spec\\.ts ',
   ].join('|')),
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

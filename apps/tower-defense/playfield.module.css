@@ -113,3 +113,9 @@
   .field { width: min(100%, max(272px, 100cqh - 24px), 600px); }
   .hud { max-height: max(272px, calc(100cqh - 20px)); overflow-y: auto; }
 }
+@container (min-width: 565px) and (max-height: 310px) {
+  .stage { padding-block: 6px; grid-template-columns: minmax(0, 1fr) 55%; }
+  .field { width: min(100%, 100cqh - 14px); }
+  .hud { max-height: calc(100cqh - 12px); padding: 7px; gap: 5px; }
+  .field > div { overflow: auto; align-items: safe center; padding: 4px; }
+}

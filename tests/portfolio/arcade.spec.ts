@@ -112,3 +112,19 @@ test('maze search, board selection, swipe start and pause work in a narrow windo
   await press('Move down');
   await expect(canvas).toBeInViewport();
 });
+
+for (const id of ['flappy-bird', 'frogger', 'pacman']) {
+  test(id + ' keeps the field inside a short desktop window before interaction', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const game = await enterGame(page, id);
+    const field = game.locator('canvas').first();
+    await expect(field).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(() => game.evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      const canvas = node.querySelector('canvas')!.getBoundingClientRect();
+      return canvas.height > 100 && canvas.left >= bounds.left - 1
+        && canvas.right <= bounds.right + 1 && canvas.top >= bounds.top - 1
+        && canvas.bottom <= bounds.bottom + 1;
+    })).toBe(true);
+  });
+}

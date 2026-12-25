@@ -1,0 +1,30 @@
+.shell {
+  container-type: size;
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  color: white;
+  background: linear-gradient(#0f172a, #020617);
+}
+.match {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  min-height: 100%;
+}
+@container (min-width: 480px) and (height < 360px) {
+  .match {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 6px 12px;
+    justify-items: center;
+    max-width: 670px;
+    margin: auto;
+    padding: 5px;
+  }
+  .board { grid-area: 1 / 1 / 4 / 2; }
+  .match > div:first-child > div { justify-content: center; text-align: center; gap: 4px; }
+  .match > div:first-child > div > div { text-align: center; }
+}

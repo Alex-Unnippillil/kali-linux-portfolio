@@ -91,3 +91,11 @@
   .board { width: min(100%, max(325px, 100cqh - 26px)); align-self: safe center; }
   .options { min-height: 0; overflow-y: auto; padding-right: 6px; }
 }
+@container (min-width: 565px) and (max-height: 362px) {
+  .layout {
+    padding: 5px;
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 46%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .board { width: min(100%, 100cqh - 14px); padding: 3px; }
+}

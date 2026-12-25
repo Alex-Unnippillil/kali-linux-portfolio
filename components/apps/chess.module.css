@@ -1,0 +1,24 @@
+.shell { container-type: size; }
+.board { width: 100%; }
+@container (min-width: 490px) {
+  .shell .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(214px, 43%);
+    align-items: start;
+    height: 100%;
+    gap: 10px;
+  }
+  .layout aside { overflow: auto; max-height: 100cqh; padding: 12px; }
+  .layout .play { gap: 8px; }
+  .board { width: min(100%, max(166px, 100cqh - 44px)); }
+}
+@container (min-width: 490px) and (max-height: 344px) {
+  .shell .play {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 94px;
+    align-content: center;
+  }
+  .play .board { width: min(100%, 100cqh); justify-self: center; }
+  .play button { font-size: 11px; }
+  .play > div:last-child { display: grid; gap: 6px; }
+}

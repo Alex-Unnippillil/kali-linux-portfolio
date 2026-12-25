@@ -49,3 +49,12 @@
   }
   .board { width: min(100%, max(240px, 100cqh - 32px)); }
 }
+@container (min-width: 535px) and (max-height: 370px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 48%);
+    grid-template-rows: minmax(0, 1fr);
+    padding: 8px;
+  }
+  .board { width: min(100%, 100cqh - 18px); }
+  .panel { max-height: 100%; overflow-y: auto; align-content: start; padding: 4px; }
+}

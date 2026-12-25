@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import styles from './table.module.css';
 import Draggable from 'react-draggable';
 import BoardGrid, { ShipModel } from './components/BoardGrid';
 import GameLayout from './GameLayout';
@@ -155,11 +156,12 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
       if (!root.clientWidth) return;
       // At desktop width keep both fleets and the firing controls in view.
       const wide = root.clientWidth >= 620;
+      const compact = wide && root.clientHeight <= 335;
       const available = Math.min(
         wide ? (root.clientWidth - 32) / 2 - 52 : root.clientWidth - 80,
-        Math.max(240, root.clientHeight - 170),
+        compact ? root.clientHeight - 82 : Math.max(240, root.clientHeight - 170),
       );
-      setCellSize(Math.min(MAX_CELL, Math.max(16, Math.floor(available / BOARD_SIZE))));
+      setCellSize(Math.min(MAX_CELL, Math.max(compact ? 14 : 16, Math.floor(available / BOARD_SIZE))));
     };
     resize();
     if (typeof ResizeObserver !== 'function') {
@@ -357,7 +359,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
   return (
     <div
       ref={container}
-      className="h-full w-full"
+      className={styles.viewport}
       onFocusCapture={handleFocusCapture}
       onBlurCapture={handleBlurCapture}
       tabIndex={0}
@@ -416,9 +418,9 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
         {phase === 'placement' && (
           <div className="flex w-full flex-wrap items-center justify-center gap-4">
             <div
-              className="relative rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2"
+              className={`${styles.panel} relative rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2`}
             >
-              <div className="mb-1">
+              <div className="mb-1 leading-none">
                 <span className="rounded-full bg-cyan-500/30 px-3 py-1 text-xs uppercase tracking-wide text-cyan-100">
                   Deployment Grid — Player {placementPlayer + 1}
                 </span>
@@ -504,7 +506,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
           </div>
         )}
         {phase !== 'placement' && (
-          <div className="flex w-full flex-col items-center gap-2">
+          <div className={`${styles.battle} flex w-full flex-col items-center gap-2`}>
             <div className="order-last w-full max-w-5xl rounded-2xl border border-cyan-400/20 bg-slate-950/70 p-4 text-xs text-white/80">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -602,7 +604,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
               </div>
             </div>
             <div className="flex w-full flex-wrap justify-center gap-2">
-              <div className="rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2">
+              <div className={`${styles.panel} rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2`}>
                 <div className="mb-1 flex items-center justify-between text-xs uppercase tracking-wide text-cyan-200/80">
                   <span>Your Fleet</span>
                   {isHotseat ? <span>Player {activePlayer + 1}</span> : null}
@@ -623,7 +625,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
                   reducedMotion={prefersReduced}
                 />
               </div>
-              <div className="order-first rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2">
+              <div className={`${styles.panel} order-first rounded-xl border border-cyan-500/30 bg-slate-950/70 p-2`}>
                 <div className="mb-1 text-xs uppercase tracking-wide text-cyan-200/80">Enemy Waters</div>
                 <BoardGrid
                   board={opponentState.board}
@@ -645,7 +647,7 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
               </div>
             </div>
             {phase === 'battle' && (
-              <div className="order-first flex flex-wrap items-center justify-center gap-2">
+              <div className={`${styles.volley} order-first flex flex-wrap items-center justify-center gap-2`}>
                 <div className="text-sm text-white/80">
                   Selected {selectedTargets.length}/{activeShotLimit}
                 </div>

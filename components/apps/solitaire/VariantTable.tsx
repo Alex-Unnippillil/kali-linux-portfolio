@@ -69,104 +69,106 @@ export default function VariantTable({ kind, sessions, changeVariant }: Props) {
         if (event.key === 'Escape') { select(null); setMessage(''); }
       }}
     >
-      <div className={styles.controls}>
-        <select
-          aria-label="Change solitaire variant"
-          value={kind}
-          onChange={(e) => changeVariant(e.target.value as VariantName | 'klondike')}
-        >
-          <option value="klondike">Klondike</option>
-          <option value="spider">Spider</option>
-          <option value="freecell">FreeCell</option>
-        </select>
-        <button type="button" disabled={!past.length} onClick={() => update({
-          game: past[past.length - 1], past: past.slice(0, -1), future: [...future, game],
-        })}>Undo</button>
-        <button type="button" disabled={!future.length} onClick={() => update({
-          game: future[future.length - 1], past: [...past, game], future: future.slice(0, -1),
-        })}>Redo</button>
-        <button type="button" onClick={() => update(fresh(kind))}>New deal</button>
-        <span>Moves: {game.moves}</span>
-      </div>
-      <div role="status" className={styles.message}>
-        {won ? 'You won! Start a new deal to play again.' : message || instructions}
-      </div>
-      {spider ? (
+      <div className={styles.layout}>
         <div className={styles.controls}>
-          <button type="button" disabled={!canDeal} onClick={() => play(dealRow(game))}>
-            Deal row ({game.stock.length / 10})
-          </button>
-          <span>Runs {game.runs}/8</span>
-          {!canDeal && game.stock.length > 0 && <span>Fill all ten columns to deal.</span>}
+          <select
+            aria-label="Change solitaire variant"
+            value={kind}
+            onChange={(e) => changeVariant(e.target.value as VariantName | 'klondike')}
+          >
+            <option value="klondike">Klondike</option>
+            <option value="spider">Spider</option>
+            <option value="freecell">FreeCell</option>
+          </select>
+          <button type="button" disabled={!past.length} onClick={() => update({
+            game: past[past.length - 1], past: past.slice(0, -1), future: [...future, game],
+          })}>Undo</button>
+          <button type="button" disabled={!future.length} onClick={() => update({
+            game: future[future.length - 1], past: [...past, game], future: future.slice(0, -1),
+          })}>Redo</button>
+          <button type="button" onClick={() => update(fresh(kind))}>New deal</button>
+          <span>Moves: {game.moves}</span>
         </div>
-      ) : (
-        <div className={styles.cells}>
-          {game.reserve.map((card, pile) => {
-            const slot = { area: 'reserve', pile } as const;
-            return (
-              <button
-                type="button"
-                key={pile}
-                aria-pressed={selected?.area === 'reserve' && selected.pile === pile}
-                aria-label={`Free cell ${pile + 1}, ${card ? name(card) : 'empty'}`}
-                data-open={legal(slot) || undefined}
-                data-color={card?.color}
-                onClick={() => activate(slot, slot)}
-              >{card ? name(card) : 'Free'}</button>
-            );
-          })}
-          {game.foundations.map((value, pile) => {
-            const slot = { area: 'foundation', pile } as const;
-            return (
-              <button
-                type="button"
-                key={pile}
-                aria-label={`Foundation ${suits[pile]}, ${value ? valueToString(value) : 'empty'}`}
-                data-open={legal(slot) || undefined}
-                onClick={() => activate(slot)}
-              >{value ? valueToString(value) : 'A'}{suits[pile]}</button>
-            );
-          })}
+        <div role="status" className={styles.message}>
+          {won ? 'You won! Start a new deal to play again.' : message || instructions}
         </div>
-      )}
-      <div className={styles.columns} style={{ gridTemplateColumns: `repeat(${game.columns.length}, minmax(0, 1fr))` }}>
-        {game.columns.map((cards, pile) => {
-          const target = { area: 'column', pile } as const;
-          const open = legal(target);
-          return (
-            <div key={pile} className={styles.column}>
-              {!cards.length && (
+        {spider ? (
+          <div className={styles.controls}>
+            <button type="button" disabled={!canDeal} onClick={() => play(dealRow(game))}>
+              Deal row ({game.stock.length / 10})
+            </button>
+            <span>Runs {game.runs}/8</span>
+            {!canDeal && game.stock.length > 0 && <span>Fill all ten columns to deal.</span>}
+          </div>
+        ) : (
+          <div className={styles.cells}>
+            {game.reserve.map((card, pile) => {
+              const slot = { area: 'reserve', pile } as const;
+              return (
                 <button
                   type="button"
-                  aria-label={`Empty column ${pile + 1}`}
-                  onClick={() => activate(target)}
-                  data-open={open || undefined}
-                >+</button>
-              )}
-              {cards.map((card, index) => {
-                const source = { ...target, index };
-                const top = index === cards.length - 1;
-                const picked = selected?.area === 'column' && selected.pile === pile && index >= selected.index;
-                return (
+                  key={pile}
+                  aria-pressed={selected?.area === 'reserve' && selected.pile === pile}
+                  aria-label={`Free cell ${pile + 1}, ${card ? name(card) : 'empty'}`}
+                  data-open={legal(slot) || undefined}
+                  data-color={card?.color}
+                  onClick={() => activate(slot, slot)}
+                >{card ? name(card) : 'Free'}</button>
+              );
+            })}
+            {game.foundations.map((value, pile) => {
+              const slot = { area: 'foundation', pile } as const;
+              return (
+                <button
+                  type="button"
+                  key={pile}
+                  aria-label={`Foundation ${suits[pile]}, ${value ? valueToString(value) : 'empty'}`}
+                  data-open={legal(slot) || undefined}
+                  onClick={() => activate(slot)}
+                >{value ? valueToString(value) : 'A'}{suits[pile]}</button>
+              );
+            })}
+          </div>
+        )}
+        <div className={styles.columns} style={{ gridTemplateColumns: `repeat(${game.columns.length}, minmax(0, 1fr))` }}>
+          {game.columns.map((cards, pile) => {
+            const target = { area: 'column', pile } as const;
+            const open = legal(target);
+            return (
+              <div key={pile} className={styles.column}>
+                {!cards.length && (
                   <button
                     type="button"
-                    key={index}
-                    aria-label={`Column ${pile + 1}, ${card.faceUp ? name(card) : 'face down'}`}
-                    aria-pressed={picked}
-                    className={styles.card}
-                    data-open={open && top || undefined}
-                    data-color={card.faceUp ? card.color : 'back'}
-                    disabled={!card.faceUp || (!canPick(game, source) && !open)}
-                    onClick={() => activate(target, source)}
-                  >
-                    {card.faceUp && <span>{name(card)}</span>}
-                    {card.faceUp && top && <strong aria-hidden="true">{card.suit}</strong>}
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+                    aria-label={`Empty column ${pile + 1}`}
+                    onClick={() => activate(target)}
+                    data-open={open || undefined}
+                  >+</button>
+                )}
+                {cards.map((card, index) => {
+                  const source = { ...target, index };
+                  const top = index === cards.length - 1;
+                  const picked = selected?.area === 'column' && selected.pile === pile && index >= selected.index;
+                  return (
+                    <button
+                      type="button"
+                      key={index}
+                      aria-label={`Column ${pile + 1}, ${card.faceUp ? name(card) : 'face down'}`}
+                      aria-pressed={picked}
+                      className={styles.card}
+                      data-open={open && top || undefined}
+                      data-color={card.faceUp ? card.color : 'back'}
+                      disabled={!card.faceUp || (!canPick(game, source) && !open)}
+                      onClick={() => activate(target, source)}
+                    >
+                      {card.faceUp && <span>{name(card)}</span>}
+                      {card.faceUp && top && <strong aria-hidden="true">{card.suit}</strong>}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

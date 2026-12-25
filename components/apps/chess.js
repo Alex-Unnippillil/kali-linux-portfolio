@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import styles from "./chess.module.css";
 import { Chess } from "chess.js";
 import {
   parseOpeningPgn,
@@ -2203,10 +2204,10 @@ const ChessGame = ({ windowMeta } = {}) => {
     "rounded-full border border-slate-700/70 bg-slate-900/70 px-3 py-1.5 font-semibold uppercase tracking-wide text-slate-200 transition-colors duration-150 hover:border-sky-400 hover:bg-slate-800/80 focus:outline-none focus:ring-2 focus:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
-    <div className="h-full w-full overflow-auto select-none bg-ub-cool-grey p-2 text-white">
-      <div className="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-4">
-        <div className="flex min-w-0 flex-[1_1_22rem] flex-col items-center gap-4">
-          <div ref={boardWrapperRef} className="w-full">
+    <div className={`${styles.shell} h-full w-full overflow-auto select-none bg-ub-cool-grey p-2 text-white`}>
+      <div className={`${styles.layout} mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-4`}>
+        <div className={`${styles.play} flex min-w-0 flex-[1_1_22rem] flex-col items-center gap-4`}>
+          <div ref={boardWrapperRef} className={styles.board}>
             <div className="mx-auto flex justify-center">
               <div
                 className="relative"

@@ -111,7 +111,7 @@
     grid-template-rows: max-content 1fr auto auto auto;
     gap: 6px 10px;
   }
-  .board { width: min(100%, max(136px, 50cqh - 92px)); }
+  .board { width: min(100%, max(136px, 50cqh - 132px)); }
   .queue { grid-template-columns: 1fr; gap: 4px; }
   .previews { grid-template-columns: 1fr; }
   .preview { height: 36px; }
@@ -121,4 +121,20 @@
   .stats dd { font-size: 13px; overflow-wrap: anywhere; }
   .pad button { min-height: 44px; }
   .mode { font-size: 11px; flex-wrap: wrap; }
+}
+@container (min-width: 548px) and (max-height: 380px) {
+  .layout {
+    grid-template-columns: minmax(106px, 1fr) minmax(204px, 1.3fr) minmax(184px, 1.3fr);
+    grid-template-areas: 'play queue pad' 'play stats actions' 'play hints actions';
+    align-items: start;
+    gap: 6px 8px;
+    padding-block: 8px;
+  }
+  .board { width: min(100%, 50cqh - 10px); overflow: visible; }
+  .board [role="dialog"] { width: 194px; border-radius: 8px; }
+  .board canvas { border-radius: 8px; }
+  .mode { position: absolute; right: 12px; bottom: 4px; font-size: 10px; gap: 12px; }
+  .preview { height: 38px; }
+  .stats > div { padding: 3px 4px; }
+  .pad button, .operations button { min-height: 32px; }
 }

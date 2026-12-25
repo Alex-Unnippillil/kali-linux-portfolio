@@ -1,5 +1,5 @@
 .table {
-  container-type: inline-size;
+  container-type: size;
   width: 100%;
   height: 100%;
   overflow: auto;
@@ -76,4 +76,26 @@
 @media (prefers-reduced-motion: no-preference) {
   .column button:last-child { animation: settle .16s ease-out; }
   @keyframes settle { from { transform: translateY(-7px); opacity: .65; } }
+}
+.layout { display: contents; }
+@container (min-width: 520px) and (max-height: 335px) {
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(38%, 244px);
+    align-items: start;
+    gap: 4px 10px;
+  }
+  .layout .columns {
+    grid-area: 1 / 1 / 4 / 2;
+    width: min(100%, 445px);
+    margin: 0 auto;
+  }
+  .column button:not(:last-child) { height: 19px; }
+  .column button:not(:last-child)[data-color="back"] { height: 11px; }
+  .columns .column button { font-size: 14px; }
+  .cells { margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cells button { min-height: 30px; font-size: 13px; }
+  .controls, .message { font-size: 13px; }
+  .controls button, .controls select { padding: 4px 6px; }
+  .message { margin-block: 0; }
 }

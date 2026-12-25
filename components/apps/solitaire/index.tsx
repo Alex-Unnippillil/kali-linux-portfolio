@@ -204,7 +204,7 @@ const Solitaire = () => {
     return 'draggable' in document.createElement('div');
   }, []);
 
-  const cardVerticalOffset = Math.max(17, Math.round(cardWidth * 0.34));
+  const cardVerticalOffset = Math.max(cardWidth < 42 ? 14 : 17, Math.round(cardWidth * 0.34));
 
   const confettiPieces = useMemo(() => {
     if (prefersReducedMotion) return [] as { id: string; left: number; delay: number; hue: number }[];
@@ -305,8 +305,9 @@ const Solitaire = () => {
     const resizeCards = () => {
       // Reserve room for the toolbar, two ranks of cards and six exposed edges.
       const byWidth = (root.clientWidth - 40) / 7;
-      const byHeight = (root.clientHeight - 104) / 4.9;
-      setCardWidth(Math.floor(Math.max(34, Math.min(90, byWidth, Math.max(48, byHeight)))));
+      const compact = root.clientWidth >= 520 && root.clientHeight <= 335;
+      const byHeight = compact ? (root.clientHeight - 58) / 5.1 : (root.clientHeight - 104) / 4.9;
+      setCardWidth(Math.floor(Math.max(34, Math.min(90, byWidth, Math.max(compact ? 34 : 48, byHeight)))));
     };
     resizeCards();
     if (typeof ResizeObserver === 'function') {
@@ -1171,7 +1172,7 @@ const Solitaire = () => {
   return (
     <div
       ref={rootRef}
-      className="relative h-full w-full overflow-hidden text-kali-text"
+      className="sol-frame relative h-full w-full overflow-hidden text-kali-text"
       style={{
         '--sol-width': `${cardWidth}px`,
         backgroundImage: `linear-gradient(120deg, rgba(4,58,58,0.82), rgba(5,30,51,0.85)), url(${TABLE_FELT_TEXTURE})`,
@@ -1571,6 +1572,7 @@ const Solitaire = () => {
         </div>
       </div>
       <style jsx global>{`
+        .sol-frame { container-type: size; }
         .sol-table {
           position: relative;
           display: flex;
@@ -1589,6 +1591,26 @@ const Solitaire = () => {
         .sol-deck .text-kali-subtle { font-size: 10px; color: #cbefee; letter-spacing: .05em; }
         .sol-deck [role="button"] { cursor: pointer; }
         .sol-table [draggable="true"] { cursor: grab; }
+        @container (min-width: 520px) and (max-height: 335px) {
+          .sol-frame .sol-table {
+            display: grid;
+            grid-template-columns: max-content minmax(0, 1fr);
+            grid-template-rows: max-content max-content auto;
+            align-items: start;
+            justify-content: center;
+            gap: 5px 10px;
+            padding: 26px 8px 4px;
+          }
+          .sol-table .sol-piles { grid-column: 1; grid-row: 2 / 4; }
+          .sol-table .sol-deck { grid-row: 1; }
+          .sol-table .sol-deck .text-kali-subtle { line-height: 10px; }
+          .sol-table .sol-actions { grid-column: 2; grid-row: 1; }
+          .sol-table .sol-actions.order-1 { grid-row: 2; }
+          .sol-table .order-last { grid-column: 2; grid-row: 3; }
+          .sol-frame > div:first-child { padding: 2px 8px; }
+          .sol-frame > div:first-child span { padding-block: 0; }
+          .sol-actions button, .sol-actions select { min-height: 26px; padding: 3px 5px; }
+        }
         .sol-card {
           width: var(--sol-width);
           height: calc(var(--sol-width) * 1.44);

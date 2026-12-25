@@ -7,6 +7,7 @@ import React, {
   useId,
 } from 'react';
 import clsx from 'clsx';
+import styles from './connect-four.module.css';
 import GameLayout from './GameLayout';
 import usePersistentState from '../../hooks/usePersistentState';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
@@ -542,27 +543,32 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     if (!boardWrapperRef.current) return;
     const updateSize = () => {
       if (!boardWrapperRef.current) return;
-      const width = boardWrapperRef.current.getBoundingClientRect().width;
+      const parent = boardWrapperRef.current.parentElement?.parentElement;
+      const height = parent?.clientHeight ?? 0;
+      const windowWidth = parent?.clientWidth ?? 0;
+      const landscape = windowWidth >= 480 && height < 360;
+      const width = landscape ? windowWidth - 242 : boardWrapperRef.current.getBoundingClientRect().width;
       if (!width) return;
-      const height = boardWrapperRef.current.parentElement?.parentElement?.clientHeight ?? 0;
-      // The series score can wrap when the desktop window narrows.
-      const header = boardWrapperRef.current.getBoundingClientRect().height;
-      const chrome = 16 + 16 + 24 + 40; // outer padding, gaps, board rim, controls
+      // In short windows the score and controls sit beside the board.
+      const header = landscape ? 0 : boardWrapperRef.current.getBoundingClientRect().height;
+      const chrome = landscape ? 36 : 16 + 16 + 24 + 40;
+      const gap = landscape ? 4 : GAP;
+      const minCell = landscape ? 18 : MIN_CELL;
       const maxHeight = height > 0
-        ? Math.floor((height - header - chrome - GAP * (ROWS - 1)) / ROWS)
+        ? Math.floor((height - header - chrome - gap * (ROWS - 1)) / ROWS)
         : MAX_CELL;
       const available = Math.max(0, width - 24);
       const cellSize = clamp(
-        Math.floor((available - GAP * (COLS - 1)) / COLS),
-        MIN_CELL,
-        Math.max(MIN_CELL, Math.min(MAX_CELL, maxHeight)),
+        Math.floor((available - gap * (COLS - 1)) / COLS),
+        minCell,
+        Math.max(minCell, Math.min(MAX_CELL, maxHeight)),
       );
-      const boardWidth = cellSize * COLS + GAP * (COLS - 1);
-      const boardHeight = cellSize * ROWS + GAP * (ROWS - 1);
+      const boardWidth = cellSize * COLS + gap * (COLS - 1);
+      const boardHeight = cellSize * ROWS + gap * (ROWS - 1);
       setLayout({
         cellSize,
-        gap: GAP,
-        slot: cellSize + GAP,
+        gap,
+        slot: cellSize + gap,
         boardWidth,
         boardHeight,
       });
@@ -1419,223 +1425,225 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       settingsPanel={settingsPanel}
       isFocused={isFocused}
     >
-      <div className="flex flex-col items-center gap-2 p-2 text-white bg-gradient-to-b from-slate-900 to-slate-950 min-h-full">
-        <div className="w-full max-w-2xl" ref={boardWrapperRef}>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-gray-100" id={statusId}>
-                {statusText}
-              </div>
-              <div className="text-xs text-gray-400">
-                {mode === 'cpu'
-                  ? `You: ${tokenNames[humanToken]} | CPU: ${tokenNames[aiToken]}`
-                  : 'Local match'}
-              </div>
-              {matchMode !== 'single' && (
-                <div className="mt-1 text-sm font-semibold tabular-nums text-cyan-200">
-                  Match: {matchState.red}-{matchState.yellow}
-                  {matchState.draws ? ` (${matchState.draws} draws)` : ''}
+      <div className={styles.shell}>
+        <div className={styles.match}>
+          <div className="w-full max-w-2xl" ref={boardWrapperRef}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-gray-100" id={statusId}>
+                  {statusText}
                 </div>
-              )}
-            </div>
-            <div className="text-right text-xs text-gray-400" id={instructionsId}>
-              <div>Arrows: select column</div>
-              <div>Enter/Space: drop</div>
-              <div>U: undo, R: restart</div>
+                <div className="text-xs text-gray-400">
+                  {mode === 'cpu'
+                    ? `You: ${tokenNames[humanToken]} | CPU: ${tokenNames[aiToken]}`
+                    : 'Local match'}
+                </div>
+                {matchMode !== 'single' && (
+                  <div className="mt-1 text-sm font-semibold tabular-nums text-cyan-200">
+                    Match: {matchState.red}-{matchState.yellow}
+                    {matchState.draws ? ` (${matchState.draws} draws)` : ''}
+                  </div>
+                )}
+              </div>
+              <div className="text-right text-xs text-gray-400" id={instructionsId}>
+                <div>Arrows: select column</div>
+                <div>Enter/Space: drop</div>
+                <div>U: undo, R: restart</div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="sr-only" aria-live="polite">
-          {liveMessage}
-        </div>
+          <div className="sr-only" aria-live="polite">
+            {liveMessage}
+          </div>
 
-        <div
-          className={clsx(
-            'outline-none rounded-xl',
-            highContrast ? 'ring-2 ring-cyan-300/80' : 'ring-1 ring-transparent',
-          )}
-          tabIndex={0}
-          onKeyDown={onKeyDown}
-          aria-label="Connect Four board"
-          aria-describedby={`${statusId} ${instructionsId}`}
-        >
           <div
             className={clsx(
-              'relative rounded-2xl p-3',
-              normalizedQuality > 0 ? 'shadow-xl' : 'shadow-none',
-              highContrast ? 'ring-2 ring-gray-100/80' : 'ring-1 ring-sky-300/50',
+              styles.board, 'outline-none rounded-xl',
+              highContrast ? 'ring-2 ring-cyan-300/80' : 'ring-1 ring-transparent',
             )}
-            style={{
-              width: layout.boardWidth + 24,
-              background:
-                normalizedQuality > 0
-                  ? 'linear-gradient(145deg, #3a91df, #215dc4 45%, #183490)'
-                  : 'rgba(15,23,42,0.9)',
-            }}
+            tabIndex={0}
+            onKeyDown={onKeyDown}
+            aria-label="Connect Four board"
+            aria-describedby={`${statusId} ${instructionsId}`}
           >
             <div
-              className="relative grid grid-rows-6 grid-cols-7"
+              className={clsx(
+                'relative rounded-2xl p-3',
+                normalizedQuality > 0 ? 'shadow-xl' : 'shadow-none',
+                highContrast ? 'ring-2 ring-gray-100/80' : 'ring-1 ring-sky-300/50',
+              )}
               style={{
-                width: layout.boardWidth,
-                height: layout.boardHeight,
-                gap: `${layout.gap}px`,
+                width: layout.boardWidth + 24,
+                background:
+                  normalizedQuality > 0
+                    ? 'linear-gradient(145deg, #3a91df, #215dc4 45%, #183490)'
+                    : 'rgba(15,23,42,0.9)',
               }}
-              role="grid"
-              aria-rowcount={ROWS}
-              aria-colcount={COLS}
             >
-              {board.map((row, r) => (
-                <div key={r} role="row" className="contents">
-                  {row.map((cell, c) => {
-                    const isWin = winningSet.has(`${r}:${c}`);
-                    return (
-                      <div
-                        key={`${r}-${c}`}
-                        className={clsx(
-                          'rounded-full flex items-center justify-center',
-                          highContrast ? 'border-2 border-white/60' : 'border border-slate-700',
-                          isWin &&
-                            (prefersReducedMotion
-                              ? 'ring-2 ring-cyan-400'
-                              : 'ring-2 ring-cyan-300 animate-pulse'),
-                        )}
-                        style={{
-                          width: layout.cellSize,
-                          height: layout.cellSize,
-                          backgroundColor: '#0a142c',
-                          boxShadow: normalizedQuality > 0 && !isWin
-                            ? 'inset 0 3px 5px #000b, 0 2px 1px #7bd3ff88'
-                            : undefined,
-                        }}
-                        aria-label={`Row ${r + 1} column ${c + 1}. ${cell ? tokenNames[cell] : 'Empty'}.`}
-                        role="gridcell"
-                        data-testid={`connect-four-cell-${r}-${c}`}
-                        data-token={cell ?? ''}
-                      >
-                        {cell && renderToken(cell, Math.max(10, layout.cellSize - 4))}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+              <div
+                className="relative grid grid-rows-6 grid-cols-7"
+                style={{
+                  width: layout.boardWidth,
+                  height: layout.boardHeight,
+                  gap: `${layout.gap}px`,
+                }}
+                role="grid"
+                aria-rowcount={ROWS}
+                aria-colcount={COLS}
+              >
+                {board.map((row, r) => (
+                  <div key={r} role="row" className="contents">
+                    {row.map((cell, c) => {
+                      const isWin = winningSet.has(`${r}:${c}`);
+                      return (
+                        <div
+                          key={`${r}-${c}`}
+                          className={clsx(
+                            'rounded-full flex items-center justify-center',
+                            highContrast ? 'border-2 border-white/60' : 'border border-slate-700',
+                            isWin &&
+                              (prefersReducedMotion
+                                ? 'ring-2 ring-cyan-400'
+                                : 'ring-2 ring-cyan-300 animate-pulse'),
+                          )}
+                          style={{
+                            width: layout.cellSize,
+                            height: layout.cellSize,
+                            backgroundColor: '#0a142c',
+                            boxShadow: normalizedQuality > 0 && !isWin
+                              ? 'inset 0 3px 5px #000b, 0 2px 1px #7bd3ff88'
+                              : undefined,
+                          }}
+                          aria-label={`Row ${r + 1} column ${c + 1}. ${cell ? tokenNames[cell] : 'Empty'}.`}
+                          role="gridcell"
+                          data-testid={`connect-four-cell-${r}-${c}`}
+                          data-token={cell ?? ''}
+                        >
+                          {cell && renderToken(cell, Math.max(10, layout.cellSize - 4))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
 
-              {ghostDiscStyle && ghostRow !== -1 && currentPlayer && (
-                <div
-                  className="absolute pointer-events-none"
-                  style={ghostDiscStyle}
-                >
-                  {renderToken(currentPlayer, layout.cellSize, true)}
-                </div>
-              )}
-
-              {animDisc && (
-                <div
-                  className="absolute pointer-events-none"
-                  style={{
-                    left: animDisc.col * layout.slot,
-                    top: animDisc.y,
-                    width: animDisc.size,
-                    height: animDisc.size,
-                  }}
-                >
-                  {renderToken(animDisc.token, animDisc.size)}
-                </div>
-              )}
-            </div>
-
-            <div
-              className="absolute inset-3 grid grid-cols-7"
-              style={{ gap: `${layout.gap}px` }}
-            >
-              {Array.from({ length: COLS }, (_, col) => {
-                const colFull = getValidRow(board, col) === -1;
-                const isSelected = effectiveCol === col;
-                const score = hintScores[col];
-                const disabled = colFull || !canInteract;
-
-                const labelParts = [`Column ${col + 1}`];
-                if (colFull) labelParts.push('Full');
-                if (confirmMove) labelParts.push('Tap twice to drop');
-                if (assists && typeof score === 'number')
-                  labelParts.push(`Hint score ${Math.round(score)}`);
-                const ariaLabel = labelParts.join('. ');
-
-                return (
-                  <button
-                    key={col}
-                    type="button"
-                    aria-label={ariaLabel}
-                    aria-pressed={isSelected}
-                    disabled={disabled}
-                    onMouseEnter={() => setHoverCol(col)}
-                    onMouseLeave={() => setHoverCol(null)}
-                    onFocus={() => setHoverCol(col)}
-                    onBlur={() => setHoverCol(null)}
-                    onClick={() => selectColumn(col, 'pointer')}
-                    className={clsx(
-                      'h-full rounded-xl border border-transparent transition focus:outline-none focus:ring-2',
-                      disabled
-                        ? 'opacity-40 cursor-not-allowed'
-                        : 'hover:border-cyan-300/60 focus:ring-cyan-400',
-                      isSelected && 'border-cyan-300',
-                      highContrast && 'focus:ring-4',
-                    )}
-                    style={assists ? getHintStyle(score, palette, highContrast) : undefined}
+                {ghostDiscStyle && ghostRow !== -1 && currentPlayer && (
+                  <div
+                    className="absolute pointer-events-none"
+                    style={ghostDiscStyle}
                   >
-                    <span className="sr-only">Drop in column {col + 1}</span>
-                  </button>
-                );
-              })}
+                    {renderToken(currentPlayer, layout.cellSize, true)}
+                  </div>
+                )}
+
+                {animDisc && (
+                  <div
+                    className="absolute pointer-events-none"
+                    style={{
+                      left: animDisc.col * layout.slot,
+                      top: animDisc.y,
+                      width: animDisc.size,
+                      height: animDisc.size,
+                    }}
+                  >
+                    {renderToken(animDisc.token, animDisc.size)}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className="absolute inset-3 grid grid-cols-7"
+                style={{ gap: `${layout.gap}px` }}
+              >
+                {Array.from({ length: COLS }, (_, col) => {
+                  const colFull = getValidRow(board, col) === -1;
+                  const isSelected = effectiveCol === col;
+                  const score = hintScores[col];
+                  const disabled = colFull || !canInteract;
+
+                  const labelParts = [`Column ${col + 1}`];
+                  if (colFull) labelParts.push('Full');
+                  if (confirmMove) labelParts.push('Tap twice to drop');
+                  if (assists && typeof score === 'number')
+                    labelParts.push(`Hint score ${Math.round(score)}`);
+                  const ariaLabel = labelParts.join('. ');
+
+                  return (
+                    <button
+                      key={col}
+                      type="button"
+                      aria-label={ariaLabel}
+                      aria-pressed={isSelected}
+                      disabled={disabled}
+                      onMouseEnter={() => setHoverCol(col)}
+                      onMouseLeave={() => setHoverCol(null)}
+                      onFocus={() => setHoverCol(col)}
+                      onBlur={() => setHoverCol(null)}
+                      onClick={() => selectColumn(col, 'pointer')}
+                      className={clsx(
+                        'h-full rounded-xl border border-transparent transition focus:outline-none focus:ring-2',
+                        disabled
+                          ? 'opacity-40 cursor-not-allowed'
+                          : 'hover:border-cyan-300/60 focus:ring-cyan-400',
+                        isSelected && 'border-cyan-300',
+                        highContrast && 'focus:ring-4',
+                      )}
+                      style={assists ? getHintStyle(score, palette, highContrast) : undefined}
+                    >
+                      <span className="sr-only">Drop in column {col + 1}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
 
-        {winner && (
-          <div className="flex flex-col items-center gap-2 text-sm">
-            <div className="text-gray-200">{statusText}</div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded"
-                onClick={restartRound}
-              >
-                Play again
-              </button>
-              {matchMode !== 'single' && (
+          {winner && (
+            <div className="flex flex-col items-center gap-2 text-sm">
+              <div className="text-gray-200">{statusText}</div>
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
-                  onClick={resetMatch}
+                  className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded"
+                  onClick={restartRound}
                 >
-                  New match
+                  Play again
                 </button>
+                {matchMode !== 'single' && (
+                  <button
+                    type="button"
+                    className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
+                    onClick={resetMatch}
+                  >
+                    New match
+                  </button>
+                )}
+              </div>
+              {isMatchComplete && matchState.matchWinner && (
+                <div className="rounded bg-cyan-950 px-3 py-1 text-sm font-semibold text-cyan-100" role="status">
+                  Match winner: {tokenNames[matchState.matchWinner]}.
+                </div>
               )}
             </div>
-            {isMatchComplete && matchState.matchWinner && (
-              <div className="rounded bg-cyan-950 px-3 py-1 text-sm font-semibold text-cyan-100" role="status">
-                Match winner: {tokenNames[matchState.matchWinner]}.
-              </div>
-            )}
-          </div>
-        )}
+          )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
-            onClick={undo}
-            disabled={undoIndex < 0 || Boolean(animDisc)}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
-            onClick={restartRound}
-          >
-            Restart
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={undo}
+              disabled={undoIndex < 0 || Boolean(animDisc)}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
+              onClick={restartRound}
+            >
+              Restart
+            </button>
+          </div>
         </div>
       </div>
     </GameLayout>

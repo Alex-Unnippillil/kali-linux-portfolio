@@ -792,325 +792,328 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
       {practice ? (
         practiceView
       ) : (
-        <div className={styles.table}>
-          <div className={styles.balance}>
-            <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-              Bankroll: {totalBankroll}
-            </div>
-            {!roundActive ? (
+        <div className={styles.shell}>
+          <div className={styles.table}>
+            <div className={styles.balance}>
               <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-                Reserved: {reservedBet}
+                Bankroll: {totalBankroll}
               </div>
-            ) : (
-              <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-                In play: {inPlay}
-              </div>
-            )}
-            <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-              Available: {availableBankroll}
-            </div>
-            <div
-              className={`h-8 w-6 rounded border border-white/10 ${styles.back} ${shuffling ? 'shuffle' : ''
-                }`}
-              aria-hidden="true"
-            ></div>
-            {showCount && (
-              <>
+              {!roundActive ? (
                 <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-                  RC: {runningCount}
+                  Reserved: {reservedBet}
                 </div>
+              ) : (
                 <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-                  TC: {formatSigned(trueCountRaw)}
-                </div>
-                <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
-                  Decks: {decksRemaining.toFixed(1)}
-                </div>
-              </>
-            )}
-          </div>
-          <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-3 py-1 text-center text-xs text-kali-muted">
-            Single-player table · {deckCount} decks · Dealer {hitSoft17 ? 'hits' : 'stands'} soft 17 · Blackjack pays 3:2
-          </div>
-          {!roundActive ? (
-            <div className="flex w-full max-w-xl flex-col items-center gap-2">
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-lg font-semibold" aria-live="polite" role="status">
-                <span>
-                  Bet: {bet}
-                </span>
-                <BetChips amount={bet} />
-              </div>
-              <div className="text-xs text-kali-muted">Table min: {minBet} · Max: {maxBet}</div>
-              {showCount && (
-                <div className="w-full rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-3 py-2 text-center text-xs text-kali-text">
-                  <div>
-                    Count: RC {formatSigned(runningCount, 0)} | TC {formatSigned(trueCountRaw)} (int {formatSigned(trueCountInt, 0)}) | Decks{' '}
-                    {decksRemaining.toFixed(1)}
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                    <span>Suggested bet: {suggestedBet}</span>
-                    <button
-                      type="button"
-                      className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50`}
-                      onClick={() => {
-                        setBet(suggestedBet);
-                        logEvent({
-                          category: 'Blackjack',
-                          action: 'use_suggested_bet',
-                          value: suggestedBet,
-                          label: `tc:${trueCountInt}`,
-                        });
-                      }}
-                      disabled={suggestedBet <= 0}
-                    >
-                      Use Suggested
-                    </button>
-                  </div>
+                  In play: {inPlay}
                 </div>
               )}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {CHIP_VALUES.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    className={styles.chip}
-                    data-value={v}
-                    onClick={() => bet + v <= maxBet && setBet(bet + v)}
-                    aria-label={`Add ${v} chip`}
-                    disabled={bet + v > maxBet}
-                  >
-                    {v}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
-                  onClick={() => setBet(0)}
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
-                  onClick={() => setBet(maxBet)}
-                  disabled={maxBet === 0}
-                >
-                  All in
-                </button>
-                {lastBet > 0 && (
+              <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
+                Available: {availableBankroll}
+              </div>
+              <div
+                className={`h-8 w-6 rounded border border-white/10 ${styles.back} ${shuffling ? 'shuffle' : ''
+                  }`}
+                aria-hidden="true"
+              ></div>
+              {showCount && (
+                <>
+                  <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
+                    RC: {runningCount}
+                  </div>
+                  <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
+                    TC: {formatSigned(trueCountRaw)}
+                  </div>
+                  <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_82%,transparent)] px-3 py-1 text-kali-text">
+                    Decks: {decksRemaining.toFixed(1)}
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-3 py-1 text-center text-xs text-kali-muted">
+              Single-player table · {deckCount} decks · Dealer {hitSoft17 ? 'hits' : 'stands'} soft 17 · Blackjack pays 3:2
+            </div>
+            {!roundActive ? (
+              <div data-betting className="flex w-full max-w-xl flex-col items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-lg font-semibold" aria-live="polite" role="status">
+                  <span>
+                    Bet: {bet}
+                  </span>
+                  <BetChips amount={bet} />
+                </div>
+                <div className="text-xs text-kali-muted">Table min: {minBet} · Max: {maxBet}</div>
+                {showCount && (
+                  <div className="w-full rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-3 py-2 text-center text-xs text-kali-text">
+                    <div>
+                      Count: RC {formatSigned(runningCount, 0)} | TC {formatSigned(trueCountRaw)} (int {formatSigned(trueCountInt, 0)}) | Decks{' '}
+                      {decksRemaining.toFixed(1)}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                      <span>Suggested bet: {suggestedBet}</span>
+                      <button
+                        type="button"
+                        className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50`}
+                        onClick={() => {
+                          setBet(suggestedBet);
+                          logEvent({
+                            category: 'Blackjack',
+                            action: 'use_suggested_bet',
+                            value: suggestedBet,
+                            label: `tc:${trueCountInt}`,
+                          });
+                        }}
+                        disabled={suggestedBet <= 0}
+                      >
+                        Use Suggested
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {CHIP_VALUES.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className={styles.chip}
+                      data-value={v}
+                      onClick={() => bet + v <= maxBet && setBet(bet + v)}
+                      aria-label={`Add ${v} chip`}
+                      disabled={bet + v > maxBet}
+                    >
+                      {v}
+                    </button>
+                  ))}
                   <button
                     type="button"
                     className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
-                    onClick={() => setBet(Math.min(lastBet, maxBet))}
+                    onClick={() => setBet(0)}
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
+                    onClick={() => setBet(maxBet)}
                     disabled={maxBet === 0}
                   >
-                    Repeat {lastBet}
+                    All in
+                  </button>
+                  {lastBet > 0 && (
+                    <button
+                      type="button"
+                      className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
+                      onClick={() => setBet(Math.min(lastBet, maxBet))}
+                      disabled={maxBet === 0}
+                    >
+                      Repeat {lastBet}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
+                    onClick={() => setBet(Math.min(maxBet, Math.max(minBet, Math.floor(bankroll * 0.1))))}
+                    disabled={maxBet < minBet}
+                  >
+                    Quick Bet 10%
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.deal}
+                    onClick={start}
+                    disabled={bet < minBet}
+                  >
+                    Deal
+                  </button>
+                </div>
+                {maxBet < minBet && (
+                  <button type="button" className={`${CONTROL_BUTTON_BASE} px-3 py-2`} onClick={resetGame}>
+                    Restart with 1,000 chips
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm font-medium`}
-                  onClick={() => setBet(Math.min(maxBet, Math.max(minBet, Math.floor(bankroll * 0.1))))}
-                  disabled={maxBet < minBet}
-                >
-                  Quick Bet 10%
-                </button>
-                <button
-                  type="button"
-                  className={styles.deal}
-                  onClick={start}
-                  disabled={bet < minBet}
-                >
-                  Deal
-                </button>
               </div>
-              {maxBet < minBet && (
-                <button type="button" className={`${CONTROL_BUTTON_BASE} px-3 py-2`} onClick={resetGame}>
-                  Restart with 1,000 chips
-                </button>
-              )}
-            </div>
-          ) : null}
-          {dealerHand.length > 0 && (
-            <div className="flex w-full max-w-xl flex-col items-center gap-1 text-center">
-              <div className="text-sm uppercase tracking-wide text-kali-control">Dealer</div>
-              {renderHand({
-                cards: dealerHand,
-              }, {
-                hideFirst: current < playerHands.length,
-                showProb: false,
-                peeking: dealerPeeking,
-              })}
-            </div>
-          )}
-          {playerHands.map((hand, idx) => {
-            const isActive = idx === current && current < playerHands.length;
-            const resultLabel = outcomeLabel(hand);
-            return (
-              <div
-                key={idx}
-                className={`flex w-full max-w-xl flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1 ${isActive
-                    ? 'border-[color:color-mix(in_srgb,var(--kali-primary)_55%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_72%,transparent)] shadow-[0_0_16px_rgba(15,148,210,0.2)]'
-                    : ''
-                  }`}
-                aria-current={isActive ? 'step' : undefined}
-              >
-                <div className="text-sm uppercase tracking-wide text-kali-control">
-                  {`Player${playerHands.length > 1 ? ` ${idx + 1}` : ''}`}
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <BetChips amount={hand.bet} />
-                  {renderHand(hand, {
-                    hideFirst: false,
-                    showProb: true,
-                    peeking: false,
-                    overlay: isActive && showHints ? rec : null,
-                    bustProb: bustProbabilities[idx] || 0,
-                  })}
-                </div>
-                {resultLabel && (
-                  <div className="rounded border border-[color:color-mix(in_srgb,var(--kali-primary)_35%,var(--kali-border))] bg-[var(--kali-control-overlay)] px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-kali-text">
-                    {resultLabel}
+            ) : null}
+            {dealerHand.length > 0 && (
+              <div data-dealer className="flex w-full max-w-xl flex-col items-center gap-1 text-center">
+                <div className="text-sm uppercase tracking-wide text-kali-control">Dealer</div>
+                {renderHand({
+                  cards: dealerHand,
+                }, {
+                  hideFirst: current < playerHands.length,
+                  showProb: false,
+                  peeking: dealerPeeking,
+                })}
+              </div>
+            )}
+            {playerHands.map((hand, idx) => {
+              const isActive = idx === current && current < playerHands.length;
+              const resultLabel = outcomeLabel(hand);
+              return (
+                <div
+                  key={idx}
+                  data-seat
+                  className={`flex w-full max-w-xl flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1 ${isActive
+                      ? 'border-[color:color-mix(in_srgb,var(--kali-primary)_55%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_72%,transparent)] shadow-[0_0_16px_rgba(15,148,210,0.2)]'
+                      : ''
+                    }`}
+                  aria-current={isActive ? 'step' : undefined}
+                >
+                  <div className="text-sm uppercase tracking-wide text-kali-control">
+                    {`Player${playerHands.length > 1 ? ` ${idx + 1}` : ''}`}
                   </div>
-                )}
-                {isActive && playerHands.length > 0 && (
-                  <div className="flex w-full flex-wrap items-center justify-center gap-2">
-                    {['hit', 'stand', 'double', 'split', 'surrender'].map((type) => {
-                      const isRecommended = rec === type;
-                      const available = actionState(hand)[type];
-                      const labels = {
-                        hit: { text: 'Hit', shortcut: mapping.hit || 'H' },
-                        stand: { text: 'Stand', shortcut: mapping.stand || 'S' },
-                        double: { text: 'Double', shortcut: mapping.double || 'D' },
-                        split: { text: 'Split', shortcut: mapping.split || 'P' },
-                        surrender: { text: 'Surrender', shortcut: mapping.surrender || 'R' },
-                      };
-                      const { text, shortcut } = labels[type];
-                      return (
-                        <button
-                          key={type}
-                          type="button"
-                          className={`${CONTROL_BUTTON_BASE} min-w-[5.5rem] px-3 py-2 text-sm sm:text-base font-medium disabled:cursor-not-allowed disabled:opacity-50 ${isRecommended
-                              ? 'bg-kali-primary text-kali-inverse shadow-[0_0_18px_rgba(15,148,210,0.45)] hover:bg-[color:color-mix(in_srgb,var(--color-primary)_85%,transparent)]'
-                              : ''
-                            }`}
-                          onClick={() => act(type)}
-                          disabled={!available}
-                          aria-keyshortcuts={shortcut}
-                          title={`Press ${shortcut.toUpperCase()} to ${text}`}
-                        >
-                          {text}
-                        </button>
-                      );
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <BetChips amount={hand.bet} />
+                    {renderHand(hand, {
+                      hideFirst: false,
+                      showProb: true,
+                      peeking: false,
+                      overlay: isActive && showHints ? rec : null,
+                      bustProb: bustProbabilities[idx] || 0,
                     })}
                   </div>
-                )}
-              </div>
-            );
-          })}
-          {showInsurance && roundActive && (
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-3 py-1 text-sm font-medium`}
-              onClick={takeInsurance}
-              disabled={gameRef.current.bet < 2 || bankroll < Math.floor(gameRef.current.bet / 2)}
-            >
-              Take Insurance
-            </button>
-          )}
-          <div className="mt-2 text-center text-base sm:text-lg" aria-live="polite" role="status">
-            {displayMessage}
-            {showInsurance && gameRef.current.bet < 2 && ' Insurance requires a wager of at least two chips.'}
-          </div>
-          {roundSummary && (
-            <div className="text-center text-xs uppercase tracking-wide text-kali-control">
-              {roundSummary}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded border border-[color:color-mix(in_srgb,var(--kali-control)_35%,var(--kali-border))] bg-[var(--kali-control-overlay)] px-4 py-2 text-sm sm:text-base text-kali-text">
-            <span>Wins: {stats.wins}</span>
-            <span>Losses: {stats.losses}</span>
-            <span>Pushes: {stats.pushes}</span>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base">
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={() => setShowHints(!showHints)}
-              aria-pressed={showHints}
-            >
-              {showHints ? 'Hide Hints' : 'Show Hints'}
-            </button>
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={() => setShowCount(!showCount)}
-              aria-pressed={showCount}
-            >
-              {showCount ? 'Hide Count' : 'Show Count'}
-            </button>
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={() => setShowHistory((prev) => !prev)}
-              aria-pressed={showHistory}
-            >
-              {showHistory ? 'Hide History' : 'Show History'}
-            </button>
-            <button
-              type="button"
-              className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
-              onClick={startPractice}
-            >
-              Practice Count
-            </button>
-            <label
-              htmlFor="penetration-slider"
-              className="flex items-center gap-2 rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-2 py-1 text-xs sm:text-sm text-kali-text"
-            >
-              <span className="uppercase tracking-wide">Pen</span>
-              <input
-                id="penetration-slider"
-                type="range"
-                step="0.05"
-                min="0.5"
-                max="0.95"
-                value={penetration}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!Number.isNaN(val)) setPenetration(val);
-                }}
-                className="h-1 w-24 accent-[var(--color-control-accent)]"
-                aria-label="Penetration"
-              />
-              <span>{(penetration * 100).toFixed(0)}%</span>
-            </label>
-          </div>
-          {showHistory && recentHistory.length > 0 && (
-            <div className="w-full max-w-xl rounded border border-[color:color-mix(in_srgb,var(--kali-control)_35%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_85%,transparent)] px-4 py-3 text-xs text-kali-text">
-              <div className="mb-2 text-xs uppercase tracking-wide text-kali-control">
-                Recent hands
-              </div>
-              <ul className="space-y-2">
-                {recentHistory.map((round, roundIndex) => (
-                  <li key={`${history.length}-${roundIndex}`} className="space-y-1">
-                    <div>
-                      Dealer: {round.dealer.map((c) => `${c.value}${c.suit}`).join(' ')} (
-                      {handValue(round.dealer)})
+                  {resultLabel && (
+                    <div className="rounded border border-[color:color-mix(in_srgb,var(--kali-primary)_35%,var(--kali-border))] bg-[var(--kali-control-overlay)] px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-kali-text">
+                      {resultLabel}
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {round.playerHands.map((hand, handIndex) => (
-                        <span key={`${roundIndex}-${handIndex}`} className="rounded bg-black/20 px-2 py-0.5">
-                          {`P${handIndex + 1}: ${hand.result.toUpperCase()} ${handValue(hand.cards)} (bet ${hand.bet})`}
-                        </span>
-                      ))}
+                  )}
+                  {isActive && playerHands.length > 0 && (
+                    <div className="flex w-full flex-wrap items-center justify-center gap-2">
+                      {['hit', 'stand', 'double', 'split', 'surrender'].map((type) => {
+                        const isRecommended = rec === type;
+                        const available = actionState(hand)[type];
+                        const labels = {
+                          hit: { text: 'Hit', shortcut: mapping.hit || 'H' },
+                          stand: { text: 'Stand', shortcut: mapping.stand || 'S' },
+                          double: { text: 'Double', shortcut: mapping.double || 'D' },
+                          split: { text: 'Split', shortcut: mapping.split || 'P' },
+                          surrender: { text: 'Surrender', shortcut: mapping.surrender || 'R' },
+                        };
+                        const { text, shortcut } = labels[type];
+                        return (
+                          <button
+                            key={type}
+                            type="button"
+                            className={`${CONTROL_BUTTON_BASE} min-w-[5.5rem] px-3 py-2 text-sm sm:text-base font-medium disabled:cursor-not-allowed disabled:opacity-50 ${isRecommended
+                                ? 'bg-kali-primary text-kali-inverse shadow-[0_0_18px_rgba(15,148,210,0.45)] hover:bg-[color:color-mix(in_srgb,var(--color-primary)_85%,transparent)]'
+                                : ''
+                              }`}
+                            onClick={() => act(type)}
+                            disabled={!available}
+                            aria-keyshortcuts={shortcut}
+                            title={`Press ${shortcut.toUpperCase()} to ${text}`}
+                          >
+                            {text}
+                          </button>
+                        );
+                      })}
                     </div>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                </div>
+              );
+            })}
+            {showInsurance && roundActive && (
+              <button
+                type="button"
+                className={`${CONTROL_BUTTON_BASE} px-3 py-1 text-sm font-medium`}
+                onClick={takeInsurance}
+                disabled={gameRef.current.bet < 2 || bankroll < Math.floor(gameRef.current.bet / 2)}
+              >
+                Take Insurance
+              </button>
+            )}
+            <div className="mt-2 text-center text-base sm:text-lg" aria-live="polite" role="status">
+              {displayMessage}
+              {showInsurance && gameRef.current.bet < 2 && ' Insurance requires a wager of at least two chips.'}
             </div>
-          )}
-          <div className="mt-2 sm:hidden">
-            <VirtualPad onDirection={handlePadDirection} onButton={handlePadButton} />
+            {roundSummary && (
+              <div className="text-center text-xs uppercase tracking-wide text-kali-control">
+                {roundSummary}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded border border-[color:color-mix(in_srgb,var(--kali-control)_35%,var(--kali-border))] bg-[var(--kali-control-overlay)] px-4 py-2 text-sm sm:text-base text-kali-text">
+              <span>Wins: {stats.wins}</span>
+              <span>Losses: {stats.losses}</span>
+              <span>Pushes: {stats.pushes}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base">
+              <button
+                type="button"
+                className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+                onClick={() => setShowHints(!showHints)}
+                aria-pressed={showHints}
+              >
+                {showHints ? 'Hide Hints' : 'Show Hints'}
+              </button>
+              <button
+                type="button"
+                className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+                onClick={() => setShowCount(!showCount)}
+                aria-pressed={showCount}
+              >
+                {showCount ? 'Hide Count' : 'Show Count'}
+              </button>
+              <button
+                type="button"
+                className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+                onClick={() => setShowHistory((prev) => !prev)}
+                aria-pressed={showHistory}
+              >
+                {showHistory ? 'Hide History' : 'Show History'}
+              </button>
+              <button
+                type="button"
+                className={`${CONTROL_BUTTON_BASE} px-2 py-1 text-sm sm:text-base font-medium`}
+                onClick={startPractice}
+              >
+                Practice Count
+              </button>
+              <label
+                htmlFor="penetration-slider"
+                className="flex items-center gap-2 rounded border border-white/10 bg-[color:color-mix(in_srgb,var(--color-surface)_78%,transparent)] px-2 py-1 text-xs sm:text-sm text-kali-text"
+              >
+                <span className="uppercase tracking-wide">Pen</span>
+                <input
+                  id="penetration-slider"
+                  type="range"
+                  step="0.05"
+                  min="0.5"
+                  max="0.95"
+                  value={penetration}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    if (!Number.isNaN(val)) setPenetration(val);
+                  }}
+                  className="h-1 w-24 accent-[var(--color-control-accent)]"
+                  aria-label="Penetration"
+                />
+                <span>{(penetration * 100).toFixed(0)}%</span>
+              </label>
+            </div>
+            {showHistory && recentHistory.length > 0 && (
+              <div className="w-full max-w-xl rounded border border-[color:color-mix(in_srgb,var(--kali-control)_35%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_85%,transparent)] px-4 py-3 text-xs text-kali-text">
+                <div className="mb-2 text-xs uppercase tracking-wide text-kali-control">
+                  Recent hands
+                </div>
+                <ul className="space-y-2">
+                  {recentHistory.map((round, roundIndex) => (
+                    <li key={`${history.length}-${roundIndex}`} className="space-y-1">
+                      <div>
+                        Dealer: {round.dealer.map((c) => `${c.value}${c.suit}`).join(' ')} (
+                        {handValue(round.dealer)})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {round.playerHands.map((hand, handIndex) => (
+                          <span key={`${roundIndex}-${handIndex}`} className="rounded bg-black/20 px-2 py-0.5">
+                            {`P${handIndex + 1}: ${hand.result.toUpperCase()} ${handValue(hand.cards)} (bet ${hand.bet})`}
+                          </span>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="mt-2 sm:hidden">
+              <VirtualPad onDirection={handlePadDirection} onButton={handlePadButton} />
+            </div>
           </div>
         </div>
       )}

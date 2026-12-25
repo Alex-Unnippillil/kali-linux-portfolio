@@ -86,3 +86,17 @@
   @keyframes pop { from { transform: scale(.6); opacity: .3; } }
   @keyframes draw { from { stroke-dashoffset: 1; } }
 }
+.round, .menu { display: contents; }
+@container (min-width: 485px) and (max-height: 325px) {
+  .round, .menu {
+    display: grid;
+    grid-template-columns: minmax(182px, 1fr) minmax(200px, 1fr);
+    align-items: center;
+    justify-items: center;
+    gap: 6px 16px;
+  }
+  .round { width: 100%; }
+  .board { grid-area: 1 / 1 / 4 / 2; width: min(100%, 100cqh); }
+  .choices button { width: clamp(70px, 40cqh, 95px); }
+  .settings { grid-area: 1 / 2 / 3 / 3; }
+}
