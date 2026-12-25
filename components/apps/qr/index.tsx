@@ -2,13 +2,31 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode, { type QRCodeRenderersOptions } from 'qrcode';
+import Scan from '../../../apps/qr/components/Scan';
 import useQrPreview from '../../../hooks/useQrPreview';
 
 type Mode = 'scan' | 'generate';
 type ErrorLevel = 'L' | 'M' | 'Q' | 'H';
 const errorLevels: ErrorLevel[] = ['L', 'M', 'Q', 'H'];
 
-const QRTool: React.FC = () => {
+interface QRToolProps {
+  windowMeta?: { isMinimized?: boolean };
+}
+
+const QRTool = ({ windowMeta }: QRToolProps) => {
+  const [cameraOn, setCameraOn] = useState(false);
+  const [notice, setNotice] = useState('');
+  const minimized = Boolean(windowMeta?.isMinimized);
+  useEffect(() => {
+    if (minimized) setCameraOn(false);
+  }, [minimized]);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) setCameraOn(false);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const trackRef = useRef<MediaStreamTrack | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -40,7 +58,7 @@ const QRTool: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (mode !== 'scan') {
+    if (!cameraOn || minimized || mode !== 'scan') {
       stopCamera();
       return;
     }
@@ -49,7 +67,8 @@ const QRTool: React.FC = () => {
 
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Camera API not supported');
+        setCameraOn(false);
+        setError('No camera is available. Choose a QR image instead.');
         return;
       }
 
@@ -77,13 +96,28 @@ const QRTool: React.FC = () => {
         }
 
         if (!active) return;
+        let detector: { detect: (target: HTMLVideoElement) => Promise<{rawValue: string}[]> } | undefined;
         if ('BarcodeDetector' in window) {
-          const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
+          try {
+            detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
+          } catch {
+            // Some implementations do not accept the QR format.
+          }
+        }
+        // Decode at most ten frames a second, regardless of display refresh.
+        let lastAttempt = -Infinity;
+        const ready = () => {
+          const now = performance.now();
+          if (now - lastAttempt < 100) return false;
+          lastAttempt = now;
+          return true;
+        };
+        if (detector) {
           const scan = async () => {
             if (!active || mode !== 'scan') return;
             try {
               const target = videoRef.current;
-              if (target) {
+              if (target && ready()) {
                 const codes = await detector.detect(target);
                 if (active && codes[0]?.rawValue) setResult(codes[0].rawValue);
               }
@@ -101,7 +135,7 @@ const QRTool: React.FC = () => {
             if (!active || mode !== 'scan') return;
             try {
               const videoElLocal = videoRef.current;
-              if (videoElLocal && videoElLocal.readyState === videoElLocal.HAVE_ENOUGH_DATA) {
+              if (videoElLocal && ready() && videoElLocal.readyState === videoElLocal.HAVE_ENOUGH_DATA) {
                 if (canvas.width !== videoElLocal.videoWidth) canvas.width = videoElLocal.videoWidth;
                 if (canvas.height !== videoElLocal.videoHeight) canvas.height = videoElLocal.videoHeight;
                 if (ctx) {
@@ -121,6 +155,7 @@ const QRTool: React.FC = () => {
       } catch (err) {
         if (!active) return;
         stopCamera();
+        setCameraOn(false);
         if (err instanceof DOMException && err.name === 'NotAllowedError') {
           setError('Camera access was denied');
         } else {
@@ -135,23 +170,29 @@ const QRTool: React.FC = () => {
       active = false;
       stopCamera();
     };
-  }, [facing, mode, stopCamera]);
+  }, [cameraOn, minimized, facing, mode, stopCamera]);
 
   useEffect(() => {
     if (mode !== 'scan') return;
     const track = trackRef.current as any;
     if (!track || !torchAvailable) return;
-    track.applyConstraints({ advanced: [{ torch }] }).catch(() => {});
+    track.applyConstraints({ advanced: [{ torch }] }).catch(() => {
+      if (track !== trackRef.current) return;
+      setTorchAvailable(false);
+      setTorch(false);
+      setNotice('Flashlight control is unavailable on this camera.');
+    });
   }, [mode, torch, torchAvailable]);
 
   useEffect(() => {
+    let current = true;
+    setPreview('');
     if (result) {
       QRCode.toDataURL(result, { width: 128 })
-        .then(setPreview)
-        .catch(() => setPreview(''));
-    } else {
-      setPreview('');
+        .then(url => { if (current) setPreview(url); })
+        .catch(() => { if (current) setNotice('Preview unavailable. You can still copy the text.'); });
     }
+    return () => { current = false; };
   }, [result]);
 
   const genOpts = useMemo<QRCodeRenderersOptions>(
@@ -168,12 +209,13 @@ const QRTool: React.FC = () => {
 
   const { png: genPng, svg: genSvg, error: genError } = useQrPreview(genText, genOpts, mode === 'generate');
 
-  const copyResult = () => {
-    if (result) navigator.clipboard?.writeText(result).catch(() => {});
-  };
-
-  const copyGenText = () => {
-    if (genText) navigator.clipboard?.writeText(genText).catch(() => {});
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice('Copied to clipboard');
+    } catch {
+      setNotice('Clipboard unavailable. Select the text and copy it manually.');
+    }
   };
 
   const downloadDataUrl = (dataUrl: string, filename: string) => {
@@ -196,16 +238,24 @@ const QRTool: React.FC = () => {
   const hasError = Boolean(error);
 
   return (
-    <div className="flex h-full flex-col space-y-4 bg-kali-surface/95 p-4 text-kali-text">
-      <div className="inline-flex w-fit rounded-xl border border-kali-border/70 bg-kali-surface/80 p-1">
+    <div className="flex h-full flex-col space-y-4 overflow-auto bg-kali-surface/95 p-4 text-kali-text">
+      <div className="inline-flex w-fit shrink-0 rounded-xl border border-kali-border/70 bg-kali-surface/80 p-1">
         {(['scan', 'generate'] as Mode[]).map((nextMode) => (
           <button
             key={nextMode}
             type="button"
-            onClick={() => setMode(nextMode)}
+            aria-pressed={mode === nextMode}
+            onClick={() => {
+              if (mode !== nextMode) {
+                setCameraOn(false);
+                setNotice('');
+                setError('');
+                setMode(nextMode);
+              }
+            }}
             className={`rounded-lg px-3 py-1.5 text-sm capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] ${
               mode === nextMode
-                ? 'bg-kali-primary/20 text-kali-primary'
+                ? 'bg-sky-800 text-white'
                 : 'text-kali-text hover:bg-kali-surface/90'
             }`}
           >
@@ -214,9 +264,22 @@ const QRTool: React.FC = () => {
         ))}
       </div>
 
+      {notice && <p role="status" className="text-sm">{notice}</p>}
       {mode === 'scan' && (
         <div className="flex flex-col items-center space-y-4">
-          <div className="relative w-full max-w-sm">
+          <div className="w-full max-w-sm space-y-3">
+            <h2 className="text-lg font-semibold">Scan a QR code</h2>
+            <p className="text-sm text-slate-300">Images stay in your browser. Decoded links never open automatically.</p>
+            <button
+              type="button"
+              className="min-h-11 w-full rounded-xl bg-sky-700 px-4 text-sm font-semibold text-white hover:bg-sky-600 focus-visible:ring-2"
+              onClick={() => { setError(''); setNotice(''); setCameraOn(on => !on); }}
+            >
+              {cameraOn ? 'Stop camera' : 'Start camera'}
+            </button>
+            {!cameraOn && <Scan onResult={setResult} />}
+          </div>
+          <div hidden={!cameraOn} className="relative w-full max-w-sm">
             <video
               ref={videoRef}
               aria-label="QR scanner preview"
@@ -275,14 +338,14 @@ const QRTool: React.FC = () => {
                 />
               )}
               <div className="min-w-0 flex-1">
-                <p className="break-all text-sm text-[color:color-mix(in_srgb,var(--color-text)_90%,transparent)]">
+                <p className="select-text break-all text-sm text-[color:color-mix(in_srgb,var(--color-text)_90%,transparent)]">
                   {result}
                 </p>
               </div>
               <div className="flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={copyResult}
+                  onClick={() => copy(result)}
                   aria-label="Copy result"
                   className="rounded-lg border border-transparent p-1.5 text-kali-primary transition hover:border-kali-primary/60 hover:bg-kali-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
                 >
@@ -290,7 +353,7 @@ const QRTool: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setResult('')}
+                  onClick={() => { setResult(''); setNotice(''); }}
                   className="rounded-lg border border-kali-border/70 px-2 py-1 text-xs text-kali-text transition hover:bg-kali-surface/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
                 >
                   Clear
@@ -309,7 +372,7 @@ const QRTool: React.FC = () => {
           <textarea
             id="qr-generate-text"
             value={genText}
-            onChange={(e) => setGenText(e.target.value)}
+            onChange={(e) => { setGenText(e.target.value); setNotice(''); }}
             rows={4}
             aria-label="QR content"
             placeholder="Enter text or URL"
@@ -380,7 +443,7 @@ const QRTool: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={copyGenText}
+              onClick={() => copy(genText)}
               disabled={!genText}
               className="rounded-lg border border-kali-border/70 px-3 py-1.5 text-sm text-kali-text transition hover:bg-kali-surface/90 disabled:cursor-not-allowed disabled:opacity-40"
             >

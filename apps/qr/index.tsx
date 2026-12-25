@@ -26,6 +26,7 @@ export default function QR() {
   const [margin, setMargin] = useState(1);
   const [ecc, setEcc] = useState<'L' | 'M' | 'Q' | 'H'>('M');
   const [logo, setLogo] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const [scanResult, setScanResult] = useState('');
   const [lastGen, setLastGen] = useState('');
   const [lastScan, setLastScan] = useState('');
@@ -102,35 +103,29 @@ export default function QR() {
     setFormResetKey((value) => value + 1);
   }, []);
 
-  const copyPayload = useCallback(async () => {
-    if (!payload) return;
+  const copy = async (text: string) => {
     try {
-      await navigator.clipboard?.writeText(payload);
+      await navigator.clipboard.writeText(text);
+      setNotice('Copied to clipboard');
     } catch {
-      // ignore clipboard failures
+      setNotice('Clipboard unavailable. Select the text and copy it manually.');
     }
-  }, [payload]);
+  };
 
-  const shareQr = useCallback(async () => {
+  const shareQr = async () => {
     if (!payload) return;
-    const shareData: ShareData = { title: 'QR Code', text: payload };
+    if (typeof navigator.share !== 'function') return copy(payload);
     try {
-      const nav = navigator as Navigator & {
-        share?: (data: ShareData) => Promise<void>;
-        clipboard?: Clipboard;
-      };
-      if (typeof nav.share === 'function') {
-        await nav.share(shareData);
-      } else if (nav.clipboard) {
-        await nav.clipboard.writeText(payload);
-      }
-    } catch {
-      // ignore share failures
+      await navigator.share({ title: 'QR Code', text: payload });
+      setNotice('Shared');
+    } catch (error) {
+      setNotice(error instanceof DOMException && error.name === 'AbortError' ? 'Share canceled.' : 'Sharing failed. Try copying the text.');
     }
-  }, [payload]);
+  };
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-auto bg-[color:var(--kali-bg)] p-4 text-kali-text">
+      {notice && <p role="status" className="text-sm">{notice}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -180,9 +175,6 @@ export default function QR() {
                     <p className="text-xs text-kali-text/70">
                       Download or share this code, then open your phone camera to scan it.
                     </p>
-                    <p className="text-xs text-kali-text/70">
-                      Download or share this code, then open your phone camera
-                    </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -207,7 +199,7 @@ export default function QR() {
                     </button>
                     <button
                       type="button"
-                      onClick={downloadSvg}
+                      onClick={() => downloadSvg().catch(() => setNotice('Could not export this code. Try a shorter message.'))}
                       className="flex items-center gap-2 rounded bg-kali-primary px-3 py-1 text-sm font-medium text-kali-inverse transition-colors hover:bg-kali-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] disabled:cursor-not-allowed disabled:bg-kali-primary/40 disabled:text-kali-inverse/70"
                       aria-label="Download SVG"
                       disabled={!payload}
@@ -251,7 +243,7 @@ export default function QR() {
                 <div className="space-y-1">
                   <p className="text-sm font-semibold">Scanning tips</p>
                   <p className="text-xs text-kali-text/70">
-                    Allow camera access and keep the QR code centered in the live preview to decode it instantly.
+                    Choose an image or drop one in the preview. Images are decoded in your browser.
                   </p>
                 </div>
               )}
@@ -378,7 +370,7 @@ export default function QR() {
               </button>
               <button
                 type="button"
-                onClick={copyPayload}
+                onClick={() => copy(payload)}
                 className="rounded bg-kali-primary px-3 py-1 text-sm font-medium text-kali-inverse transition-colors hover:bg-kali-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] disabled:cursor-not-allowed disabled:bg-kali-primary/40 disabled:text-kali-inverse/70"
                 disabled={!payload}
               >
@@ -404,7 +396,7 @@ export default function QR() {
           <p className="break-all text-sm">{lastScan}</p>
           <button
             type="button"
-            onClick={() => navigator.clipboard?.writeText(lastScan)}
+            onClick={() => copy(lastScan)}
             className="rounded bg-kali-primary px-2 py-1 text-sm font-medium text-kali-inverse transition-colors hover:bg-kali-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
           >
             Copy
@@ -418,7 +410,7 @@ export default function QR() {
           <p className="break-all text-sm">{lastGen}</p>
           <button
             type="button"
-            onClick={() => navigator.clipboard?.writeText(lastGen)}
+            onClick={() => copy(lastGen)}
             className="rounded bg-kali-primary px-2 py-1 text-sm font-medium text-kali-inverse transition-colors hover:bg-kali-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
           >
             Copy

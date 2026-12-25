@@ -1421,6 +1421,7 @@
     "tests/portfolio/taskbar-os.spec.ts",
     "tests/portfolio/x-profile.spec.ts",
     "tests/portfolio/youtube-responsive.spec.ts",
+    "tests/qr-scanner.spec.ts",
     "tests/shelf.spec.ts",
     "tests/tetris.spec.ts",
     "tests/tower-defense.spec.ts",
