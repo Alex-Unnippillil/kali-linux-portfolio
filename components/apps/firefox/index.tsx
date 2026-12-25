@@ -158,7 +158,7 @@ const Firefox: React.FC = () => {
                   <span className="h-4 w-4 animate-spin rounded-full border border-[color:var(--color-primary)] border-t-transparent" />
                 </span>
               ) : (
-                <span className="text-xs font-medium text-[color:var(--color-primary)]">Ready</span>
+                <span className="text-xs font-medium text-[color:var(--kali-text)]">Ready</span>
               )}
             </div>
           </div>
@@ -215,7 +215,7 @@ const Firefox: React.FC = () => {
       <div className="relative flex-1 min-h-0 bg-[var(--kali-bg)]">
         {!simulation && (
           <aside className="pointer-events-auto absolute left-3 top-3 z-10 max-w-sm rounded-lg border border-[color:color-mix(in_srgb,var(--color-primary)_70%,transparent)] bg-[color-mix(in_srgb,var(--kali-bg)_94%,transparent)] p-4 text-xs text-[color:color-mix(in_srgb,var(--kali-text)_92%,var(--kali-bg))] shadow-[0_24px_60px_-24px_var(--kali-blue-glow)] backdrop-blur">
-            <h2 className="text-sm font-semibold text-[color:var(--color-primary)]">Sandboxed live preview</h2>
+            <h2 className="text-sm font-semibold text-[color:var(--kali-text)]">Sandboxed live preview</h2>
             <p className="mt-2 text-[color:color-mix(in_srgb,var(--kali-text)_88%,var(--kali-bg))]">
               This window loads external sites inside a sandboxed iframe for safety. Some sites may block embedding. Use the
               quick links below to open them directly in a new tab.

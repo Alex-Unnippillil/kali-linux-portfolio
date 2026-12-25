@@ -38,20 +38,6 @@ const DelayedTooltip: React.FC<DelayedTooltipProps> = ({
   const [visible, setVisible] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
   const timerRef = useRef<number | null>(null);
-  const [portalEl, setPortalEl] = useState<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const el = document.createElement('div');
-    el.setAttribute('data-delayed-tooltip', 'true');
-    document.body.appendChild(el);
-    setPortalEl(el);
-    return () => {
-      document.body.removeChild(el);
-      setPortalEl(null);
-    };
-  }, []);
-
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -127,21 +113,24 @@ const DelayedTooltip: React.FC<DelayedTooltipProps> = ({
   return (
     <>
       {children(triggerProps)}
-      {portalEl && visible
+      {visible
         ? createPortal(
           <div
             ref={tooltipRef}
+            role="tooltip"
+            data-delayed-tooltip="true"
             style={{
               position: 'fixed',
               top: position.top,
               left: position.left,
+              maxWidth: "min(20rem, calc(100vw - 16px))",
               zIndex: 1000,
             }}
             className="pointer-events-none max-w-xs rounded-md border border-gray-500/60 bg-ub-grey/95 px-3 py-2 text-xs text-white shadow-xl backdrop-blur"
           >
             {content}
           </div>,
-          portalEl,
+          document.body,
         )
         : null}
     </>

@@ -41,7 +41,7 @@ monaco.editor.defineTheme("portfolio-code", {
   rules: [],
   colors: {
     "editor.background": "#1f1f1f",
-    "editorLineNumber.foreground": "#858585",
+    "editorLineNumber.foreground": "#a0a8b6",
     "editorLineNumber.activeForeground": "#dedede",
     "editor.lineHighlightBackground": "#262626",
     "editor.selectionBackground": "#264f78",

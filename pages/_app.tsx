@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from 'react';
 import type { ReactElement } from 'react';
+import Head from 'next/head';
 import type { AppProps } from 'next/app';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
@@ -86,6 +87,7 @@ function MyApp({ Component, pageProps }: AppProps): ReactElement {
     return () => { cancelled = true; cancelIdle?.(); window.removeEventListener('load', schedule); delete window.manualRefresh; };
   }, []);
   return <ErrorBoundary><div className={kaliSans.className}>
+    <Head><title>Kali Desktop | Alex Unnippillil</title></Head>
     <a href="#application-content" className="sr-only focus:not-sr-only focus:absolute focus:top-0 focus:left-0 focus:z-50 focus:p-2 focus:bg-white focus:text-black">Skip to application content</a>
     <SettingsProvider><NotificationCenter><PipPortalProvider>
       <div aria-live="polite" id="live-region" />
