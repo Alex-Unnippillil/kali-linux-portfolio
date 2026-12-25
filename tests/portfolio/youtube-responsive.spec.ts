@@ -34,6 +34,37 @@ const video = (videoId: string, title: string, position = 0) => ({
     "A practical walkthrough from the account playlist library. The description and video identity are preserved across browsing, searching, and saving.",
   publishedAt: "2026-09-01T12:00:00Z",
 });
+// The server and static client use different transports for the same library.
+const clientApi = "https://www.googleapis.com/youtube/v3";
+const directoryRequestPattern = process.env.PLAYWRIGHT_YOUTUBE_CLIENT === "1"
+  ? clientApi + "/channels?**"
+  : "**/api/youtube/directory?**";
+function playlistPage(url: URL) {
+  const lab = url.searchParams.get("playlistId") === "PL_LABS";
+  const next = url.searchParams.has("pageToken");
+  return next
+    ? {
+        items: [
+          video(
+            lab ? "nextlab0001" : "nextlearn01",
+            lab ? "Advanced engineering" : "Learning next steps",
+          ),
+        ],
+      }
+    : {
+        items: [
+          video("shared00001", "Inside the engineering portfolio"),
+          video(
+            lab ? "labvideo001" : "learnvid001",
+            lab
+              ? "Building an accessible desktop for touch, keyboard, and mouse"
+              : "Cloud architecture walkthrough",
+            1,
+          ),
+        ],
+        nextPageToken: lab ? "LAB_NEXT" : "LEARN_NEXT",
+      };
+}
 async function fixture(page: Page) {
   await page.route("**/test-thumbnails/**", (route) =>
     route.fulfill({
@@ -58,34 +89,42 @@ async function fixture(page: Page) {
       },
     }),
   );
-  await page.route("**/api/youtube/playlist-items?**", (route) => {
+  await page.route("**/api/youtube/playlist-items?**", (route) =>
+    route.fulfill({ json: playlistPage(new URL(route.request().url())) }),
+  );
+  // Static exports can use a browser-restricted public key. Intercept the
+  // provider before navigation, including pagination and reloads.
+  await page.route(clientApi + "/**", (route) => {
     const url = new URL(route.request().url());
-    const lab = url.searchParams.get("playlistId") === "PL_LABS";
-    const next = url.searchParams.has("pageToken");
-    return route.fulfill({
-      json: next
-        ? {
-            items: [
-              video(
-                lab ? "nextlab0001" : "nextlearn01",
-                lab ? "Advanced engineering" : "Learning next steps",
-              ),
-            ],
-          }
-        : {
-            items: [
-              video("shared00001", "Inside the engineering portfolio"),
-              video(
-                lab ? "labvideo001" : "learnvid001",
-                lab
-                  ? "Building an accessible desktop for touch, keyboard, and mouse"
-                  : "Cloud architecture walkthrough",
-                1,
-              ),
-            ],
-            nextPageToken: lab ? "LAB_NEXT" : "LEARN_NEXT",
-          },
-    });
+    switch (url.pathname.split("/").pop()) {
+      case "channels":
+        return route.fulfill({ json: { items: [{
+          id: url.searchParams.get("id"), snippet: { title: "Alex Unnippillil" },
+        }] } });
+      case "channelSections":
+        return route.fulfill({ json: { items: [] } });
+      case "playlists":
+        return route.fulfill({ json: { items: playlists.map((list) => ({
+          id: list.id,
+          snippet: { title: list.title, description: list.description },
+          contentDetails: { itemCount: list.itemCount },
+          status: { privacyStatus: list.privacyStatus },
+        })) } });
+      case "playlistItems": {
+        const batch = playlistPage(url);
+        return route.fulfill({ json: {
+          nextPageToken: batch.nextPageToken,
+          items: batch.items.map(({ videoId, thumbnail, ...snippet }) => ({
+            snippet: {
+              ...snippet, resourceId: { videoId },
+              thumbnails: { high: { url: thumbnail } },
+            },
+          })),
+        } });
+      }
+      default:
+        throw new Error("Unexpected YouTube endpoint " + url.pathname);
+    }
   });
   await page.route("https://www.youtube-nocookie.com/embed/**", (route) =>
     route.fulfill({
@@ -421,17 +460,70 @@ test("opening YouTube loads immediately despite an old network opt-out, includin
   await page.goto("/");
   await expect(page.locator("#about")).toBeVisible();
   await page.evaluate(() => localStorage.setItem("allow-network", "false"));
-  const directoryRequest = page.waitForRequest("**/api/youtube/directory?**");
+  const directoryRequest = page.waitForRequest(directoryRequestPattern);
   await page.goto("/?app=youtube");
   await directoryRequest;
   const app = page.getByTestId("youtube-app");
   await expect(app.getByRole("button", { name: "Enable network", exact: true })).toHaveCount(0);
   await expect(app.getByTitle("YouTube player for Inside the engineering portfolio", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("allow-network"))).toBe("false");
-  const reloadRequest = page.waitForRequest("**/api/youtube/directory?**");
+  const reloadRequest = page.waitForRequest(directoryRequestPattern);
   await page.reload();
   await reloadRequest;
   await expect(app.getByTitle("YouTube player for Inside the engineering portfolio", { exact: true })).toBeVisible();
   await expect(app.locator("iframe")).not.toHaveAttribute("src", /autoplay=1/);
   expect(await page.evaluate(() => localStorage.getItem("allow-network"))).toBe("false");
+});
+
+test("YouTube keeps local videos available when the channel cannot load", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await fixture(page);
+  await page.route("**/api/youtube/directory?**", (route) =>
+    route.fulfill({ json: { configured: false } }),
+  );
+  await page.route(clientApi + "/**", (route) =>
+    route.fulfill({ status: 503, json: { error: { message: "Temporarily unavailable" } } }),
+  );
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("youtube:watch-later", JSON.stringify([{
+    id: "localvid001", title: "Saved walkthrough", thumbnail: "",
+    channelName: "Alex Unnippillil", channelId: "UCxPIJ3hw6AOwomUWh5B7SfQ",
+  }])));
+  await page.goto("/?app=youtube");
+  const app = page.getByTestId("youtube-app");
+  const retry = app.getByRole("button", { name: "Try again" });
+  if (process.env.PLAYWRIGHT_YOUTUBE_CLIENT === "1") {
+    await expect(app.getByRole("alert")).toContainText("Could not load playlists");
+    const request = page.waitForRequest(directoryRequestPattern);
+    await retry.click();
+    await request;
+    await expect(retry).toBeVisible();
+  } else {
+    await expect(app.getByText("Live playlists are unavailable on this site.")).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await expect(app.getByRole("button", { name: "Refresh channel playlists" })).toBeDisabled();
+  }
+  const channel = app.getByRole("link", { name: /Alex/ });
+  await expect(channel).toHaveAttribute(
+    "href", "https://www.youtube.com/channel/UCxPIJ3hw6AOwomUWh5B7SfQ/playlists",
+  );
+  await expect(channel).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(channel).toBeInViewport({ ratio: 0.99 });
+  await noHorizontalOverflow(page);
+  await expect(app.locator("iframe")).toHaveCount(0);
+  await app.getByRole("button", { name: /^Watch later/ }).click();
+  await app.getByRole("button", { name: "Watch Saved walkthrough", exact: true }).click();
+  await expect(app.getByTitle("YouTube player for Saved walkthrough")).toBeVisible();
+  await app.getByRole("region", { name: "Video collection" })
+    .getByRole("button", { name: "Remove Saved walkthrough from Watch later" }).click();
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("youtube:watch-later") ?? "null"),
+  )).toEqual([]);
+  await page.reload();
+  await app.getByRole("button", { name: /^Watch later/ }).click();
+  await expect(app.getByText("Your next watch starts here")).toBeVisible();
+  await expect(app.locator("iframe")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

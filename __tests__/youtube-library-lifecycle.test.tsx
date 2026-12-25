@@ -8,6 +8,35 @@ const response = (title: string) =>
     }),
   );
 afterEach(() => jest.restoreAllMocks());
+test("a credential-free export resolves without a request or an error prompt", async () => {
+  const env = process.env;
+  process.env = { ...env, NEXT_PUBLIC_STATIC_EXPORT: "true" };
+  try {
+    const requests = jest.spyOn(global, "fetch");
+    const { result } = renderHook(() => useYouTubeLibrary("channel"));
+    await waitFor(() => expect(result.current.libraryUnavailable).toBe(true));
+    expect(result.current.loadingDirectory).toBe(false);
+    expect(result.current.directoryError).toBeNull();
+    expect(requests).not.toHaveBeenCalled();
+  } finally {
+    process.env = env;
+  }
+});
+test("a missing integration is distinct from a temporary outage", async () => {
+  const requests = jest.spyOn(global, "fetch")
+    .mockResolvedValueOnce(new Response(JSON.stringify({ configured: false })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: "Try later" }), { status: 503 }))
+    .mockResolvedValueOnce(response("Connected"));
+  const { result } = renderHook(() => useYouTubeLibrary("channel"));
+  await waitFor(() => expect(result.current.libraryUnavailable).toBe(true));
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.directoryError).toBe("Try later"));
+  expect(result.current.libraryUnavailable).toBe(false);
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.summary?.title).toBe("Connected"));
+  expect(result.current.directoryError).toBeNull();
+  expect(requests).toHaveBeenCalledTimes(3);
+});
 test("ignores a stale directory response when switching channels", async () => {
   let resolveFirst!: (value: Response) => void;
   const pending = new Promise<Response>((resolve) => {

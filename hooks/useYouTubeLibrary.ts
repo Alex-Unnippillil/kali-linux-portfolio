@@ -110,6 +110,9 @@ export default function useYouTubeLibrary(channelId: string) {
 
     void (async () => {
       try {
+        // A host without an API or public key can still play local bookmarks.
+        // Retrying an absent integration cannot change its configuration.
+        if (process.env.NEXT_PUBLIC_STATIC_EXPORT === "true" && !CLIENT_KEY) return;
         let payload: DirectoryPayload;
         try {
           const result = await readResponse<DirectoryPayload | Availability>(
@@ -117,6 +120,7 @@ export default function useYouTubeLibrary(channelId: string) {
             controller.signal,
           );
           if ("configured" in result) {
+            if (!CLIENT_KEY) return;
             throw new Error("The live library is not configured. Use the channel link or Watch later.");
           }
           payload = result;
@@ -265,6 +269,7 @@ export default function useYouTubeLibrary(channelId: string) {
     pages,
     loadingDirectory,
     directoryError,
+    libraryUnavailable: !loadingDirectory && !directory && !directoryError,
     loadingAll,
     loadPage,
     loadAll,

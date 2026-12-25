@@ -59,6 +59,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
     pages,
     loadingDirectory,
     directoryError,
+    libraryUnavailable,
     loadingAll,
     loadPage,
     loadAll,
@@ -370,9 +371,12 @@ function CuratedYouTube({ channel }: { channel: string }) {
             id={`${id}-search`}
             aria-label="Search playlists or loaded videos"
             type="search"
-            placeholder="Search the collection"
+            placeholder={libraryUnavailable ? "Search Watch later" : "Search the collection"}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              if (libraryUnavailable) setShowSaved(true);
+              setQuery(event.target.value);
+            }}
             aria-keyshortcuts="/"
             autoComplete="off"
           />
@@ -393,7 +397,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
         <button
           type="button"
           className={styles.iconButton}
-          disabled={busy}
+          disabled={busy || libraryUnavailable}
           aria-label="Refresh channel playlists"
           title="Refresh channel playlists"
           onClick={refresh}
@@ -440,6 +444,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
           className={styles.iconButton}
           aria-label="Browse playlist collections"
           title="Browse playlist collections"
+          disabled={libraryUnavailable}
           onClick={() =>
             scrollWithinContainer(mainRef.current, collectionsRef.current)
           }
@@ -464,12 +469,14 @@ function CuratedYouTube({ channel }: { channel: string }) {
         </button>
       </nav>
       <section ref={mainRef} className={styles.main} aria-label="YouTube library">
-        <div className={styles.intro}>
+        <div className={styles.intro} data-fallback={libraryUnavailable || !!directoryError}>
           <div>
             <p className={styles.eyebrow}>CURATED BY ALEX UNNIPPILLIL</p>
-            <h1>A collection worth exploring.</h1>
+            <h1>{libraryUnavailable ? "Watch on YouTube" : "A collection worth exploring."}</h1>
             <p className={styles.muted}>
-              Handpicked videos. Organized playlists. One place to watch.
+              {libraryUnavailable
+                ? "Explore Alex’s playlists on YouTube or open Watch later on this device."
+                : "Handpicked videos. Organized playlists. One place to watch."}
             </p>
           </div>
           <a
@@ -481,11 +488,19 @@ function CuratedYouTube({ channel }: { channel: string }) {
             <span className={styles.avatar}>AU</span>
             <span>
               {summary?.title ?? "Alex’s library"}
-              <small>{loadingDirectory ? "Loading playlists…" : `${playlists.length} public playlists`}</small>
+              <small>{loadingDirectory ? "Loading playlists…" : libraryUnavailable || directoryError ? "Open channel playlists" : `${playlists.length} public playlists`}</small>
             </span>
             <VideoIcon name="external" />
           </a>
         </div>
+        {libraryUnavailable && (
+          <section className={styles.notice} role="status">
+            <h2>Live playlists are unavailable on this site.</h2>
+            <p>{savedVideos.length
+              ? "Your Watch later list is still available in this browser."
+              : "Open the channel above to browse videos. This browser has no saved videos yet."}</p>
+          </section>
+        )}
         {directoryError && (
           <section className={styles.notice} role="alert">
             <h2>Could not load playlists</h2>
@@ -495,7 +510,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
             </button>
           </section>
         )}
-        <section
+        {(!libraryUnavailable || playing) && <section
           ref={playerRef}
           className={styles.watchLayout}
           data-theatre={theatre}
@@ -664,8 +679,8 @@ function CuratedYouTube({ channel }: { channel: string }) {
               Explore all loaded videos <VideoIcon name="next" />
             </button>
           </aside>
-        </section>
-        <section
+        </section>}
+        {!libraryUnavailable && <section
           ref={collectionsRef}
           className={styles.collections}
           aria-label="Playlist collections"
@@ -745,8 +760,8 @@ function CuratedYouTube({ channel }: { channel: string }) {
                 : "Public playlists will appear here when available."}
             </p>
           )}
-        </section>
-        <section
+        </section>}
+        {(!libraryUnavailable || showSaved) && <section
           ref={videosRef}
           className={styles.videos}
           aria-label="Video collection"
@@ -896,7 +911,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
               </p>
             </div>
           )}
-        </section>
+        </section>}
         <footer className={styles.footer}>
           Curated by Alex Unnippillil · Videos play on YouTube. This portfolio
           library is not affiliated with YouTube.

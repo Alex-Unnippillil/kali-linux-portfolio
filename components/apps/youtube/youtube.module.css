@@ -806,6 +806,18 @@
   .channel {
     display: none;
   }
+  .intro[data-fallback="true"] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .intro[data-fallback="true"] .channel {
+    display: flex;
+    overflow-wrap: anywhere;
+  }
+  .intro[data-fallback="true"] .channel > svg {
+    margin-left: auto;
+  }
   .main {
     padding: 18px;
   }
