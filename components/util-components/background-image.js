@@ -191,46 +191,52 @@ export default function BackgroundImage({ theme, paused = false }) {
             )}
             <div className="pointer-events-none absolute inset-0 mix-blend-screen">
                 <div className="absolute inset-0 opacity-75" style={{ background: accentGlow }} />
+                {!paused && (
+                    <div
+                        className="absolute"
+                        style={{
+                            top: '-32%',
+                            left: '-32%',
+                            right: '-32%',
+                            bottom: '-32%',
+                            background: accentBloom,
+                            opacity: 0.55,
+                            filter: 'blur(60px)',
+                            transform: 'rotate(0deg) scale(1)',
+                            animation: shouldAnimate ? 'ambientGlowDrift 42s ease-in-out infinite alternate' : undefined,
+                        }}
+                    />
+                )}
+            </div>
+            {!paused && (
                 <div
-                    className="absolute"
+                    className="pointer-events-none absolute inset-0 mix-blend-soft-light"
                     style={{
-                        top: '-32%',
-                        left: '-32%',
-                        right: '-32%',
-                        bottom: '-32%',
-                        background: accentBloom,
-                        opacity: 0.55,
-                        filter: 'blur(60px)',
-                        transform: 'rotate(0deg) scale(1)',
-                        animation: shouldAnimate ? 'ambientGlowDrift 42s ease-in-out infinite alternate' : undefined,
+                        backgroundImage: gridTexture,
+                        backgroundSize: '120px 120px, 120px 120px',
+                        backgroundPosition: '0px 0px, 0px 0px',
+                        opacity: 0.28,
+                        animation: shouldAnimate ? 'ambientGridPan 48s linear infinite' : undefined,
                     }}
                 />
-            </div>
-            <div
-                className="pointer-events-none absolute inset-0 mix-blend-soft-light"
-                style={{
-                    backgroundImage: gridTexture,
-                    backgroundSize: '120px 120px, 120px 120px',
-                    backgroundPosition: '0px 0px, 0px 0px',
-                    opacity: 0.28,
-                    animation: shouldAnimate ? 'ambientGridPan 48s linear infinite' : undefined,
-                }}
-            />
+            )}
             <div
                 className="pointer-events-none absolute inset-0"
                 style={{
                     background: horizonOverlay,
                 }}
             />
-            <div
-                className="pointer-events-none absolute inset-0"
-                style={{
-                    backgroundImage: grainTexture,
-                    backgroundSize: '6px 6px, 5px 5px',
-                    opacity: 0.14,
-                    animation: shouldAnimate ? 'ambientNoisePulse 6s ease-in-out infinite alternate' : undefined,
-                }}
-            />
+            {!paused && (
+                <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                        backgroundImage: grainTexture,
+                        backgroundSize: '6px 6px, 5px 5px',
+                        opacity: 0.14,
+                        animation: shouldAnimate ? 'ambientNoisePulse 6s ease-in-out infinite alternate' : undefined,
+                    }}
+                />
+            )}
             <div data-testid="wallpaper-dimming" className="pointer-events-none absolute inset-0" style={{ backgroundColor: '#000', opacity: workspacePreferences.wallpaperDim / 100 }} />
         </div>
     );
