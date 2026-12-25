@@ -27,3 +27,15 @@
 .compact .controls { width: 44px; height: 44px; justify-content: center; }
 .compact .trigger { width: 44px; height: 44px; padding: 0; justify-content: center; }
 .compact .compactLabel { display: none; }
+
+/* Share the 58px bottom inset with both window shelves. */
+.guide:not(.compact) {
+  left: 50%;
+  right: auto;
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  align-items: center;
+  transform: translateX(-50%);
+}
+@media (min-width: 640px) and (max-width: 720px) {
+  .guide:not(.compact) .trigger { font-size: 11px; gap: 4px; padding-right: 4px; }
+}

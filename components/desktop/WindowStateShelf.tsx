@@ -70,24 +70,23 @@ function WindowStateShelf({
     onRemove,
 }: WindowShelfProps) {
     const containerClasses = clsx(
-        'desktop-window-shelf pointer-events-auto fixed bottom-4 z-[240] w-[calc(50vw-0.75rem)] md:w-[18rem] max-w-[92vw] text-sm text-white drop-shadow-xl',
+        'desktop-window-shelf pointer-events-auto fixed bottom-[calc(6px+env(safe-area-inset-bottom,0px))] z-[240] w-[min(30vw,18rem)] max-w-[92vw] text-sm text-white drop-shadow-xl',
         anchor === 'left' ? 'left-2 md:left-4' : 'right-2 md:right-4',
     );
 
     const headerClasses = clsx(
-        'flex w-full items-center justify-between rounded-lg border border-white/10 bg-gradient-to-br px-3 py-2',
+        'flex w-full items-center justify-between rounded-lg border border-white/10 bg-gradient-to-br',
         accentBackground[accent],
     );
 
     const toggleClasses = clsx(
-        'flex w-full items-center justify-between rounded-lg px-3 py-2 text-left font-medium text-white/90 transition-colors hover:text-white',
+        'flex h-11 w-full items-center justify-between rounded-lg px-2 sm:text-xs md:px-3 md:text-sm text-left font-medium text-white/90 transition-colors hover:text-white',
         focusRing,
     );
 
     const listWrapperClasses = clsx(
-        'mt-2 overflow-hidden rounded-lg border border-white/10 bg-slate-950/80 backdrop-blur',
-        open ? 'max-h-64 opacity-100' : 'max-h-0 opacity-0',
-        'transition-all duration-200 ease-out',
+        'absolute bottom-full mb-2 w-72 max-w-[46vw] overflow-hidden rounded-lg border border-white/10 bg-slate-950/95 shadow-xl backdrop-blur',
+        anchor === 'left' ? 'left-0' : 'right-0',
     );
 
     const count = entries.length;
@@ -108,8 +107,8 @@ function WindowStateShelf({
                     </span>
                 </button>
             </div>
-            <div className={listWrapperClasses} aria-hidden={!open} inert={!open}>
-                <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto p-2" role="list">
+            {open && <div className={listWrapperClasses}>
+                <ul className="flex max-h-[min(16rem,calc(100dvh-8rem))] flex-col gap-1 overflow-y-auto p-2" role="list">
                     {count === 0 ? (
                         <li className="px-2 py-4 text-center text-xs text-white/60">{emptyLabel}</li>
                     ) : (
@@ -146,7 +145,7 @@ function WindowStateShelf({
                         ))
                     )}
                 </ul>
-            </div>
+            </div>}
         </aside>
     );
 }
