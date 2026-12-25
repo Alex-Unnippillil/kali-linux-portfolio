@@ -122,6 +122,27 @@ test('combo meter increments and resets', () => {
   expect(combo.textContent).toContain('0');
 });
 
+test('new round shuffles the deck and a reset keeps the current seed', () => {
+  const key = 'game:memory:settings:1';
+  localStorage.setItem(key, JSON.stringify({ seed: 'original' }));
+  const { getByText, getByLabelText } = render(<Memory />);
+  expect(getByLabelText('Seed')).toHaveValue('original');
+  fireEvent.click(getByText('Reset'));
+  expect(getByLabelText('Seed')).toHaveValue('original');
+  fireEvent.click(getByText('New Round'));
+  expect(getByLabelText('Seed')).toHaveValue('test-seed');
+});
+
+test('cards remain visible while paused in the preview and then turn over', () => {
+  const { getByText, getAllByTestId } = render(<Memory />);
+  fireEvent.click(getByText('Pause'));
+  act(() => { jest.advanceTimersByTime(4000); });
+  expect(getAllByTestId('card-inner')[0].style.transform).toBe('rotateY(180deg)');
+  fireEvent.click(getByText('Resume'));
+  act(() => { jest.advanceTimersByTime(3000); });
+  expect(getAllByTestId('card-inner')[0].style.transform).toBe('rotateY(0deg)');
+});
+
 test('card flip applies transform style', () => {
   const { getAllByTestId } = render(<Memory />);
   act(() => {

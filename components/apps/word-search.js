@@ -303,11 +303,14 @@ const WordSearch = ({ windowMeta } = {}) => {
   const [foundCells, setFoundCells] = useState([]);
   const [time, setTime] = useState(challenge ? timeLimit : 0);
   const [manualPause, setPaused] = useState(false);
-  const paused = manualPause || !isFocused;
+  const solved = words.length > 0 && foundWords.length === words.length;
+  const paused = manualPause || !isFocused || solved;
   const [start, setStart] = useState(null);
   const [end, setEnd] = useState(null);
   const [selecting, setSelecting] = useState(false);
-  const [selection, setSelection] = useState([]);
+  const selection = getPath(start, end);
+  const [pending, setPending] = useState(false);
+  const [focusIndex, setFocusIndex] = useState(0);
   const [hintCells, setHintCells] = useState([]);
   const [lassos, setLassos] = useState([]);
   const polyRefs = useRef([]);
@@ -378,6 +381,7 @@ const WordSearch = ({ windowMeta } = {}) => {
     if (challenge && time <= 0 && words.length && !paused) {
       setStreak(0);
       reset({ failed: true });
+      setAnnouncement("Time’s up. Try a fresh puzzle!");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [challenge, time]);
@@ -400,13 +404,6 @@ const WordSearch = ({ windowMeta } = {}) => {
   }, [foundWords, words, time, difficulty, setBestTimes]);
 
   useEffect(() => {
-    if (start && end) {
-      const path = getPath(start, end);
-      setSelection(path);
-    }
-  }, [start, end]);
-
-  useEffect(() => {
     if (!lassos.length || prefersReducedMotion.current) return;
     const poly = polyRefs.current[lassos.length - 1];
     if (!poly?.getTotalLength) return;
@@ -427,7 +424,7 @@ const WordSearch = ({ windowMeta } = {}) => {
 
   const handleMouseDown = (r, c) => {
     if (paused) return;
-    setStart([r, c]);
+    if (!pending) setStart([r, c]);
     setEnd([r, c]);
     setSelecting(true);
   };
@@ -437,55 +434,80 @@ const WordSearch = ({ windowMeta } = {}) => {
     if (selecting) setEnd([r, c]);
   };
 
-  const handleMouseUp = () => {
-    if (selection.length && !paused) {
-      const letters = selection.map(([r, c]) => grid[r][c]).join("");
-      const reverse = letters.split("").reverse().join("");
-      const isDiagonal = selection.length > 1 && selection[0][0] !== selection[1][0]
-        && selection[0][1] !== selection[1][1];
-      const match = (diagonals || !isDiagonal)
-        && words.find((w) => w === letters || w === reverse);
-      if (match && !foundWords.includes(match)) {
-        setFoundWords([...foundWords, match]);
-        setFoundCells([...foundCells, ...selection]);
-        setLassos((ls) => [...ls, { word: match, path: selection }]);
-        setAnnouncement(`${match} found`);
-        playBeep();
-      }
-    }
+  const clearSelection = () => {
     setSelecting(false);
+    setPending(false);
     setStart(null);
     setEnd(null);
-    setSelection([]);
   };
 
-  const handleTouchStart = (e) => {
-    e.preventDefault();
-    if (paused) return;
-    const touch = e.touches[0];
-    const rect = gridRef.current.getBoundingClientRect();
-    const c = Math.floor(((touch.clientX - rect.left) / rect.width) * SIZE);
-    const r = Math.floor(((touch.clientY - rect.top) / rect.height) * SIZE);
-    if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) {
-      handleMouseDown(r, c);
+  const finishSelection = (path) => {
+    if (paused || !path.length) {
+      clearSelection();
+      return;
     }
+    const letters = path.map(([r, c]) => grid[r][c]).join("");
+    const reverse = letters.split("").reverse().join("");
+    const isDiagonal = path.length > 1 && path[0][0] !== path[1][0] && path[0][1] !== path[1][1];
+    const match = (diagonals || !isDiagonal) && words.find((w) => w === letters || w === reverse);
+    if (match && !foundWords.includes(match)) {
+      setFoundWords([...foundWords, match]);
+      setFoundCells([...foundCells, ...path]);
+      setLassos((ls) => [...ls, { word: match, path }]);
+      setAnnouncement(`${match} found`);
+      playBeep();
+    } else if (!pending && path.length === 1) {
+      // A single tap selects the first letter. A second tap finishes the word.
+      setStart(path[0]);
+      setEnd(path[0]);
+      setSelecting(false);
+      setPending(true);
+      return;
+    }
+    clearSelection();
   };
 
-  const handleTouchMove = (e) => {
-    e.preventDefault();
-    if (paused || !selecting) return;
-    const touch = e.touches[0];
+  const handlePointer = (e) => {
+    if (paused || e.pointerType === "mouse" || !e.isPrimary) return;
     const rect = gridRef.current.getBoundingClientRect();
-    const c = Math.floor(((touch.clientX - rect.left) / rect.width) * SIZE);
-    const r = Math.floor(((touch.clientY - rect.top) / rect.height) * SIZE);
-    if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) {
+    const c = Math.floor(((e.clientX - rect.left) / rect.width) * SIZE);
+    const r = Math.floor(((e.clientY - rect.top) / rect.height) * SIZE);
+    if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) {
+      if (e.type === "pointerup") clearSelection();
+      return;
+    }
+    if (e.type === "pointerdown") {
+      // touch-action: none keeps the gesture in the grid. Prevent duplicate mouse events.
+      e.preventDefault();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      handleMouseDown(r, c);
+    } else if (selecting && e.type === "pointerup") {
+      finishSelection(getPath(start, [r, c]));
+    } else if (selecting) {
       handleMouseEnter(r, c);
     }
   };
 
-  const handleTouchEnd = (e) => {
+  const handleCellKey = (e, r, c) => {
+    if (paused || e.altKey || e.metaKey || e.ctrlKey) return;
+    const index = r * SIZE + c;
+    const adjacent = {
+      ArrowLeft: c ? index - 1 : index,
+      ArrowRight: c + 1 < SIZE ? index + 1 : index,
+      ArrowUp: r ? index - SIZE : index,
+      ArrowDown: r + 1 < SIZE ? index + SIZE : index,
+    };
+    if (Object.hasOwn(adjacent, e.key)) {
+      gridRef.current.children[adjacent[e.key]].focus();
+    } else if (e.key === "Escape") {
+      clearSelection();
+    } else if (e.key === " " || e.key === "Enter") {
+      if (!e.repeat) finishSelection(getPath(start ?? [r, c], [r, c]));
+    } else {
+      return;
+    }
     e.preventDefault();
-    handleMouseUp();
+    e.stopPropagation();
   };
 
   const showHint = () => {
@@ -499,6 +521,7 @@ const WordSearch = ({ windowMeta } = {}) => {
       const c = col + dx * i;
       cells.push([r, c]);
     }
+    setAnnouncement(`Find ${word}`);
     setHintCells(cells);
     clearTimeout(hintTimer.current);
     hintTimer.current = setTimeout(() => setHintCells([]), 1000);
@@ -640,7 +663,9 @@ const WordSearch = ({ windowMeta } = {}) => {
     setHintCells([]);
     setStart(null);
     setEnd(null);
-    setSelection([]);
+    setFocusIndex(0);
+    setPending(false);
+    setShareFallbackUrl("");
     setLassos([]);
     polyRefs.current = [];
     setSelecting(false);
@@ -649,27 +674,27 @@ const WordSearch = ({ windowMeta } = {}) => {
   }
 
   return (
-    <div className="h-full w-full overflow-auto bg-ub-cool-grey text-white p-3 select-none">
-      <div className="flex flex-wrap items-start justify-center gap-4">
+    <div className="search-game h-full w-full overflow-auto text-white select-none">
+      <div className="search-layout">
         <div
-          className="relative aspect-square max-w-full"
-          style={{ width: GRID_PIXELS }}
-          onMouseLeave={handleMouseUp}
+          className="board relative aspect-square"
+          style={{ "--size": SIZE }}
+          onMouseLeave={() => { if (selecting) finishSelection(selection); }}
         >
           <div
             ref={gridRef}
             role="group"
             aria-label="Letter grid"
-            className="grid h-full w-full gap-px"
+            className="letters grid h-full w-full"
             style={{
               gridTemplateColumns: `repeat(${SIZE}, minmax(0, 1fr))`,
               gridTemplateRows: `repeat(${SIZE}, minmax(0, 1fr))`,
               touchAction: "none",
             }}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            onTouchCancel={handleTouchEnd}
+            onPointerDown={handlePointer}
+            onPointerMove={handlePointer}
+            onPointerUp={handlePointer}
+            onPointerCancel={clearSelection}
           >
             {grid.map((row, r) =>
               row.map((letter, c) => {
@@ -683,23 +708,21 @@ const WordSearch = ({ windowMeta } = {}) => {
                   ([sr, sc]) => sr === r && sc === c,
                 );
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={`${r}-${c}`}
-                    onMouseDown={() => handleMouseDown(r, c)}
+                    tabIndex={focusIndex === r * SIZE + c ? 0 : -1}
+                    aria-label={`${letter}, row ${r + 1}, column ${c + 1}${isFound ? ", found" : ""}`}
+                    aria-pressed={isSelected}
+                    onFocus={() => setFocusIndex(r * SIZE + c)}
+                    onKeyDown={(e) => handleCellKey(e, r, c)}
+                    onMouseDown={(e) => { if (!e.button) handleMouseDown(r, c); }}
                     onMouseEnter={() => handleMouseEnter(r, c)}
-                    onMouseUp={handleMouseUp}
-                    className={`flex items-center justify-center border border-gray-600 cursor-pointer ${
-                      isFound
-                        ? "bg-green-600"
-                        : isHint
-                          ? "bg-yellow-600"
-                          : isSelected
-                            ? "bg-blue-600"
-                            : "bg-gray-700"
-                    }`}
+                    onMouseUp={() => { if (selecting) finishSelection(getPath(start, [r, c])); }}
+                    data-state={isSelected ? "selected" : isHint ? "hint" : isFound ? "found" : undefined}
                   >
                     {letter}
-                  </div>
+                  </button>
                 );
               }),
             )}
@@ -722,16 +745,18 @@ const WordSearch = ({ windowMeta } = {}) => {
                       }`,
                   )
                   .join(" ")}
-                stroke="rgb(250 204 21)"
-                strokeWidth="4"
+                stroke="#98ffd4"
+                strokeWidth="22"
+                strokeOpacity=".18"
                 fill="none"
                 strokeLinecap="round"
               />
             ))}
           </svg>
+          {manualPause && !solved && <div className="paused">Paused</div>}
         </div>
-        <div className="flex min-w-0 flex-col w-60 max-w-full">
-          <div className="mb-2">
+        <div className="controls">
+          <div className="stats">
             <div>
               Time: {time}s{" "}
               {bestTimes[difficulty] !== undefined &&
@@ -742,7 +767,7 @@ const WordSearch = ({ windowMeta } = {}) => {
             </div>
             <div>Streak: {streak}</div>
           </div>
-          <div className="flex-1 overflow-auto border border-gray-600 p-2 mb-2">
+          <div className="list">
             {words.map((w) => (
               <div
                 key={w}
@@ -755,9 +780,9 @@ const WordSearch = ({ windowMeta } = {}) => {
             ))}
           </div>
           <p role="status" className="mb-2 text-sm text-amber-200">
-            {words.length > 0 && foundWords.length === words.length ? "Puzzle solved!" : announcement}
+            {solved ? "Puzzle solved!" : pending ? "Select the last letter." : announcement || "Drag or tap both ends of a word."}
           </p>
-          <div className="flex flex-col gap-2">
+          <div className="actions">
             <button
               className="px-4 py-1 bg-gray-700 hover:bg-gray-600"
               onClick={showHint}
@@ -767,13 +792,14 @@ const WordSearch = ({ windowMeta } = {}) => {
             </button>
             <button
               className="px-4 py-1 bg-gray-700 hover:bg-gray-600"
-              onClick={() => reset({ failed: true })}
+              onClick={() => reset({ failed: !solved })}
             >
               New Puzzle
             </button>
             <button
               className="px-4 py-1 bg-gray-700 hover:bg-gray-600"
-              onClick={() => setPaused((p) => !p)}
+              disabled={solved}
+              onClick={() => { clearSelection(); setPaused((p) => !p); }}
             >
               {manualPause ? "Resume" : "Pause"}
             </button>
@@ -783,6 +809,8 @@ const WordSearch = ({ windowMeta } = {}) => {
             >
               {sound ? "Sound Off" : "Sound On"}
             </button>
+          </div>
+          <div className="options">
             <label className="flex items-center gap-1">
               <input
                 type="checkbox"
@@ -893,6 +921,7 @@ const WordSearch = ({ windowMeta } = {}) => {
               ))}
             </select>
             <div className="border border-gray-600 p-2 flex flex-col gap-1">
+              <p>Make a word list</p>
               <input
                 className="px-1 text-black"
                 placeholder="List name"
@@ -928,6 +957,53 @@ const WordSearch = ({ windowMeta } = {}) => {
           </div>
         </div>
       </div>
+      <style jsx>{`
+        .search-game { container: search / size; background: radial-gradient(circle at 22% 8%, #173650, #0a192a 65%); }
+        .search-layout { padding: 12px; display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 14px; }
+        .board { width: min(100%, 440px); align-self: start; container-type: inline-size; }
+        .letters { gap: 2px; }
+        .letters button {
+          border: 1px solid #355574; border-radius: min(2cqw,7px); background: linear-gradient(#284561,#20384f);
+          color: #eff6ff; font: 650 clamp(11px, 47cqw / var(--size), 26px) system-ui;
+          box-shadow: 0 2px 0 #020a16; padding: 0; line-height: 1;
+        }
+        .letters button:hover { border-color: #9bd8fa; }
+        .letters button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+        .letters button[data-state=found] { color: #c1ffeb; background: #075754; border-color: #238881; }
+        .letters button[data-state=selected] { color: #0b1b30; background: #8cdcff; border-color: #c3edff; }
+        .letters button[data-state=hint] { color: #211b06; background: #ffdb7e; border-color: #ffeb97; }
+        .paused { position: absolute; inset: 0; background: #091527ed; display: grid; place-items: center; font-size: 22px; }
+        .controls { width: min(100%,440px); font-size: 14px; min-width: 0; }
+        .stats { display: flex; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; color: #bfdfef; font-variant-numeric: tabular-nums; }
+        .stats > div:nth-child(2) { font-weight: 600; color: #84f1d7; }
+        .list { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
+        .list > div { padding: 5px 9px; border-radius: 7px; background: #11263e; border: 1px solid #2b475e; font-weight: 600; letter-spacing: .04em; overflow-wrap: anywhere; }
+        .list .line-through { background: #083936; border-color: #124e4b; color: #8afadd; }
+        .actions, .options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+        .options { margin-top: 12px; padding-top: 10px; border-top: 1px solid #ffffff1c; color: #c6deef; }
+        .options > div, .options > input, .options > select[aria-label="Word list"],
+        .options > select[aria-label="Time limit"] { grid-column: 1/-1; min-width: 0; border-radius: 8px; }
+        .options > select[aria-label="Language"], .options > select[aria-label="Difficulty"] { grid-row: 1; }
+        .options > select[aria-label="Word list"] { grid-row: 2; }
+        .options > label { font-size: 13px; }
+        .controls button, .options select, .options input:not([type=checkbox]), textarea {
+          border: 1px solid #355472; border-radius: 8px; padding: 5px 8px; min-height: 35px; min-width: 0;
+          color: white; background: #162d44; accent-color: #5bdebd;
+        }
+        .controls button { background: #243e5a; font-weight: 600; }
+        .actions button:first-child { color: #042a25; background: #63e2c6; }
+        .controls button:hover { filter: brightness(1.2); }
+        .controls button:disabled { opacity: .55; }
+        @container search (min-width: 560px) {
+          .search-layout { grid-template-columns: minmax(270px, min(56cqw, max(270px, 92cqh), 620px)) minmax(212px,320px); justify-content: center; }
+          .board { width: 100%; position: sticky; top: 10px; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .letters button { transition: background-color .14s ease; }
+          .letters button[data-state=found] { animation: pop .16s ease-out; }
+          @keyframes pop { from { transform: scale(.87); } }
+        }
+      `}</style>
     </div>
   );
 };

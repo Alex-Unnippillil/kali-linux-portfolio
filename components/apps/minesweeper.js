@@ -32,14 +32,8 @@ const DIFFICULTIES = {
 };
 
 const numberColors = [
-  '#0000ff',
-  '#008000',
-  '#ff0000',
-  '#000080',
-  '#800000',
-  '#008080',
-  '#000000',
-  '#808080',
+  '#7dc9ff', '#60ebc3', '#ffa89d', '#ccaaff',
+  '#ffd375', '#a4e9ee', '#f6bdff', '#eaf6ff',
 ];
 
 // convert string seed to 32-bit number
@@ -71,7 +65,7 @@ const parseCssColor = (value) => {
   const match = trimmed.match(/rgba?\(([^)]+)\)/i);
   if (match) {
     const parts = match[1]
-      .split(',')
+      .split(/[\s,/]+/)
       .map((part) => Number.parseFloat(part.trim()))
       .filter((n) => !Number.isNaN(n));
     return { r: parts[0] || 0, g: parts[1] || 0, b: parts[2] || 0 };
@@ -79,20 +73,8 @@ const parseCssColor = (value) => {
   return { r: 0, g: 0, b: 0 };
 };
 
-const mixRgb = (a, b, weight) => ({
-  r: Math.round(a.r * (1 - weight) + b.r * weight),
-  g: Math.round(a.g * (1 - weight) + b.g * weight),
-  b: Math.round(a.b * (1 - weight) + b.b * weight),
-});
-
 const toRgbaString = (rgb, alpha = 1) =>
   `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
-
-const lightenColor = (value, amount) =>
-  toRgbaString(mixRgb(parseCssColor(value), { r: 255, g: 255, b: 255 }, amount));
-
-const darkenColor = (value, amount) =>
-  toRgbaString(mixRgb(parseCssColor(value), { r: 0, g: 0, b: 0 }, amount));
 
 const MAX_BOARD_SIZE = 64;
 
@@ -148,6 +130,7 @@ const Minesweeper = ({ windowMeta } = {}) => {
   const [config, setConfig] = useState(DIFFICULTIES.beginner);
   const [board, setBoard] = useState(null);
   const [status, setStatus] = useState('ready');
+  const [flagMode, setFlagMode] = useState(false);
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 2 ** 31));
   const [shareCode, setShareCode] = useState('');
   const [startTime, setStartTime] = useState(null);
@@ -446,11 +429,10 @@ const Minesweeper = ({ windowMeta } = {}) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    canvas.width = canvasSize;
-    canvas.height = canvasSize;
-    canvas.style.width = '100%';
-    canvas.style.maxWidth = `${canvasSize}px`;
-    canvas.style.height = 'auto';
+    const scale = canvasSize <= 1024 ? 2 : 1;
+    canvas.width = canvasSize * scale;
+    canvas.height = canvasSize * scale;
+    ctx.scale(scale, scale);
 
     const defaultCell = {
       revealed: false,
@@ -466,10 +448,9 @@ const Minesweeper = ({ windowMeta } = {}) => {
       lastFrameRef.current = now;
 
       ctx.clearRect(0, 0, canvasSize, canvasSize);
-      const { surface, surfaceMuted, surfaceRaised, accent, border, text } =
-        themeRef.current;
+      const { accent, text } = themeRef.current;
       const cellSize = canvasSize / effectiveSize;
-      ctx.font = `${Math.max(12, cellSize * 0.6)}px 'Ubuntu Mono', monospace`;
+      ctx.font = `700 ${Math.max(12, cellSize * 0.63)}px 'Ubuntu Mono', monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let x = 0; x < effectiveSize; x++) {
@@ -481,36 +462,28 @@ const Minesweeper = ({ windowMeta } = {}) => {
           const px = y * cellSize;
           const py = x * cellSize;
           const isCursor =
-            cursorVisible && cursor.x === x && cursor.y === y && !cell.revealed;
+            cursorVisible && cursor.x === x && cursor.y === y;
           const isPressed = isCursor && (leftDown.current || rightDown.current);
-          const gradient = ctx.createLinearGradient(px, py, px, py + cellSize);
           if (cell.revealed) {
-            gradient.addColorStop(
-              0,
-              lightenColor(surfaceRaised || surfaceMuted || surface, 0.15),
-            );
-            gradient.addColorStop(
-              1,
-              darkenColor(surfaceRaised || surfaceMuted || surface, 0.12),
-            );
+            ctx.fillStyle = cell.mine ? '#763545' : '#101e30';
           } else {
-            const base = isCursor ? surfaceRaised : surface;
-            gradient.addColorStop(
-              0,
-              isPressed ? darkenColor(base, 0.28) : lightenColor(base, 0.1),
-            );
-            gradient.addColorStop(
-              1,
-              isPressed ? darkenColor(base, 0.38) : darkenColor(base, 0.2),
-            );
+            const gradient = ctx.createLinearGradient(px, py, px, py + cellSize);
+            gradient.addColorStop(0, isPressed ? '#294b67' : '#47749b');
+            gradient.addColorStop(1, isPressed ? '#24405a' : '#274766');
+            ctx.fillStyle = gradient;
           }
-          ctx.fillStyle = gradient;
           ctx.fillRect(px, py, cellSize, cellSize);
-          ctx.strokeStyle = darkenColor(border || surface, cell.revealed ? 0.2 : 0.4);
-          ctx.lineWidth = Math.max(1, cellSize * 0.05);
+          if (!cell.revealed && !isPressed) {
+            ctx.fillStyle = '#ffffff23';
+            ctx.fillRect(px + 1, py + 1, cellSize - 2, 2);
+            ctx.fillStyle = '#07111d55';
+            ctx.fillRect(px + 1, py + cellSize - 4, cellSize - 2, 3);
+          }
+          ctx.strokeStyle = cell.revealed ? '#24374c' : '#0e2036';
+          ctx.lineWidth = 1.25;
           ctx.strokeRect(px, py, cellSize, cellSize);
 
-          if (!cell.revealed && isCursor) {
+          if (isCursor) {
             ctx.save();
             ctx.fillStyle = toRgbaString(parseCssColor(accent), 0.14);
             ctx.fillRect(px, py, cellSize, cellSize);
@@ -523,7 +496,22 @@ const Minesweeper = ({ windowMeta } = {}) => {
           const key = `${x},${y}`;
           if (cell.revealed) {
             if (cell.mine) {
-              ctx.fillText('💣', px + cellSize / 2, py + cellSize / 2);
+              ctx.save();
+              ctx.translate(px + cellSize / 2, py + cellSize / 2);
+              ctx.strokeStyle = '#ffe4bb';
+              ctx.lineWidth = 2.5;
+              for (let i = 0; i < 4; i++) {
+                const angle = i * Math.PI / 4;
+                ctx.beginPath();
+                ctx.moveTo(11 * Math.cos(angle), 11 * Math.sin(angle));
+                ctx.lineTo(-11 * Math.cos(angle), -11 * Math.sin(angle));
+                ctx.stroke();
+              }
+              ctx.fillStyle = '#fff0c7';
+              ctx.beginPath();
+              ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
             } else if (cell.adjacent > 0) {
               ctx.fillStyle = numberColors[cell.adjacent - 1] || text;
               ctx.fillText(cell.adjacent, px + cellSize / 2, py + cellSize / 2);
@@ -541,7 +529,15 @@ const Minesweeper = ({ windowMeta } = {}) => {
                 ctx.save();
                 ctx.translate(px + cellSize / 2, py + cellSize / 2);
                 ctx.scale(scale, scale);
-                ctx.fillText('🚩', 0, 0);
+                ctx.fillStyle = '#e1f1ff';
+                ctx.fillRect(-2, -10, 2, 20);
+                ctx.fillRect(-8, 8, 14, 2);
+                ctx.fillStyle = '#ffd33f';
+                ctx.beginPath();
+                ctx.moveTo(-1, -10);
+                ctx.lineTo(11, -5);
+                ctx.lineTo(-1, 0);
+                ctx.fill();
                 ctx.restore();
               }
             } else if (cell.question) {
@@ -1012,6 +1008,7 @@ const Minesweeper = ({ windowMeta } = {}) => {
       touchRef.current.startTime = Date.now();
       touchRef.current.cellX = x;
       touchRef.current.cellY = y;
+      if (status !== 'playing' || paused) return;
       touchRef.current.timerId = window.setTimeout(() => {
         touchRef.current.longPressFired = true;
         toggleFlag(touchRef.current.cellX, touchRef.current.cellY);
@@ -1029,6 +1026,11 @@ const Minesweeper = ({ windowMeta } = {}) => {
     }
   };
 
+  const primaryAction = (x, y) => {
+    if (flagMode && status === 'playing') toggleFlag(x, y);
+    else handleClick(x, y);
+  };
+
   const handlePointerUp = (e) => {
     const { x, y } = getCellFromClientPoint(e.clientX, e.clientY);
     setCursor({ x, y });
@@ -1040,7 +1042,7 @@ const Minesweeper = ({ windowMeta } = {}) => {
       const moved = touchRef.current.moved;
       resetTouchState();
       if (!didLongPress && !moved) {
-        handleClick(x, y);
+        primaryAction(x, y);
       }
       return;
     }
@@ -1051,7 +1053,7 @@ const Minesweeper = ({ windowMeta } = {}) => {
         rightDown.current = false;
         chorded.current = true;
       } else if (!chorded.current) {
-        handleClick(x, y);
+        primaryAction(x, y);
       }
       leftDown.current = false;
     } else if (e.button === 2) {
@@ -1069,7 +1071,7 @@ const Minesweeper = ({ windowMeta } = {}) => {
 
   const handlePointerMove = (e) => {
     const { x, y } = getCellFromClientPoint(e.clientX, e.clientY);
-    setCursor({ x, y });
+    if (x !== cursor.x || y !== cursor.y) setCursor({ x, y });
     setCursorVisible(true);
 
     if (
@@ -1160,6 +1162,7 @@ const Minesweeper = ({ windowMeta } = {}) => {
   };
 
   const reset = () => {
+    setFlagMode(false);
     protectSave.current = false;
     cancelReveal();
     flagAnim.current = {};
@@ -1248,10 +1251,10 @@ const Minesweeper = ({ windowMeta } = {}) => {
 
   return (
     <GameLayout gameId="minesweeper" isFocused={isFocused} onOverlayChange={setOverlayOpen}>
-      <div className="relative flex h-full w-full justify-center overflow-y-auto bg-[color:var(--color-secondary)] p-4 text-[color:var(--color-text)]">
-        <div className="flex w-full max-w-4xl flex-col gap-4">
-          <div className="rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-4 shadow-lg shadow-black/20">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="mines relative h-full w-full">
+        <div className="viewport h-full overflow-auto">
+          <div className="sweeper">
+            <div className="stats">
               <div className="flex items-center gap-3">
                 <button
                   className={`flex h-12 w-12 items-center justify-center rounded-xl border text-2xl shadow-inner transition active:translate-y-[1px] ${faceBtnDown
@@ -1294,137 +1297,138 @@ const Minesweeper = ({ windowMeta } = {}) => {
                   </div>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {Object.entries(DIFFICULTIES).map(([key, value]) => (
-                  <button
-                    key={key}
-                    onClick={() => handleDifficultySelect(key)}
-                    aria-pressed={difficulty === key}
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)] ${
-                      difficulty === key
-                        ? 'border-transparent bg-[color:var(--color-accent)] text-[color:var(--color-inverse)] shadow-sm'
-                        : 'border-[color:var(--color-border)] bg-[color:var(--color-surface)] text-[color:var(--kali-text-subtle)] hover:bg-[color:var(--color-surface-muted)]'
-                    }`}
-                  >
-                    {value.label}
-                  </button>
-                ))}
-              </div>
             </div>
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-              <span className="rounded-full bg-[color:var(--color-surface-muted)] px-2 py-1 font-semibold uppercase tracking-wide text-[color:var(--color-accent)]">
-                Seed
-              </span>
-              <code className="rounded bg-[color:var(--color-surface)] px-2 py-1 font-mono text-[color:var(--kali-text)]">
-                {seed.toString(36)}
-              </code>
-              {shareCode && (
+            <div className="levels">
+              {Object.entries(DIFFICULTIES).map(([key, value]) => (
                 <button
-                  onClick={copyCode}
-                  className="rounded-full border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[color:var(--color-accent)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+                  key={key}
+                  onClick={() => handleDifficultySelect(key)}
+                  aria-pressed={difficulty === key}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)] ${
+                    difficulty === key
+                      ? 'border-transparent bg-[color:var(--color-accent)] text-[color:var(--color-inverse)] shadow-sm'
+                      : 'border-[color:var(--color-border)] bg-[color:var(--color-surface)] text-[color:var(--kali-text-subtle)] hover:bg-[color:var(--color-surface-muted)]'
+                  }`}
                 >
-                  Copy share
+                  {value.label}
+                </button>
+              ))}
+            </div>
+            <div className="board">
+              <canvas
+                ref={canvasRef}
+                width={canvasSize}
+                height={canvasSize}
+                onPointerDown={handlePointerDown}
+                onPointerUp={handlePointerUp}
+                onPointerMove={handlePointerMove}
+                onPointerLeave={handlePointerLeave}
+                onPointerCancel={handlePointerCancel}
+                onContextMenu={handleContextMenu}
+                tabIndex={0}
+                onKeyDown={handleKeyDown}
+                aria-label="Minesweeper grid"
+                className="w-full max-w-[min(100%,520px)] rounded-xl bg-[color:var(--color-surface)] shadow-inner focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--color-focus-ring)]"
+                style={{
+                  aspectRatio: '1 / 1',
+                  touchAction: 'none',
+                  userSelect: 'none',
+                  WebkitTouchCallout: 'none',
+                }}
+              />
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={status !== 'playing' || paused}
+                aria-pressed={flagMode}
+                onClick={() => setFlagMode((v) => !v)}
+              >
+                Flag mode
+              </button>
+              {hasSave && (
+                <button
+                  onClick={loadSaved}
+                  className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+                >
+                  Load save
                 </button>
               )}
-              {copyToast && (
-                <span className="rounded-full bg-[color:var(--color-surface-muted)] px-2 py-1 text-xs text-[color:var(--kali-text-subtle)]">
-                  {copyToast}
-                </span>
-              )}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-              <label
-                htmlFor="minesweeper-share-input"
-                className="font-medium text-[color:var(--kali-text-subtle)]"
-              >
-                Load seed or code
-              </label>
-              <input
-                id="minesweeper-share-input"
-                className="min-w-[160px] flex-1 rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 font-mono text-[color:var(--color-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)}
-                placeholder="seed-size-mines-x-y" aria-label="Load seed or code"
-              />
               <button
-                onClick={loadFromCode}
-                className="rounded-lg bg-[color:var(--color-accent)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--color-inverse)] shadow-sm transition hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+                disabled={status !== 'playing'}
+                onClick={togglePause}
+                className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
               >
-                Load
+                {paused ? 'Resume' : 'Pause'}
+              </button>
+              <button
+                onClick={toggleSound}
+                className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+              >
+                {sound ? 'Sound on' : 'Sound off'}
+              </button>
+              <button
+                onClick={() => setShowSettings(true)}
+                className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--color-accent)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+              >
+                Settings
               </button>
             </div>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <div className="rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-4 shadow-lg shadow-black/20">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {hasSave && (
-                    <button
-                      onClick={loadSaved}
-                      className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-                    >
-                      Load save
-                    </button>
-                  )}
+            <p role="status" className="message" data-stage={status}>
+              {status === 'ready'
+                ? 'Click or press Enter on any tile to begin.'
+                : status === 'playing'
+                ? paused
+                  ? 'Game paused.'
+                  : flagMode ? 'Tap a tile to mark it. Turn off Flag mode to reveal.' : 'Tap to reveal. Hold, right-click, or press F to flag.'
+                : status === 'won'
+                ? `Victory! 3BV ${bv} in ${timeDisplay}s.`
+                : `Boom! Game over. 3BV ${bv}.`}
+            </p>
+            <div className="seeds">
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+                <span className="rounded-full bg-[color:var(--color-surface-muted)] px-2 py-1 font-semibold uppercase tracking-wide text-[color:var(--color-accent)]">
+                  Seed
+                </span>
+                <code className="rounded bg-[color:var(--color-surface)] px-2 py-1 font-mono text-[color:var(--kali-text)]">
+                  {seed.toString(36)}
+                </code>
+                {shareCode && (
                   <button
-                    disabled={status !== 'playing'}
-                    onClick={togglePause}
-                    className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+                    onClick={copyCode}
+                    className="rounded-full border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[color:var(--color-accent)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
                   >
-                    {paused ? 'Resume' : 'Pause'}
+                    Copy share
                   </button>
-                  <button
-                    onClick={toggleSound}
-                    className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-subtle)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-                  >
-                    {sound ? 'Sound on' : 'Sound off'}
-                  </button>
-                  <button
-                    onClick={() => setShowSettings(true)}
-                    className="rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--color-accent)] transition hover:bg-[color:var(--color-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-                  >
-                    Settings
-                  </button>
-                </div>
+                )}
+                {copyToast && (
+                  <span className="rounded-full bg-[color:var(--color-surface-muted)] px-2 py-1 text-xs text-[color:var(--kali-text-subtle)]">
+                    {copyToast}
+                  </span>
+                )}
               </div>
-              <div className="mt-4 flex justify-center">
-                <canvas
-                  ref={canvasRef}
-                  width={canvasSize}
-                  height={canvasSize}
-                  onPointerDown={handlePointerDown}
-                  onPointerUp={handlePointerUp}
-                  onPointerMove={handlePointerMove}
-                  onPointerLeave={handlePointerLeave}
-                  onPointerCancel={handlePointerCancel}
-                  onContextMenu={handleContextMenu}
-                  tabIndex={0}
-                  onKeyDown={handleKeyDown}
-                  aria-label="Minesweeper grid"
-                  className="w-full max-w-[min(100%,520px)] rounded-xl bg-[color:var(--color-surface)] shadow-inner focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--color-focus-ring)]"
-                  style={{
-                    imageRendering: 'pixelated',
-                    aspectRatio: '1 / 1',
-                    touchAction: 'none',
-                    userSelect: 'none',
-                    WebkitTouchCallout: 'none',
-                  }}
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <label
+                  htmlFor="minesweeper-share-input"
+                  className="font-medium text-[color:var(--kali-text-subtle)]"
+                >
+                  Load seed or code
+                </label>
+                <input
+                  id="minesweeper-share-input"
+                  className="min-w-[160px] flex-1 rounded-lg border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 py-1.5 font-mono text-[color:var(--color-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  placeholder="seed-size-mines-x-y" aria-label="Load seed or code"
                 />
+                <button
+                  onClick={loadFromCode}
+                  className="rounded-lg bg-[color:var(--color-accent)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[color:var(--color-inverse)] shadow-sm transition hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
+                >
+                  Load
+                </button>
               </div>
-              <p className="mt-4 text-center text-sm text-[color:var(--kali-text-muted)]">
-                {status === 'ready'
-                  ? 'Click or press Enter on any tile to begin.'
-                  : status === 'playing'
-                  ? paused
-                    ? 'Game paused.'
-                    : 'Sweep the field. Right click or F to flag. On touch, long press to flag.'
-                  : status === 'won'
-                  ? `Victory! 3BV ${bv} in ${timeDisplay}s.`
-                  : `Boom! Game over. 3BV ${bv}.`}
-              </p>
             </div>
-
             <aside className="space-y-4">
               <div className="rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-4 shadow-lg shadow-black/20">
                 <div className="flex items-center justify-between">
@@ -1478,13 +1482,13 @@ const Minesweeper = ({ windowMeta } = {}) => {
           </div>
         </div>
         {showSettings && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-[color:rgba(7,12,18,0.78)] backdrop-blur-sm">
+          <div className="absolute inset-0 z-30 flex items-start justify-center overflow-auto p-2 bg-[color:rgba(7,12,18,0.78)] backdrop-blur-sm">
             <div
               ref={settingsRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby="minesweeper-settings-title"
-              className="w-full max-w-sm space-y-4 rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-5 text-sm shadow-xl shadow-black/30"
+              className="my-auto w-full max-w-sm space-y-4 rounded-2xl border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-5 text-sm shadow-xl shadow-black/30"
             >
               <h2
                 id="minesweeper-settings-title"
@@ -1520,6 +1524,50 @@ const Minesweeper = ({ windowMeta } = {}) => {
         <div aria-live="polite" className="sr-only">
           {ariaMessage}
         </div>
+        <style jsx>{`
+          .mines { container: mines / size; background: radial-gradient(ellipse at top left,#183652,#091523 72%); color: #e9f7ff; }
+          .sweeper {
+            display: grid; justify-content: center; align-content: start; align-items: start; padding: 12px; gap: 10px 16px;
+            grid-template-columns: minmax(0,460px);
+            grid-template-areas: "stats" "levels" "field" "actions" "message" "seeds" "scores";
+          }
+          .board { grid-area: field; min-width: 0; align-self: start; }
+          .board canvas { display: block; width: 100%; max-width: none; border-radius: 10px; cursor: crosshair;
+            box-shadow: 0 0 0 2px #091326, 0 6px 15px #030d1e77; }
+          .stats { grid-area: stats; }
+          .stats > div { justify-content: center; }
+          .stats .grid { color: #cde3f2; flex-grow: 1; }
+          .stats button { width: 45px; height: 45px; background: #223b55; border-color: #395978; }
+          .levels, .actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 5px; }
+          .levels { grid-area: levels; }
+          .actions { grid-area: actions; }
+          .levels button, .actions button, .seeds button {
+            padding: 5px 7px; margin: 0; border: 1px solid #375473; border-radius: 8px; font-size: 13px;
+            color: #e5f4ff; background: #223c57; letter-spacing: normal; text-transform: none; min-height: 35px; font-weight: 600;
+          }
+          .levels button, .actions button { flex: auto; }
+          .levels button[aria-pressed=true], .seeds button:last-child { background: #82dcff; color: #091a2b; }
+          .actions button[aria-pressed=true] { background: #ffd765; color: #342700; }
+          button:enabled:hover { filter: brightness(1.16); }
+          button:disabled { opacity: .6; }
+          .message { grid-area: message; font-size: 14px; text-align: center; color: #b7d0e5; }
+          .message[data-stage=won] { color: #74f4c9; font-weight: 700; }
+          .message[data-stage=lost] { color: #ffb7ac; font-weight: 700; }
+          .seeds { grid-area: seeds; border-top: 1px solid #ffffff22; }
+          .seeds > div { margin-top: 8px; gap: 6px; }
+          .seeds label { width: 100%; color: #c1d4ec; }
+          .seeds input { min-width: 0; padding: 7px; font-size: 13px; color: #e9f7ff; background: #132a42; border-color: #36536e; }
+          aside { grid-area: scores; }
+          aside > div { padding: 10px; background: #102036; border-color: #294766; }
+          aside h3, aside p { color: #b5d0e9; }
+          @container mines (min-width: 545px) {
+            .sweeper {
+              grid-template-columns: minmax(230px,min(56cqw,max(240px,100cqh - 24px),640px)) minmax(222px,344px);
+              grid-template-areas: "field stats" "field levels" "field actions" "field message" "field seeds" "field scores";
+            }
+            .board { position: sticky; top: 12px; }
+          }
+        `}</style>
       </div>
     </GameLayout>
   );

@@ -3,7 +3,7 @@ import GameLayout from './GameLayout';
 import {
   createDeck,
   PATTERN_THEMES,
-  fisherYatesShuffle,
+  createThemeDeck,
   createSeededRng,
   generateSeed,
 } from './memory_utils';
@@ -112,7 +112,7 @@ const findFirstAvailableIndex = (size, matchedSet) => {
  * Single player memory board. This encapsulates the original memory game
  * logic and is rendered once or twice depending on the selected mode.
  */
-const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
+const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }) => {
   const [size, setSize] = useState(4);
   const [timerMode, setTimerMode] = useState('countup');
   const [cards, setCards] = useState([]);
@@ -145,7 +145,6 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
 
   const startRef = useRef(0);
   const initialTimeRef = useRef(0);
-  const rafRef = useRef();
   const pauseStartedRef = useRef(null);
   const timeoutsRef = useRef([]);
   const displayedTimeRef = useRef(time);
@@ -185,7 +184,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
       setPreviewTime(safe.previewTime);
       setSound(safe.sound);
       setMotionSetting(safe.motionSetting);
-      setSeed(safe.seed);
+      setSeed(roundId ? generateSeed() : safe.seed);
       setThemeName(safe.themeName);
     } catch {
       try {
@@ -194,7 +193,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
         // ignore storage errors
       }
     }
-  }, [settingsKey, themePacks]);
+  }, [settingsKey, themePacks, roundId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -242,7 +241,10 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
 
   const schedule = useCallback(
     (fn, ms) => {
-      const id = setTimeout(fn, ms);
+      const id = setTimeout(() => {
+        timeoutsRef.current = timeoutsRef.current.filter((timer) => timer !== id);
+        fn();
+      }, ms);
       timeoutsRef.current.push(id);
       return id;
     },
@@ -284,15 +286,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
     const themeAssets = themePacks[themeName] || [];
     const rng = createSeededRng(`memory:${seed}:${size}:${deckType}:${themeName}:${patternTheme}`);
     if (deckType === 'theme' && themeAssets.length) {
-      const pairs = (size * size) / 2;
-      const themed = themeAssets.map((src, i) => ({
-        value: i + 1,
-        image: src,
-        pairId: `${themeName}:${i}`,
-      }));
-      const selected = fisherYatesShuffle(themed, rng).slice(0, pairs);
-      const doubled = [...selected, ...selected].map((card, index) => ({ id: index, ...card }));
-      deck = fisherYatesShuffle(doubled, rng);
+      deck = createThemeDeck(size, themeName, themeAssets, rng);
     } else {
       deck = createDeck(size, deckType, patternTheme, seed);
     }
@@ -301,10 +295,6 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
     if (previewTime > 0) {
       setFlipped(all);
       setPreviewing(true);
-      schedule(() => {
-        setFlipped([]);
-        setPreviewing(false);
-      }, previewTime * 1000);
     } else {
       setFlipped([]);
       setPreviewing(false);
@@ -334,12 +324,21 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
     themeName,
     clearAllTimeouts,
     seed,
-    schedule,
   ]);
 
   useEffect(() => {
     reset();
   }, [reset, roundId]);
+
+  // Let players see the full preview after dismissing the first-run tutorial.
+  useEffect(() => {
+    if (!previewing || helpOpen || userPaused) return;
+    const timer = setTimeout(() => {
+      setFlipped([]);
+      setPreviewing(false);
+    }, previewTime * 1000);
+    return () => clearTimeout(timer);
+  }, [cards, previewing, previewTime, helpOpen, userPaused]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -465,11 +464,8 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
           setMatched((prev) => [...prev, first, second]);
           setHighlight([first, second]);
           setAnnouncement('Match found');
-          setStreak((s) => {
-            const n = s + 1;
-            if (n > 1) triggerStreakEffect();
-            return n;
-          });
+          if (streak > 0) triggerStreakEffect();
+          setStreak((s) => s + 1);
           schedule(() => {
             setFlipped([]);
             setHighlight([]);
@@ -497,13 +493,16 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
       cards,
       schedule,
       triggerStreakEffect,
+      streak,
     ]
   );
 
   useEffect(() => {
     if (!isRunning || paused) return undefined;
-    const loop = (timestamp) => {
-      const elapsed = Math.floor((timestamp - startRef.current) / 1000);
+    let timer;
+    const loop = () => {
+      const duration = Math.max(0, performance.now() - startRef.current);
+      const elapsed = Math.floor(duration / 1000);
       const nextTime =
         timerMode === 'countdown'
           ? Math.max(initialTimeRef.current - elapsed, 0)
@@ -512,10 +511,10 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
         displayedTimeRef.current = nextTime;
         setTime(nextTime);
       }
-      rafRef.current = requestAnimationFrame(loop);
+      timer = setTimeout(loop, Math.max(1, 1000 - duration % 1000));
     };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
+    timer = setTimeout(loop, 1);
+    return () => clearTimeout(timer);
   }, [isRunning, paused, timerMode]);
 
   useEffect(() => {
@@ -531,7 +530,10 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
 
   const handleBoardKeyDown = useCallback(
     (event) => {
-      if (isEditableTarget(event.target)) return;
+      if (isEditableTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key.startsWith('Arrow') || event.key === 'Enter' || event.key === ' ') {
+        event.currentTarget.focus({ preventScroll: true });
+      }
       const total = size * size;
       if (!total) return;
       const row = Math.floor(activeIndex / size);
@@ -593,15 +595,16 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
   );
 
   const boardLabel = `Player ${player} memory board`;
-  const boardMaxWidth = size * 96;
+  const boardMaxWidth = Math.max(230, size * 106);
+  const won = cards.length > 0 && matched.length === cards.length;
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white p-4 select-none">
+    <div className="memory-board">
       <div aria-live="polite" role="status" className="sr-only">
         {announcement}
       </div>
       <div
-        className="relative mb-4 w-full"
+        className="deck relative w-full"
         style={{
           maxWidth: `${boardMaxWidth}px`,
           transform: nudge ? 'translateX(2px)' : 'none',
@@ -612,13 +615,13 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
         tabIndex={0}
         onKeyDown={handleBoardKeyDown}
       >
-        <div className="grid gap-2 sm:gap-3 lg:gap-4" style={{ gridTemplateColumns: `repeat(${size}, minmax(0,1fr))` }}>
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${size}, minmax(0,1fr))` }}>
           {cards.map((card, i) => {
             const isFlipped = flipped.includes(i) || matchedSet.has(i);
             const isHighlighted = highlight.includes(i);
             const row = Math.floor(i / size) + 1;
             const col = (i % size) + 1;
-            const cardValueLabel = card.image ? 'theme icon' : `${card.value}`;
+            const cardValueLabel = card.image ? `theme icon ${card.value}` : `${card.value}`;
             const stateLabel = matchedSet.has(i)
               ? `matched ${cardValueLabel}`
               : isFlipped
@@ -632,6 +635,8 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
                 onFocus={() => setActiveIndex(i)}
                 aria-label={`Row ${row}, Column ${col}, ${stateLabel}`}
                 aria-pressed={isFlipped}
+                data-active={i === activeIndex || undefined}
+                data-matched={matchedSet.has(i) || undefined}
                 disabled={isInputDisabled || flipped.includes(i) || matchedSet.has(i)}
                 tabIndex={activeIndex === i ? 0 : -1}
                 className={`relative w-full aspect-square [perspective:600px] rounded focus:outline-none focus:ring-2 focus:ring-green-400 focus:ring-offset-2 focus:ring-offset-ub-cool-grey ${
@@ -648,12 +653,21 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
                   style={{
                     transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
                     transitionProperty: 'transform',
-                    transitionDuration: effectiveReduce ? '0ms' : '500ms',
+                    transitionDuration: effectiveReduce ? '0ms' : '310ms',
                   }}
                 >
-                  <div className="absolute inset-0 rounded flex items-center justify-center bg-gray-700 text-white [backface-visibility:hidden]" />
+                  <div className="back absolute inset-0 flex items-center justify-center [backface-visibility:hidden]">
+                    <svg aria-hidden="true" viewBox="0 0 64 64" width="70%" height="70%">
+                      <path fill="#28528b" d="M9 26 20 13H44L55 26 32 54Z" />
+                      <path fill="#8ce8fa" d="M9 24 20 11H44L55 24 32 52Z" />
+                      <path fill="#4cb8f2" d="M9 24H23L32 52ZM41 24H55L32 52Z" />
+                      <path fill="#edffff" d="M23 24 32 11 41 24ZM9 24 20 11 23 24Z" />
+                      <path fill="#78c9ff" d="M23 24 20 11H32ZM41 24 44 11H32Z" />
+                      <path fill="#fff" d="M50 4 52 10 58 12 52 14 50 20 48 14 42 12 48 10Z" />
+                    </svg>
+                  </div>
                   <div
-                    className={`absolute inset-0 rounded flex items-center justify-center [transform:rotateY(180deg)] [backface-visibility:hidden] ${
+                    className={`face absolute inset-0 flex items-center justify-center [transform:rotateY(180deg)] [backface-visibility:hidden] ${
                       isHighlighted ? 'bg-green-500 text-black' : 'bg-white text-black'
                     }`}
                     style={{
@@ -661,7 +675,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
                     }}
                   >
                     {card.image ? (
-                      <img src={card.image} alt="" className="w-3/4 h-3/4 object-contain" />
+                      <img src={card.image} alt={`#${card.value}`} className="w-3/4 h-3/4 object-contain" />
                     ) : (
                       <span className={`text-4xl ${card.color || ''}`}>{card.value}</span>
                     )}
@@ -689,7 +703,11 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
           </div>
         )}
       </div>
-      <div className="flex flex-wrap justify-center gap-4 mb-3 text-sm">
+      <div className="dashboard">
+      <p className="prompt">
+        {won ? announcement : previewing ? 'Remember these pairs…' : `${matched.length / 2} of ${cards.length / 2} pairs`}
+      </p>
+      <div className="metrics">
         <div>Time: {time}s</div>
         <div>Moves: {moves}</div>
         <div>
@@ -698,7 +716,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
         {best.moves != null && <div>Best: {best.moves}m/{best.time}s</div>}
         <div data-testid="combo-meter">Combo: {streak}</div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="settings">
         <button
           type="button"
           onClick={reset}
@@ -710,7 +728,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
           type="button"
           onClick={() => setUserPaused((p) => !p)}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-green-400"
-          disabled={timeUp}
+          disabled={timeUp || won}
         >
           {userPaused ? 'Resume' : 'Pause'}
         </button>
@@ -828,6 +846,51 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
           />
         </div>
       </div>
+      </div>
+      <style jsx>{`
+        .memory-board { width: 100%; display: grid; grid-template-columns: minmax(0,1fr); align-items: center; justify-items: center; gap: 10px; }
+        .deck { container-type: inline-size; outline: none; }
+        .deck .grid { gap: clamp(4px, 2.4cqw, 10px); }
+        .deck button { border-radius: min(3cqw, 14px); container-type: inline-size; }
+        .deck:focus-visible button[data-active], .deck button:focus-visible { outline: 3px solid #f9dc82; outline-offset: 2px; }
+        .back, .face {
+          border-radius: min(14cqw,14px); border: 1px solid #4b78b3;
+          box-shadow: inset 0 2px 0 #ffffff1a, 0 3px 0 #0a1427, 0 5px 8px #050e2166;
+        }
+        .back {
+          background:
+            repeating-linear-gradient(45deg, transparent 0 6px,#c6f6ff08 6px 7px),
+            radial-gradient(ellipse at 38% -20%, #415da2, #163058 78%);
+        }
+        .back svg { filter: drop-shadow(0 2px 2px #10214b); }
+        .deck button:enabled:hover .back { border-color: #9adeff; filter: brightness(1.15); }
+        .face { border-color: #d5eeff; background: linear-gradient(#fff,#cfe1f3); }
+        .face span { line-height: 1; font-size: 55cqw; font-weight: 650; }
+        .deck [data-matched] .face { background: linear-gradient(#ecfff6,#94e2d1); border-color: #34eec2; }
+        .deck [data-matched] .face:after {
+          content: '✓'; position: absolute; right: -2px; top: -2px; display: grid; place-items: center;
+          width: 28%; aspect-ratio: 1; border-radius: 50%; background: #066754; color: white; font: bold 18cqw system-ui;
+        }
+        .dashboard { width: min(100%,390px); align-self: start; }
+        .prompt { color: #8debff; font-size: 16px; text-align: center; font-weight: 600; }
+        .metrics, .settings { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; font-size: 13px; }
+        .metrics { margin: 6px 0 10px; gap: 5px 12px; font-variant-numeric: tabular-nums; color: #d1e7fd; }
+        .metrics > div:nth-child(3) { color: #ffda87; }
+        .settings button, .settings input:not([type=range]), .settings select {
+          border-radius: 7px; border: 1px solid #36516f; padding: 5px 8px; color: #e9f4ff; background: #223954; min-height: 32px;
+        }
+        .settings > div { min-width: 0; }
+        .settings input { min-width: 0; accent-color: #7dd5fc; }
+        .settings button:hover { filter: brightness(1.2); }
+        .settings button:disabled { opacity: .55; }
+        .settings button:nth-child(2) { color: #fff; background: #175072; }
+        @container memory (min-width: 560px) and (max-width: 939px) {
+          .memory-board { grid-template-columns: minmax(254px,min(53cqw,max(255px,100cqh - 65px),540px)) minmax(230px,330px); justify-content: center; }
+        }
+        @container memory (min-width: 940px) {
+          .memory-board:only-child { grid-template-columns: minmax(310px,min(54cqw,max(310px,100cqh - 65px),600px)) minmax(270px,360px); justify-content: center; }
+        }
+      `}</style>
     </div>
   );
 };
@@ -923,8 +986,8 @@ const Memory = ({ windowMeta } = {}) => {
 
   return (
     <GameLayout gameId="memory" isFocused={isFocused} onOverlayChange={setOverlayOpen}>
-      <div className="h-full w-full flex flex-col items-center justify-start bg-ub-cool-grey text-white p-4 select-none">
-        <div className="mb-4 flex flex-wrap gap-2 items-center justify-center">
+      <div className="memory h-full w-full overflow-auto text-white select-none">
+        <div className="tools flex flex-wrap gap-2 items-center justify-center">
           <button
             type="button"
             onClick={() => setPlayerCount((c) => (c === 1 ? 2 : 1))}
@@ -956,24 +1019,14 @@ const Memory = ({ windowMeta } = {}) => {
             </span>
           )}
         </div>
-        <div className="mb-4 text-sm text-center">
-          <p>Keyboard: arrows to move, Enter/Space to flip, P/Escape to pause, R to reset.</p>
-          {playerCount === 2 && (
-            <p className="text-gray-300">
-              Two-player tie-break: fewest moves wins, then fastest time. Complete both boards to
-              declare a winner.
-            </p>
-          )}
-        </div>
         {playerCount === 2 && outcome && (
           <div className="mb-4 text-base">
             {outcome.tie ? 'Result: Tie game.' : `Winner: Player ${outcome.winner}`}
           </div>
         )}
         <div
-          className={`flex w-full gap-6 ${
-            playerCount === 2 ? 'flex-col xl:flex-row items-center xl:items-start' : 'justify-center'
-          }`}
+          className="players"
+          data-double={playerCount === 2 || undefined}
         >
           {Array.from({ length: playerCount }, (_, i) => (
             <MemoryBoard
@@ -983,9 +1036,27 @@ const Memory = ({ windowMeta } = {}) => {
               onWin={handleWin}
               roundId={roundId}
               suspended={overlayOpen || !isFocused}
+              helpOpen={overlayOpen}
             />
           ))}
         </div>
+        <div className="guide text-center">
+          <p>Arrows to move · Enter or Space to flip · P to pause · R to reset</p>
+          {playerCount === 2 && <p>Finish both boards. Fewest moves wins, then fastest time.</p>}
+        </div>
+        <style jsx>{`
+          .memory { container: memory / size; background: radial-gradient(ellipse at 15% 0%, #183656, #0a162b 80%); }
+          .players { display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; padding-inline: 12px; }
+          .tools { margin: 9px auto 10px; gap: 5px; }
+          .tools button { border: 1px solid #355373; border-radius: 8px; font-size: clamp(12px,3cqw,14px);
+            min-height: 32px; padding-inline: 8px; font-weight: 600; background: #243d5a; }
+          .tools button:nth-child(2) { color: #081931; background: #81daf7; }
+          .tools button:hover { filter: brightness(1.18); }
+          .guide { font-size: 13px; color: #b3cae1; margin: 10px 10px 16px; }
+          @container memory (min-width: 940px) {
+            .players[data-double] { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+          }
+        `}</style>
       </div>
     </GameLayout>
   );

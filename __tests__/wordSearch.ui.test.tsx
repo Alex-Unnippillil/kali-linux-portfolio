@@ -3,6 +3,33 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import seedrandom from 'seedrandom';
 import WordSearch, { generatePuzzle } from '../components/apps/word-search';
 
+test.each(['tap', 'keyboard'])('%s selection accepts either endpoint first', async (input) => {
+  window.history.replaceState({}, '', '/?seed=repeat&words=CODE&difficulty=easy');
+  localStorage.clear();
+  try {
+    await act(async () => { render(<WordSearch />); });
+    const { placements } = generatePuzzle(10, ['CODE'], seedrandom('repeat'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    const { row, col, dx, dy } = placements.CODE;
+    const letters = screen.getByLabelText('Letter grid');
+    const select = (n: number) => {
+      const cell = letters.children[(row + n * dy) * 10 + col + n * dx];
+      if (input === 'tap') {
+        fireEvent.mouseDown(cell);
+        fireEvent.mouseUp(cell);
+      } else {
+        fireEvent.keyDown(cell, { key: 'Enter' });
+      }
+    };
+    select(3);
+    expect(screen.getByText('Select the last letter.')).toBeVisible();
+    select(0);
+    expect(screen.getByText('Puzzle solved!')).toBeVisible();
+    expect(screen.getByText('Streak: 1')).toBeVisible();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
+});
+
 test('permalink preserves the puzzle and timed mode records elapsed seconds', async () => {
   window.history.replaceState({}, '', '/?seed=repeat&words=CODE&challenge=1&limit=60&difficulty=medium');
   localStorage.clear();

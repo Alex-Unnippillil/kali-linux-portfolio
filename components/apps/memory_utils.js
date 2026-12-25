@@ -20,7 +20,8 @@ export const EMOJIS = [
 ];
 
 // Build pattern decks using distinct shapes and multiple color themes
-const SHAPES = ['\u25B2', '\u25A0', '\u25CF', '\u25C6', '\u2605', '\u271A', '\u25B3', '\u25A1'];
+// A 6×6 deck needs 18 distinguishable pairs even in monochrome.
+const SHAPES = ['▲', '■', '●', '◆', '★', '✚', '△', '□', '☀', '☂', '♥', '☾', '♣', '♫', '✿', '∞', '⚑', '✈'];
 const BASE_COLORS = [
   'red',
   'blue',
@@ -128,4 +129,20 @@ export function createDeck(size, type = 'emoji', patternTheme = 'vibrant', seed)
 }
 
 export { buildPatternDeck };
+
+export function createThemeDeck(size, name, assets, rng) {
+  const pairs = (size * size) / 2;
+  const unique = [...new Set(assets.map(asset => asset.trim()).filter(Boolean))];
+  const themed = unique.map((image, i) => ({
+    value: i + 1,
+    image,
+    pairId: `${name}:${i}`,
+  }));
+  const selected = fisherYatesShuffle(themed, rng).slice(0, pairs);
+  // Small downloadable packs still get a complete, keyboard-navigable board.
+  for (let i = 0; selected.length < pairs; i++) {
+    selected.push({ value: EMOJIS[i], pairId: EMOJIS[i] });
+  }
+  return fisherYatesShuffle([...selected, ...selected].map((card, id) => ({ id, ...card })), rng);
+}
 

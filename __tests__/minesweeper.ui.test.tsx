@@ -46,6 +46,30 @@ test('a flagged mine cannot be detonated by Enter', async () => {
   expect(saved().flags).toBe(1);
 });
 
+test('flag mode lets a primary tap flag a mine, then resets on a new game', () => {
+  setup();
+  const mode = screen.getByRole('button', { name: 'Flag mode' });
+  fireEvent.click(mode);
+  expect(mode).toHaveAttribute('aria-pressed', 'true');
+  const canvas = grid();
+  const rect = new DOMRect(0, 0, 320, 320);
+  jest.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(rect);
+  const nextMine = generateBoard(42, { size: 8, mines: 10, startX: 7, startY: 7 })
+    .flat().map((tile, idx) => tile.mine ? idx : -1).filter(idx => idx >= 0)[1];
+  const tap = (type: string) => {
+    fireEvent(canvas, new MouseEvent(type, {
+      button: 0, clientX: nextMine % 8 * 40 + 20, clientY: Math.floor(nextMine / 8) * 40 + 20, bubbles: true,
+    }));
+  };
+  tap('pointerdown');
+  tap('pointerup');
+  expect(saved().flags).toBe(2);
+  expect(saved().status).toBe('playing');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset game' }));
+  expect(mode).toHaveAttribute('aria-pressed', 'false');
+  expect(mode).toBeDisabled();
+});
+
 test('saved pause resumes from displayed elapsed time', () => {
   setup(true);
   fireEvent.keyDown(grid(), { key: 'p' });

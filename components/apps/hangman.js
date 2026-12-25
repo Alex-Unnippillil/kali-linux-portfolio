@@ -192,7 +192,8 @@ const Hangman = ({ windowMeta } = {}) => {
   useEffect(() => {
     gameRef.current = game;
     snapshotRef.current = { game, paused };
-  }, [game, paused]);
+    canvasRef.current?.dispatchEvent(new Event('hangman-redraw'));
+  }, [game, paused, prefersReducedMotion]);
 
   useEffect(() => {
     timerRef.current = timer;
@@ -228,6 +229,7 @@ const Hangman = ({ windowMeta } = {}) => {
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
+      canvas.dispatchEvent(new Event('hangman-redraw'));
     };
     resize();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
@@ -473,7 +475,7 @@ const Hangman = ({ windowMeta } = {}) => {
   const handleGuess = useCallback(
     (letter) => {
       if (paused) {
-        setAnnouncement('Game paused. Press P to resume.');
+        setAnnouncement('Game paused. Press Shift+P to resume.');
         return;
       }
       const update = applyGuess(gameRef.current, letter);
@@ -511,7 +513,7 @@ const Hangman = ({ windowMeta } = {}) => {
 
   const handleHint = useCallback(() => {
     if (paused) {
-      setAnnouncement('Game paused. Press P to resume.');
+      setAnnouncement('Game paused. Press Shift+P to resume.');
       return;
     }
     const update = applyHint(gameRef.current);
@@ -539,7 +541,7 @@ const Hangman = ({ windowMeta } = {}) => {
   const togglePause = useCallback(() => {
     setPaused((prev) => {
       const next = !prev;
-      setAnnouncement(next ? 'Paused. Press P to resume.' : 'Resumed.');
+      setAnnouncement(next ? 'Paused. Press Shift+P to resume.' : 'Resumed.');
       if (next) {
         stopTimer();
       } else if (gameRef.current.status === 'playing') {
@@ -720,14 +722,13 @@ const Hangman = ({ windowMeta } = {}) => {
   const bestTimeLabel = bestTime ? formatTime(bestTime) : '—';
   const finalScore = won ? game.score + timeBonus : game.score;
   const isCustom = dict === 'custom';
-  const startLabel = game.word ? 'New game' : 'Start';
   const isPlaying = game.status === 'playing';
   const isDailySeed = typeof seed === 'string' && seed.startsWith('daily:');
   const dailyDate = isDailySeed ? seed.split(':')[1] || '' : '';
 
   return (
-    <div className="h-full w-full flex flex-col bg-[var(--kali-bg)] text-[var(--kali-text)]">
-      <div className="flex flex-wrap items-center gap-2 p-2 border-b border-[color:var(--kali-border)] bg-[var(--kali-surface)]">
+    <div className="hangman h-full w-full overflow-auto text-[var(--kali-text)]">
+      <div className="toolbar flex flex-wrap items-center gap-2 p-2 border-b border-[color:var(--kali-border)] bg-[var(--kali-surface)]">
         <label className="flex items-center gap-2">
           <span className="text-xs uppercase tracking-wide text-[var(--kali-text-muted)]">
             Category
@@ -773,15 +774,16 @@ const Hangman = ({ windowMeta } = {}) => {
           </select>
         </label>
 
-        <button
-          className="rounded bg-[var(--kali-overlay)] px-3 py-1 text-sm hover:bg-[var(--kali-control-overlay)] focus:outline-none focus:ring focus:ring-[color:var(--kali-control)] disabled:opacity-50"
-          onClick={() => startNewGame({ category: dict })}
-          type="button"
-          aria-label={startLabel}
-          disabled={!topics.length}
-        >
-          {startLabel}
-        </button>
+        {game.word && (
+          <button
+            className="primary"
+            onClick={() => startNewGame({ category: dict })}
+            type="button"
+            disabled={!topics.length}
+          >
+            New game
+          </button>
+        )}
 
         <button
           className="rounded bg-[var(--kali-overlay)] px-3 py-1 text-sm hover:bg-[var(--kali-control-overlay)] focus:outline-none focus:ring focus:ring-[color:var(--kali-control)] disabled:opacity-50"
@@ -816,7 +818,7 @@ const Hangman = ({ windowMeta } = {}) => {
         </button>
       </div>
 
-      <div className="px-2 pb-2 text-xs text-[var(--kali-text-muted)]">
+      <div className="metrics text-xs">
         <span className="mr-3">
           Score: <span className="text-[var(--kali-text)]">{finalScore}</span>
         </span>
@@ -1006,27 +1008,33 @@ const Hangman = ({ windowMeta } = {}) => {
         </div>
       )}
 
-      <div className="sr-only" aria-live="polite" role="status">
-        {announcement}
-      </div>
-
       {announcement && (
-        <div className="px-2 pb-2 text-sm text-[var(--kali-text)]" aria-live="polite" role="status">
+        <div className="feedback" aria-live="polite" role="status">
           {announcement}
         </div>
       )}
 
       {!game.word ? (
-        <div className="flex-1 flex items-center justify-center text-[var(--kali-text)]">
-          <div className="max-w-md text-center px-4">
-            <div className="text-lg font-mono">Hangman</div>
-            <div className="mt-2 text-sm text-[var(--kali-text-muted)]">
-              Pick a category, then click Start. Type letters or tap the keyboard.
-            </div>
-          </div>
+        <div className="welcome">
+          <svg viewBox="0 0 310 116" width="310" aria-hidden="true">
+            <circle cx="155" cy="54" r="48" fill="#ffe3a0" />
+            <path fill="#5578ac" d="M6 94 84 40 145 93 198 56 238 96 274 66 307 94V110H6Z" />
+            <path fill="#e7efff" d="M54 61 84 40 109 62 87 55 80 64 72 55ZM174 73 198 56 220 78 199 69 191 78 189 69Z" />
+            <path fill="#2b4977" d="M0 71 74 88 124 72 202 99 267 80 310 87V112H0Z" />
+            <path fill="#101d35" d="M0 90 70 87 192 104 256 84 310 98V116H0Z" />
+            {[24,44,63,220,244,266,296].map((x, i) => (
+              <path key={x} fill="#101d35" transform={`translate(${x} ${25 + i * 37 % 36})`}
+                d="M0 0 10 21H6L15 39H9L19 58H3V76H-3V58H-19L-9 39H-15L-6 21H-10Z" />
+            ))}
+            <path d="M62 13V25M56 19H68M217 9V21M211 15H223M282 24V32M278 28H286" stroke="#ffebb9" strokeWidth="2" />
+          </svg>
+          <h2>Hangman</h2>
+          <p>Type or tap a letter to uncover the hidden phrase.</p>
+          <button type="button" className="primary" disabled={!topics.length}
+            onClick={() => startNewGame({ category: dict })}>Start</button>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="round">
           <div className="flex shrink-0 justify-center px-2">
             <div
               ref={canvasWrapRef}
@@ -1041,7 +1049,7 @@ const Hangman = ({ windowMeta } = {}) => {
             </div>
           </div>
 
-          <div className="mt-3 px-2">
+          <div className="keypad px-2">
             <div className="mx-auto max-w-[560px]">
               <div className="rounded border border-[color:var(--kali-border)] bg-[var(--kali-surface)] px-3 py-2 text-center">
                 <div className="text-xs uppercase tracking-wide text-[var(--kali-text-muted)]">Phrase</div>
@@ -1054,7 +1062,7 @@ const Hangman = ({ windowMeta } = {}) => {
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-7 gap-1 sm:grid-cols-9">
+              <div className="letters grid gap-1">
                 {letters.map((l) => {
                   const used = game.guessed.includes(l);
                   const correct = used && game.word.includes(l);
@@ -1071,6 +1079,7 @@ const Hangman = ({ windowMeta } = {}) => {
                       type="button"
                       onClick={() => handleGuess(l)}
                       disabled={!game.word || paused || won || lost || used}
+                      data-answer={used ? correct ? "hit" : "miss" : undefined}
                       aria-label={`Guess ${l.toUpperCase()}${used ? ' (used)' : ''}`}
                       className="rounded px-2 py-2 text-sm font-mono border border-[color:var(--kali-border)] hover:border-[color:var(--kali-control)] focus:outline-none focus:ring focus:ring-[color:var(--kali-control)] disabled:opacity-60"
                       style={{ backgroundColor: bg }}
@@ -1082,7 +1091,7 @@ const Hangman = ({ windowMeta } = {}) => {
               </div>
 
               {(won || lost) && (
-                <div className="mt-4 text-center">
+                <div className="result text-center">
                   <div
                     className={`text-lg font-mono ${won ? 'text-[var(--color-success)]' : 'text-[var(--color-danger)]'
                       }`}
@@ -1131,6 +1140,49 @@ const Hangman = ({ windowMeta } = {}) => {
           </div>
         </div>
       )}
+      <style jsx>{`
+        .hangman { container: hangman / size; background: radial-gradient(circle at 30% 0,#233e67,#101d35 68%); color: #eef6ff; }
+        .toolbar { justify-content: center; gap: 6px; background: #101c31; }
+        .toolbar button, .toolbar select, .result button, .primary {
+          border: 1px solid #3b567a; background: #203758; color: #eef6ff; border-radius: 7px;
+          font-size: 13px; padding: 6px 10px; min-height: 34px;
+        }
+        .toolbar label { gap: 6px; }
+        .toolbar label span { color: #b3c8e6; font-size: 11px; }
+        .toolbar button:hover, .primary:hover, .result button:hover { filter: brightness(1.12); }
+        button.primary, .result button:first-child { background: #ffdc8a; color: #291e0c; font-weight: 700; }
+        .feedback, .metrics { margin-top: 6px; text-align: center; font-size: 14px; color: #bbd3f0; font-variant-numeric: tabular-nums; }
+        .feedback { color: #ffe4a4; margin-inline: 10px; }
+        .welcome { display: grid; justify-items: center; align-content: center; min-height: calc(100cqh - 100px);
+          text-align: center; gap: 8px; padding: 15px; }
+        .welcome h2 { font-size: clamp(24px,6cqw,38px); font-weight: 700; line-height: 1.2; }
+        .welcome p { font-size: 15px; color: #cad9ed; }
+        .welcome button { min-width: 156px; margin-top: 6px; font-size: 17px; padding: 8px; border-radius: 10px; box-shadow: 0 3px 0 #bd8745; }
+        .welcome svg { max-width: 100%; border-radius: 15px; }
+        .round { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; align-items: center; justify-content: center; padding: 12px 4px; }
+        .round > div:first-child > div { border-radius: 14px; overflow: hidden; border-color: #365580; box-shadow: 0 8px 22px #060c1b70; }
+        .keypad { min-width: 0; }
+        [data-testid="hangman-phrase"] { overflow-wrap: anywhere; font-size: 20px; color: #fff; }
+        .letters { margin-top: 10px; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 5px; }
+        .letters button { padding: 4px; font: 650 16px system-ui; min-height: 40px; color: #f4f9ff;
+          border: 1px solid #ffffff26; border-radius: 8px; box-shadow: inset 0 1px #ffffff0d, 0 2px #040f21; }
+        .letters button:hover:enabled { filter: brightness(1.25); border-color: #dce7ff; }
+        .letters button:active { transform: translateY(2px); box-shadow: none; }
+        .letters button[data-answer] { opacity: 1; }
+        .letters button[data-answer=miss] { text-decoration: line-through; }
+        .result { margin-top: 10px; }
+        @container hangman (min-width: 580px) {
+          .round { grid-template-columns: minmax(208px, min(43cqw,425px)) minmax(300px, 475px); min-height: calc(100cqh - 108px); }
+          .letters { grid-template-columns: repeat(9,minmax(0,1fr)); }
+        }
+        @container hangman (max-width: 610px) {
+          .toolbar label span { display: none; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .letters button[data-answer] { animation: guess .18s ease-out; }
+          @keyframes guess { from { transform: scale(.84); } }
+        }
+      `}</style>
     </div>
   );
 };
