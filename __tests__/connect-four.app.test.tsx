@@ -29,6 +29,84 @@ beforeEach(() => {
 });
 
 describe('connect four app', () => {
+  const playRedWin = () => [1, 1, 2, 2, 3, 3, 4].forEach(moveInColumn);
+  const redWins = () => JSON.parse(localStorage.getItem('connect_four:stats')!).local.redWins;
+
+  it.each(['current', 'legacy'])('restores a %s completed round once and reverses its score on undo', (version) => {
+    localStorage.setItem('connect_four:mode', JSON.stringify('local'));
+    localStorage.setItem('connect_four:match_mode', JSON.stringify('best_of_3'));
+    const game = render(<ConnectFour />);
+    playRedWin();
+    expect(redWins()).toBe(1);
+    game.unmount();
+    if (version === 'legacy') {
+      const key = 'connect_four:active_game_v1';
+      const saved = JSON.parse(localStorage.getItem(key)!);
+      delete saved.beforeResult;
+      localStorage.setItem(key, JSON.stringify(saved));
+    }
+    render(<ConnectFour />);
+    expect(screen.getByText(/Match: 1-0/)).toBeInTheDocument();
+    expect(redWins()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(redWins()).toBe(0);
+    expect(screen.getByText(/Match: 0-0/)).toBeInTheDocument();
+    moveInColumn(4);
+    expect(redWins()).toBe(1);
+  });
+
+  it('recovers from an incomplete score record without losing a valid board', () => {
+    localStorage.setItem('connect_four:mode', JSON.stringify('local'));
+    const game = render(<ConnectFour />);
+    moveInColumn(6);
+    game.unmount();
+    localStorage.setItem('connect_four:stats', JSON.stringify({ cpu: {}, local: {} }));
+    render(<ConnectFour />);
+    expect(screen.getByTestId('connect-four-cell-5-5')).toHaveAttribute('data-token', 'red');
+    expect(redWins()).toBe(0);
+  });
+
+  it('starts a playable new series when Play again follows a completed match', () => {
+    localStorage.setItem('connect_four:mode', JSON.stringify('local'));
+    localStorage.setItem('connect_four:match_mode', JSON.stringify('best_of_3'));
+    render(<ConnectFour />);
+    playRedWin();
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    playRedWin();
+    expect(screen.getByText(/Match winner:/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    moveInColumn(5);
+    expect(screen.getByTestId('connect-four-cell-5-4')).toHaveAttribute('data-token', 'red');
+    expect(screen.getByText(/Match: 0-0/)).toBeInTheDocument();
+    expect(redWins()).toBe(2);
+  });
+
+  it('keeps the board playable when storage reads are blocked', () => {
+    const read = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Unavailable', 'SecurityError');
+    });
+    try {
+      render(<ConnectFour />);
+      expect(screen.getByRole('grid')).toBeInTheDocument();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('unlocks an unfinished saved board left behind by the old rematch button', () => {
+    localStorage.setItem('connect_four:mode', JSON.stringify('local'));
+    localStorage.setItem('connect_four:match_mode', JSON.stringify('best_of_3'));
+    const game = render(<ConnectFour />);
+    game.unmount();
+    localStorage.setItem('connect_four:match_state', JSON.stringify({
+      red: 2, yellow: 0, draws: 0, games: 2, matchWinner: 'red',
+    }));
+    render(<ConnectFour />);
+    moveInColumn(4);
+    expect(screen.getByTestId('connect-four-cell-5-3')).toHaveAttribute('data-token', 'red');
+    expect(screen.getByText(/Match: 0-0/)).toBeInTheDocument();
+  });
+
   it('drops a disc in the correct cell', async () => {
     window.localStorage.setItem('connect_four:mode', JSON.stringify('local'));
     render(<ConnectFour />);

@@ -165,7 +165,41 @@ type HistoryEntry = {
   winningCells: WinningCell[];
 };
 
+type ScoreSnapshot = { stats: StatsState; match: MatchState };
+
+// Version 1 saves predating score snapshots already counted their last move.
+// Undo can remove that result, but a streak lost before that save is unknown.
+function beforeLegacyResult(
+  winner: Token | 'draw',
+  settings: SettingsSignature,
+  difficulty: keyof StatsState['cpu'],
+  stats: StatsState,
+  match: MatchState,
+): ScoreSnapshot {
+  const previous = { cpu: { ...stats.cpu }, local: { ...stats.local } };
+  const decrement = (value: number) => Math.max(0, value - 1);
+  if (settings.mode === 'local') {
+    const key = winner === 'draw' ? 'draws' : winner === 'red' ? 'redWins' : 'yellowWins';
+    previous.local[key] = decrement(previous.local[key]);
+  } else {
+    const record = { ...stats.cpu[difficulty] };
+    const key = winner === 'draw' ? 'draws' : winner === settings.humanToken ? 'wins' : 'losses';
+    record[key] = decrement(record[key]);
+    if (key === 'wins') record.streak = decrement(record.streak);
+    previous.cpu[difficulty] = record;
+  }
+  const series = { ...match };
+  if (settings.matchMode !== 'single') {
+    const key = winner === 'draw' ? 'draws' : winner;
+    series[key] = decrement(series[key]);
+    series.games = decrement(series.games);
+    series.matchWinner = null;
+  }
+  return { stats: previous, match: series };
+}
+
 type SavedActiveGame = {
+  beforeResult?: ScoreSnapshot;
   v: 1;
   settingsSignature: SettingsSignature;
   board: Cell[][];
@@ -212,22 +246,26 @@ const isMode = (v: unknown): v is 'cpu' | 'local' => v === 'cpu' || v === 'local
 const isToken = (v: unknown): v is Token => v === 'red' || v === 'yellow';
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isMatchMode = (v: unknown): v is MatchMode => v === 'single' || v === 'best_of_3';
-const isMatchState = (v: unknown): v is MatchState =>
-  Boolean(
-    v &&
-      typeof v === 'object' &&
-      typeof (v as MatchState).red === 'number' &&
-      typeof (v as MatchState).yellow === 'number' &&
-      typeof (v as MatchState).draws === 'number' &&
-      typeof (v as MatchState).games === 'number',
+const isCount = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isMatchState = (value: unknown): value is MatchState => {
+  const m = value as MatchState | null;
+  return Boolean(
+    m && [m.red, m.yellow, m.draws, m.games].every(isCount) &&
+    (m.matchWinner === null || isToken(m.matchWinner)),
   );
-const isStatsState = (v: unknown): v is StatsState =>
-  Boolean(
-    v &&
-      typeof v === 'object' &&
-      (v as StatsState).cpu &&
-      (v as StatsState).local,
+};
+const isStatsState = (value: unknown): value is StatsState => {
+  const stats = value as StatsState | null;
+  const local = stats?.local;
+  return Boolean(
+    local && [local.redWins, local.yellowWins, local.draws].every(isCount) &&
+    (['easy', 'normal', 'hard'] as const).every((level) => {
+      const record = stats?.cpu?.[level];
+      return record && [record.wins, record.losses, record.draws, record.streak].every(isCount);
+    }),
   );
+};
 
 const isCell = (value: unknown): value is Cell =>
   value === null || value === 'red' || value === 'yellow';
@@ -365,11 +403,13 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     DEFAULT_STATS,
     isStatsState,
   );
-  const [confirmMove, setConfirmMove] = usePersistentState(
+  const [savedConfirm, setConfirmMove] = usePersistentState<boolean | null>(
     'connect_four:confirm_move',
-    isTouch,
-    isBool,
+    null,
+    (value): value is boolean | null => value === null || isBool(value),
   );
+  // Device detection runs after hydration. Only an explicit choice overrides it.
+  const confirmMove = savedConfirm ?? isTouch;
   const [showPatterns, setShowPatterns] = usePersistentState(
     'connect_four:show_patterns',
     false,
@@ -465,9 +505,13 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
   const statusId = useId();
   const instructionsId = useId();
 
-  const outcomeLoggedRef = useRef(false);
-  const didRestoreRef = useRef(false);
-  const didRunSettingsEffectRef = useRef(false);
+  // Only a new drop earns points. Restoring a terminal board is read-only.
+  const pendingResult = useRef(false);
+  const beforeResult = useRef<ScoreSnapshot | undefined>(undefined);
+  const [storageLoaded, setStorageLoaded] = useState(false);
+  const [ready, setReady] = useState(false);
+  const lastSettings = useRef<SettingsSignature | null>(null);
+  useEffect(() => setStorageLoaded(true), []);
 
   const settingsSignature = useMemo<SettingsSignature>(
     () => ({ mode, humanToken, humanStarts, matchMode }),
@@ -549,6 +593,8 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
   }, []);
 
   const hardReset = useCallback(() => {
+    pendingResult.current = false;
+    beforeResult.current = undefined;
     aiTaskIdRef.current += 1;
     cancelAnimation();
     setBoard(createEmptyBoard());
@@ -568,22 +614,20 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     hardReset();
   }, [hardReset, setMatchState]);
 
-  useEffect(() => {
-    if (!didRunSettingsEffectRef.current) {
-      didRunSettingsEffectRef.current = true;
-      return;
-    }
-    // Keep game state consistent when mode or sides are changed.
-    hardReset();
-  }, [mode, humanToken, humanStarts, hardReset]);
+  // Keep the score between rounds, but never leave an empty board locked
+  // against input after the winning round of a series.
+  const isMatchComplete = matchMode !== 'single' && Boolean(matchState.matchWinner);
+  const restartRound = isMatchComplete ? resetMatch : hardReset;
 
-  const handleMatchModeChange = useCallback(
-    (nextMode: MatchMode) => {
-      setMatchMode(nextMode);
-      setMatchState(DEFAULT_MATCH_STATE);
-    },
-    [setMatchMode, setMatchState],
-  );
+  useEffect(() => {
+    if (!storageLoaded) return;
+    const previous = lastSettings.current;
+    lastSettings.current = settingsSignature;
+    if (previous && (
+      previous.mode !== mode || previous.matchMode !== matchMode ||
+      previous.humanToken !== humanToken || previous.humanStarts !== humanStarts
+    )) resetMatch();
+  }, [storageLoaded, settingsSignature, mode, matchMode, humanToken, humanStarts, resetMatch]);
 
   const commitMove = useCallback((col: number, row: number, token: Token) => {
     const prev = boardRef.current;
@@ -594,11 +638,13 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
 
     const win = getWinningCells(next, token);
     if (win) {
+      pendingResult.current = true;
       setWinner(token);
       setWinningCells(win);
       return;
     }
     if (isBoardFull(next)) {
+      pendingResult.current = true;
       setWinner('draw');
       setWinningCells([]);
       return;
@@ -704,47 +750,36 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     return () => workerRef.current?.terminate();
   }, [aiToken, startDrop]);
 
-  const undo = useCallback(() => {
-    if (animRef.current) return;
+  const undoIndex = useMemo(() => {
+    let index = history.length - 1;
+    if (mode === 'cpu') {
+      while (index >= 0 && history[index].currentPlayer !== humanToken) index -= 1;
+    }
+    return index;
+  }, [history, humanToken, mode]);
 
+  const undo = useCallback(() => {
+    if (animRef.current || undoIndex < 0) return;
     aiTaskIdRef.current += 1;
     setAiThinking(false);
+    const previous = history[undoIndex];
+    if (winner && beforeResult.current) {
+      setStats(beforeResult.current.stats);
+      setMatchState(beforeResult.current.match);
+    }
+    pendingResult.current = false;
+    beforeResult.current = undefined;
+    setHistory(history.slice(0, undoIndex));
+    cancelAnimation();
+    setBoard(previous.board);
+    setCurrentPlayer(previous.currentPlayer);
+    setWinner(previous.winner);
+    setWinningCells(previous.winningCells);
+    setPendingConfirm(false);
+  }, [cancelAnimation, history, setMatchState, setStats, undoIndex, winner]);
 
-    setHistory((h) => {
-      if (h.length === 0) return h;
-
-      const popOne = (arr: typeof h) => {
-        const nextArr = arr.slice(0, -1);
-        const state = arr[arr.length - 1];
-        return { nextArr, state };
-      };
-
-      let nextHistory = h;
-      let state;
-
-      ({ nextArr: nextHistory, state } = popOne(nextHistory));
-
-      if (mode === 'cpu') {
-        while (state && state.currentPlayer !== humanToken && nextHistory.length) {
-          ({ nextArr: nextHistory, state } = popOne(nextHistory));
-        }
-      }
-
-      if (!state) return h;
-
-      cancelAnimation();
-      setBoard(state.board);
-      setCurrentPlayer(state.currentPlayer);
-      setWinner(state.winner);
-      setWinningCells(state.winningCells || []);
-      setPendingConfirm(false);
-
-      return nextHistory;
-    });
-  }, [cancelAnimation, humanToken, mode]);
-
-  const isMatchComplete = matchMode !== 'single' && Boolean(matchState.matchWinner);
   const canInteract =
+    ready &&
     !winner &&
     !animDisc &&
     !isMatchComplete &&
@@ -817,10 +852,10 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       }
       if (e.key.toLowerCase() === 'r') {
         consumeGameKey(e.nativeEvent);
-        hardReset();
+        restartRound();
       }
     },
-    [canInteract, currentPlayer, effectiveCol, hardReset, isFocused, startDrop, undo],
+    [canInteract, currentPlayer, effectiveCol, restartRound, isFocused, startDrop, undo],
   );
 
   useEffect(() => {
@@ -836,7 +871,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
   }, [confirmMove, currentPlayer, mode, winner]);
 
   useEffect(() => {
-    if (mode !== 'cpu') return;
+    if (!ready || mode !== 'cpu') return;
     if (winner) return;
     if (animRef.current) return;
     if (currentPlayer !== aiToken) return;
@@ -872,7 +907,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     }, 30);
 
     return () => clearTimeout(timer);
-  }, [aiToken, currentPlayer, difficulty, mode, startDrop, winner]);
+  }, [aiToken, currentPlayer, difficulty, mode, ready, startDrop, winner]);
 
   useEffect(() => () => cancelAnimation(), [cancelAnimation]);
 
@@ -893,12 +928,9 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
   }, [aiToken, currentPlayer, mode, tokenNames, winner]);
 
   useEffect(() => {
-    if (!winner) {
-      outcomeLoggedRef.current = false;
-      return;
-    }
-    if (outcomeLoggedRef.current) return;
-    outcomeLoggedRef.current = true;
+    if (!winner || !pendingResult.current) return;
+    pendingResult.current = false;
+    beforeResult.current = { stats, match: matchState };
 
     if (mode === 'cpu') {
       const nextStats = { ...stats, cpu: { ...stats.cpu } };
@@ -944,16 +976,17 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
         return next;
       });
     }
-  }, [difficulty, humanToken, matchMode, mode, setMatchState, setStats, stats, winner]);
+  }, [difficulty, humanToken, matchMode, matchState, mode, setMatchState, setStats, stats, winner]);
 
   useEffect(() => {
-    if (didRestoreRef.current) return;
-    const hasStoredState =
-      typeof window !== 'undefined' && window.localStorage.getItem(ACTIVE_GAME_KEY) !== null;
-    if (!savedGame && hasStoredState) return;
-
-    didRestoreRef.current = true;
-    if (!savedGame) return;
+    // The persistent hooks read storage in mount effects. Wait for the
+    // resulting state and restore once before allowing any autosave.
+    if (!storageLoaded || ready) return;
+    setReady(true);
+    if (!savedGame) {
+      restartRound();
+      return;
+    }
 
     const signatureMatches =
       savedGame.settingsSignature.mode === settingsSignature.mode &&
@@ -962,8 +995,20 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       savedGame.settingsSignature.matchMode === settingsSignature.matchMode;
 
     if (!signatureMatches) {
-      setSavedGame(null);
+      resetMatch();
       return;
+    }
+
+    // Older versions could save an empty rematch with the prior winner
+    // still locking the series. Preserve the board and lifetime record.
+    if (!savedGame.winner && matchState.matchWinner) setMatchState(DEFAULT_MATCH_STATE);
+    const snapshot = savedGame.beforeResult;
+    if (savedGame.winner && isStatsState(snapshot?.stats) && isMatchState(snapshot?.match)) {
+      beforeResult.current = snapshot;
+    } else if (savedGame.winner) {
+      beforeResult.current = beforeLegacyResult(
+        savedGame.winner, settingsSignature, difficulty, stats, matchState,
+      );
     }
 
     cancelAnimation();
@@ -985,14 +1030,18 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       setSelectedCol(savedGame.selectedCol);
     }
     setLiveMessage('Resumed saved game.');
-  }, [cancelAnimation, savedGame, setSavedGame, settingsSignature]);
+  }, [
+    cancelAnimation, difficulty, matchState, ready, resetMatch, restartRound,
+    savedGame, setMatchState, settingsSignature, stats, storageLoaded,
+  ]);
 
   useEffect(() => {
-    if (!didRestoreRef.current) return;
+    if (!ready) return;
     if (animDisc) return;
 
     const nextSaved: SavedActiveGame = {
       v: 1,
+      beforeResult: winner ? beforeResult.current : undefined,
       settingsSignature,
       board,
       currentPlayer,
@@ -1010,6 +1059,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     history,
     matchMode,
     mode,
+    ready,
     selectedCol,
     setSavedGame,
     settingsSignature,
@@ -1059,7 +1109,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
             className={`px-3 py-1 rounded border ${
               matchMode === 'single' ? 'border-gray-200 text-white' : 'border-gray-600 text-gray-300'
             }`}
-            onClick={() => handleMatchModeChange('single')}
+            onClick={() => setMatchMode('single')}
           >
             Single
           </button>
@@ -1070,7 +1120,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
                 ? 'border-gray-200 text-white'
                 : 'border-gray-600 text-gray-300'
             }`}
-            onClick={() => handleMatchModeChange('best_of_3')}
+            onClick={() => setMatchMode('best_of_3')}
           >
             Best of 3
           </button>
@@ -1176,6 +1226,8 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
             className={`px-3 py-1 rounded border ${
               confirmMove ? 'border-gray-200 text-white' : 'border-gray-600 text-gray-300'
             }`}
+            aria-label="Confirm move"
+            aria-pressed={confirmMove}
             onClick={() => setConfirmMove(!confirmMove)}
           >
             {confirmMove ? 'On' : 'Off'}
@@ -1269,7 +1321,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       </div>
 
       <div className="pt-2 border-t border-gray-700 space-y-2">
-        <button type="button" className="px-3 py-1 rounded border border-gray-600" onClick={hardReset}>
+        <button type="button" className="px-3 py-1 rounded border border-gray-600" onClick={restartRound}>
           New Game
         </button>
         <button
@@ -1357,7 +1409,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
   return (
     <GameLayout
       gameId="connect-four"
-      onRestart={hardReset}
+      onRestart={restartRound}
       settingsPanel={settingsPanel}
       isFocused={isFocused}
     >
@@ -1365,7 +1417,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
         <div className="w-full max-w-2xl" ref={boardWrapperRef}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="text-sm text-gray-200" id={statusId}>
+              <div className="text-sm font-semibold text-gray-100" id={statusId}>
                 {statusText}
               </div>
               <div className="text-xs text-gray-400">
@@ -1374,7 +1426,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
                   : 'Local match'}
               </div>
               {matchMode !== 'single' && (
-                <div className="mt-1 text-xs text-gray-400">
+                <div className="mt-1 text-sm font-semibold tabular-nums text-cyan-200">
                   Match: {matchState.red}-{matchState.yellow}
                   {matchState.draws ? ` (${matchState.draws} draws)` : ''}
                 </div>
@@ -1537,7 +1589,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
               <button
                 type="button"
                 className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded"
-                onClick={hardReset}
+                onClick={restartRound}
               >
                 Play again
               </button>
@@ -1552,7 +1604,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
               )}
             </div>
             {isMatchComplete && matchState.matchWinner && (
-              <div className="text-xs text-gray-400">
+              <div className="rounded bg-cyan-950 px-3 py-1 text-sm font-semibold text-cyan-100" role="status">
                 Match winner: {tokenNames[matchState.matchWinner]}.
               </div>
             )}
@@ -1564,14 +1616,14 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
             type="button"
             className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
             onClick={undo}
-            disabled={history.length === 0 || Boolean(animDisc)}
+            disabled={undoIndex < 0 || Boolean(animDisc)}
           >
             Undo
           </button>
           <button
             type="button"
             className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
-            onClick={hardReset}
+            onClick={restartRound}
           >
             Restart
           </button>
