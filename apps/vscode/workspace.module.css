@@ -600,7 +600,7 @@
   min-width: 0;
   overflow: hidden;
   font-size: 10px;
-  background: #0078d4;
+  background: #0068b8;
   color: white;
   white-space: nowrap;
 }
@@ -621,7 +621,6 @@
   gap: 5px;
 }
 .revision > span {
-  opacity: 0.85;
   font-family: monospace;
 }
 .quickBackdrop {

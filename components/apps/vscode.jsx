@@ -15,6 +15,6 @@ const RepositoryEditor = dynamic(() => import("../../apps/vscode"), {
 
 // The editor owns its shortcuts, scoped to its focused window. No global listeners or external embeds.
 export default function VsCodeWrapper() {
-  return <RepositoryEditor />;
+  return <RepositoryEditor embedded />;
 }
 export const displayVsCode = () => <VsCodeWrapper />;

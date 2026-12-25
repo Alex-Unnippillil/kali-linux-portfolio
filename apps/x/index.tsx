@@ -370,7 +370,8 @@ const issueCopy: Record<FeedIssue, [string, string]> = {
   ],
 };
 
-export default function XProfileApp() {
+export default function XProfileApp({ windowMeta }: { windowMeta?: { windowId: string } }) {
+  const Timeline = windowMeta?.windowId ? "section" : "main";
   const { feed, source, issue, busy, refresh, loadMore, retry } = useXProfile();
   const [filter, setFilter] = useState<PostFilter>("posts");
   const [query, setQuery] = useState("");
@@ -492,7 +493,7 @@ export default function XProfileApp() {
               <span>@{X_HANDLE}</span>
             </p>
           </nav>
-          <main className={styles.timeline} aria-label="X profile timeline">
+          <Timeline className={styles.timeline} aria-label="X profile timeline">
             <section className={styles.profile} aria-label="Profile details">
               <div className={styles.banner}>
                 {profile?.banner ? (
@@ -751,7 +752,7 @@ export default function XProfileApp() {
                 </a>
               </footer>
             )}
-          </main>
+          </Timeline>
           <aside className={styles.sidebar} aria-label="About this X showcase">
             <section className={styles.sideCard}>
               <span className={styles.eyebrow}>ONE PROFILE. LESS NOISE.</span>

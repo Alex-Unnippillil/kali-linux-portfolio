@@ -42,9 +42,12 @@ const languageLabel = (language: string | undefined) =>
 
 export default function RepositoryEditor({
   initialPath = "README.md",
+  embedded = false,
 }: {
   initialPath?: string;
+  embedded?: boolean;
 }) {
+  const Workspace = embedded ? "section" : "main";
   const workspace = useRepositoryWorkspace(initialPath);
   const {
     manifest,
@@ -484,7 +487,7 @@ export default function RepositoryEditor({
             )}
           </div>
         </aside>
-        <main
+        <Workspace
           className={styles.editArea}
           aria-label="Repository code workspace"
         >
@@ -625,7 +628,7 @@ export default function RepositoryEditor({
               </button>
             </div>
           )}
-        </main>
+        </Workspace>
       </div>
       <footer className={styles.statusbar} inert={quickOpen || undefined}>
         <span className={styles.remoteMark}>
