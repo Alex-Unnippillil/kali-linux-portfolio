@@ -155,6 +155,24 @@ export const createInitialState = (params?: {
   return { snake, food, obstacles };
 };
 
+/** Leave reaction time on the first turn of a new randomly generated board.
+ * Keep the original layout and random sequence for authored boards and old replays. */
+export const createOpenBoard = (params: Parameters<typeof createInitialState>[0] = {}): SnakeState => {
+  if (params.obstacles?.length) return createInitialState(params);
+  const center = Math.floor((params.gridSize ?? GRID_SIZE) / 2);
+  if (center < 3) return createInitialState(params);
+  const clear: Point[] = [];
+  for (let i = 1; i <= Math.min(center - 1, 5); i += 1) {
+    clear.push({ x: center + i, y: center }, { x: center, y: center - i }, { x: center, y: center + i });
+  }
+  return createInitialState({
+    ...params,
+    snake: [0, 1, 2].map((i) => ({ x: center - i, y: center })),
+    randomObstacle: (snake, food, existing, gridSize, random) =>
+      randomObstacle(snake, food, [...(existing ?? []), ...clear], gridSize, random),
+  });
+};
+
 export const stepSnake = (
   state: SnakeState,
   dir: Point,

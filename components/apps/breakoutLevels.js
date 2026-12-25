@@ -21,6 +21,8 @@ const getSavedLevels = () => {
 
 export default function BreakoutLevels({ onSelect, onClose }) {
   const [savedLevels, setSavedLevels] = useState([]);
+  const [notice, setNotice] = useState('');
+  const [sharedLayout, setSharedLayout] = useState(null);
   const dialogRef = useRef(null);
 
   const refreshSaved = useCallback(() => {
@@ -33,6 +35,15 @@ export default function BreakoutLevels({ onSelect, onClose }) {
 
   useEffect(() => {
     refreshSaved();
+    const encoded = new URLSearchParams(window.location.search).get('level');
+    if (!encoded) return;
+    try {
+      const layout = normalizeLayout(JSON.parse(atob(encoded)));
+      if (layout.some((row) => row.some(Boolean))) setSharedLayout(layout);
+      else setNotice('The shared layout has no playable bricks.');
+    } catch {
+      setNotice('Could not read the shared layout. Choose another level below.');
+    }
   }, [refreshSaved]);
 
   useEffect(() => {
@@ -73,6 +84,10 @@ export default function BreakoutLevels({ onSelect, onClose }) {
 
   const handleSelect = useCallback(
     (selection) => {
+      if (!selection.layout.some((row) => row.some(Boolean))) {
+        setNotice('This layout is empty. Open it in Level Editor to add bricks.');
+        return;
+      }
       onSelect?.(selection);
     },
     [onSelect],
@@ -84,7 +99,8 @@ export default function BreakoutLevels({ onSelect, onClose }) {
       try {
         localStorage.removeItem(`${BREAKOUT_STORAGE_PREFIX}${name}`);
       } catch {
-        /* ignore */
+        setNotice('Could not delete this layout.');
+        return;
       }
       refreshSaved();
     },
@@ -135,9 +151,18 @@ export default function BreakoutLevels({ onSelect, onClose }) {
           </button>
         </div>
         <div className="mt-4 space-y-3">
+          {notice && <p role="alert" className="text-sm text-amber-200">{notice}</p>}
           <div>
-            <div className="text-xs uppercase tracking-wide text-slate-400">Default</div>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {sharedLayout && (
+                <button
+                  type="button"
+                  onClick={() => handleSelect({ layout: sharedLayout, label: 'Shared layout', source: 'saved' })}
+                  className="rounded bg-emerald-300 px-3 py-2 font-semibold text-slate-950 hover:bg-emerald-200"
+                >
+                  Shared layout
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -147,10 +172,11 @@ export default function BreakoutLevels({ onSelect, onClose }) {
                     source: 'default',
                   })
                 }
-                className="px-3 py-2 rounded border border-slate-700/70 bg-slate-800/80 hover:bg-slate-700/80 focus:outline-none focus:ring"
+                className="rounded bg-cyan-300 px-3 py-2 font-semibold text-slate-950 hover:bg-cyan-200 focus-visible:ring"
               >
                 Default layout
               </button>
+              <span className="text-xs text-slate-300">Move with the mouse, drag or use ← →</span>
             </div>
           </div>
           <div>
@@ -179,7 +205,10 @@ export default function BreakoutLevels({ onSelect, onClose }) {
                           const raw = localStorage.getItem(
                             `${BREAKOUT_STORAGE_PREFIX}${name}`,
                           );
-                          if (!raw) return;
+                          if (!raw) {
+                            setNotice('That layout is no longer available.');
+                            return;
+                          }
                           handleSelect({
                             layout: normalizeLayout(JSON.parse(raw)),
                             label: name,
@@ -187,7 +216,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
                             savedName: name,
                           });
                         } catch {
-                          /* ignore */
+                          setNotice('Could not read that layout.');
                         }
                       }}
                       className="text-left text-sm text-slate-100 hover:text-white"

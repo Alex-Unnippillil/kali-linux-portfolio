@@ -42,6 +42,20 @@ describe('breakout input handling', () => {
 });
 
 describe('breakout physics step', () => {
+  test('a shallow right-wall shot returns left with its original speed', () => {
+    const { ball } = stepBallPhysics({
+      ball: { x: 394, y: 120, vx: 120, vy: -1, stuck: false, offset: 0, trail: [] },
+      dt: 0.016,
+      speed: 120,
+      paddleX: 0,
+      paddleWidth: 60,
+      bricks: [],
+    });
+    expect(ball.vx).toBeLessThan(0);
+    expect(ball.vy).toBeLessThan(0);
+    expect(Math.hypot(ball.vx, ball.vy)).toBeCloseTo(120);
+  });
+
   test('bounces off a brick deterministically', () => {
     const layout = Array.from({ length: BREAKOUT_ROWS }, () =>
       Array(BREAKOUT_COLS).fill(0),

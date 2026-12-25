@@ -16,9 +16,9 @@ import {
 // Basic timing constants so the simulation is consistent across refresh rates
 const WIN_POINTS = 5; // points to win a game
 
-// Dynamic trail length based on ball speed (1-2 frame trail)
-const MIN_TRAIL = 1;
-const MAX_TRAIL = 2;
+// Keep a short wake behind a fast volley for tracking across the court.
+const MIN_TRAIL = 3;
+const MAX_TRAIL = 6;
 
 // Pong component with spin, adjustable AI and experimental WebRTC multiplayer
 const WIDTH = 600;
@@ -139,11 +139,35 @@ const PongInner = ({ windowMeta }) => {
       controls.current.touchY = null;
       controls.current.touchY2 = null;
     };
+    const movePaddle = (event) => {
+      if (event.pointerType === 'touch') return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.height) return;
+      const right = mode === 'local' && event.clientX >= rect.left + rect.width / 2;
+      endTouch();
+      controls.current[right ? 'touchY2' : 'touchY'] =
+        (event.clientY - rect.top) * HEIGHT / rect.height;
+    };
+    const releaseMouse = (event) => {
+      if (event.pointerType !== 'touch') endTouch();
+    };
+    const resumeKeyboard = (event) => {
+      if (['ArrowUp', 'ArrowDown'].includes(event.key)) controls.current.touchY = null;
+      if (['w', 's'].includes(event.key.toLowerCase())) controls.current.touchY2 = null;
+    };
+    canvas.addEventListener('pointermove', movePaddle);
+    canvas.addEventListener('pointerleave', releaseMouse);
+    window.addEventListener('keydown', resumeKeyboard);
+    window.addEventListener('blur', endTouch);
     canvas.addEventListener('touchstart', handleTouch);
     canvas.addEventListener('touchmove', handleTouch);
     canvas.addEventListener('touchend', handleTouch);
     canvas.addEventListener('touchcancel', endTouch);
     return () => {
+      canvas.removeEventListener('pointermove', movePaddle);
+      canvas.removeEventListener('pointerleave', releaseMouse);
+      window.removeEventListener('keydown', resumeKeyboard);
+      window.removeEventListener('blur', endTouch);
       canvas.removeEventListener('touchstart', handleTouch);
       canvas.removeEventListener('touchmove', handleTouch);
       endTouch();
@@ -281,17 +305,35 @@ const PongInner = ({ windowMeta }) => {
       return true;
     };
 
+    const drawPaddle = (x, y, height, color) => {
+      const width = config.PADDLE_WIDTH;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(x - 5, y - 3, width + 10, height + 6);
+      ctx.globalAlpha = 1;
+      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = '#ffffffbb';
+      ctx.fillRect(x + 2, y + 3, width - 4, 3);
+      ctx.fillRect(x + 2, y + height - 6, width - 4, 3);
+    };
+
     const draw = () => {
       const state = engineStateRef.current;
-      ctx.fillStyle = 'black';
-      ctx.fillRect(0, 0, config.WIDTH, config.HEIGHT);
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.strokeStyle = '#90caf942';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(WIDTH / 2, HEIGHT / 2, 62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#90caf967';
+      for (let y = 5; y < HEIGHT; y += 20) ctx.fillRect(WIDTH / 2 - 1, y, 2, 10);
 
       if (!prefersReducedMotion) {
-        ctx.fillStyle = 'white';
+        ctx.fillStyle = '#ffc853';
         for (let i = 0; i < ballTrail.length; i += 1) {
           const t = ballTrail[i];
           const progress = (i + 1) / ballTrail.length;
-          ctx.globalAlpha = progress * 0.3;
+          ctx.globalAlpha = progress * 0.5;
           ctx.beginPath();
           ctx.arc(t.x, t.y, config.BALL_SIZE * progress, 0, Math.PI * 2);
           ctx.fill();
@@ -299,22 +341,20 @@ const PongInner = ({ windowMeta }) => {
         ctx.globalAlpha = 1;
       }
 
-      ctx.fillStyle = 'white';
-      ctx.fillRect(config.PADDLE_WIDTH, state.paddles.left.y, config.PADDLE_WIDTH, config.PADDLE_HEIGHT);
-
+      drawPaddle(config.PADDLE_WIDTH, state.paddles.left.y, config.PADDLE_HEIGHT, '#67e8f9');
       if (mode !== 'practice') {
-        ctx.fillRect(
-          config.WIDTH - config.PADDLE_WIDTH * 2,
-          state.paddles.right.y,
-          config.PADDLE_WIDTH,
-          config.PADDLE_HEIGHT,
-        );
+        drawPaddle(WIDTH - config.PADDLE_WIDTH * 2, state.paddles.right.y, config.PADDLE_HEIGHT, '#fb7185');
       } else {
-        ctx.fillRect(config.WIDTH - config.PADDLE_WIDTH, 0, config.PADDLE_WIDTH, config.HEIGHT);
+        drawPaddle(WIDTH - config.PADDLE_WIDTH, 0, HEIGHT, '#fb7185');
       }
 
+      ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
       ctx.arc(state.ball.x, state.ball.y, config.BALL_SIZE, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fefce8';
+      ctx.beginPath();
+      ctx.arc(state.ball.x - 1, state.ball.y - 1, config.BALL_SIZE * 0.68, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -460,7 +500,10 @@ const PongInner = ({ windowMeta }) => {
 
     saveState();
     draw();
+    const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(draw);
+    observer?.observe(canvas, { attributeFilter: ['width', 'height'] });
     return () => {
+      observer?.disconnect();
       stepRef.current = null;
       if (channel) channel.onmessage = null;
       rewindRef.current = null;
@@ -600,164 +643,169 @@ const PongInner = ({ windowMeta }) => {
   };
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col items-center overflow-auto bg-ub-cool-grey p-2 text-sm text-white">
-      <div className="flex min-h-40 w-full flex-1 items-center justify-center overflow-hidden rounded border border-slate-700 bg-black">
+    <div className="flex h-full w-full min-w-0 flex-col items-center gap-1 overflow-auto bg-slate-950 p-2 text-sm text-white">
+      <div className="flex min-h-40 w-full flex-1 items-center justify-center overflow-hidden rounded-lg bg-slate-900/60">
         <canvas
           ref={canvasRef}
-          className="touch-none bg-black"
+          className="touch-none rounded-lg ring-1 ring-inset ring-slate-600"
+          style={{ background: 'linear-gradient(90deg,#0b3348,#111b36 38%,#131932 62%,#3c1b33)' }}
           aria-label="Pong game board"
         />
       </div>
-      <div className="mt-1 text-center text-xs text-slate-300">
-        {mode === 'local' ? 'P1: arrows · P2: W/S · Touch each half to play' :
-          guest ? 'Right paddle: arrows or touch · Host controls pause and reset' :
-          'Left paddle: arrows, stick or touch'}
+      <div className="text-center text-xs text-slate-300">
+        {mode === 'local' ? 'P1 ↑ ↓ · P2 W/S · Touch each half to play' :
+          guest ? 'Right paddle · ↑ ↓ or pointer · Host controls pause and reset' :
+          'Left paddle · ↑ ↓, mouse, stick or touch'}
       </div>
-      {mode === 'practice' ? (
-        <div className="mt-2 font-mono text-center" aria-live="polite" role="status">
-          Rally: {rally} (Best: {highScore})
-        </div>
-      ) : (
-        <>
-          <div className="mt-2 font-mono text-center" aria-live="polite" role="status">
-            {mode === 'local' || mode === 'online'
-              ? `P1: ${scores.player} | P2: ${scores.opponent}`
-              : `Player: ${scores.player} | Opponent: ${scores.opponent}`}
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm text-slate-300">
+        {mode === 'practice' ? (
+          <div className="font-mono text-center text-cyan-200" aria-live="polite" role="status">
+            Rally: {rally} (Best: {highScore})
           </div>
-          <div className="mt-1">Games: {match.player} | {match.opponent}</div>
-          <div className="mt-1">Rally: {rally}</div>
-          {matchWinner && (
-            <div className="mt-1 text-lg">Winner: {matchWinner}</div>
-          )}
-        </>
-      )}
+        ) : (
+          <>
+            <div className="font-mono text-center text-cyan-200" aria-live="polite" role="status">
+              {mode === 'local' || mode === 'online'
+                ? `P1: ${scores.player} | P2: ${scores.opponent}`
+                : `Player: ${scores.player} | Opponent: ${scores.opponent}`}
+            </div>
+            <div>Games: {match.player} | {match.opponent}</div>
+            <div>Rally: {rally}</div>
+            {matchWinner && (
+              <div className="mt-1 text-lg">Winner: {matchWinner}</div>
+            )}
+          </>
+        )}
 
-      {mode === 'practice' ? (
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-          <label>Speed: {speedMultiplier.toFixed(1)}x</label>
-          <input
-            type="range"
-            min="0.8"
-            max="1.5"
-            step="0.1"
-            value={speedMultiplier}
-            onChange={(e) => setSpeedMultiplier(parseFloat(e.target.value))}
-            aria-label="Speed multiplier"
-          />
-        </div>
-      ) : mode === 'cpu' ? (
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-          <label>AI Difficulty: {difficulty}</label>
-          <select
-            value={difficulty}
-            onChange={(e) => setDifficulty(e.target.value)}
-            aria-label="AI difficulty"
-            className="text-black p-1"
-          >
-            <option value="easy">Easy</option>
-            <option value="normal">Normal</option>
-            <option value="hard">Hard</option>
-          </select>
-        </div>
-      ) : null}
-
-      <div className="mt-2 flex flex-wrap justify-center gap-2">
-        <button
-          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
-          aria-pressed={mode === 'cpu'}
-          onClick={() => { setMode('cpu'); setPaused(false); }}
-        >
-          vs CPU
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
-          aria-pressed={mode === 'local'}
-          onClick={() => { setMode('local'); setPaused(false); }}
-        >
-          2 Players
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
-          aria-pressed={mode === 'online'}
-          onClick={() => { setMode('online'); setPaused(false); }}
-        >
-          Online
-        </button>
-        <button
-          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
-          aria-pressed={mode === 'practice'}
-          onClick={() => { setMode('practice'); setPaused(false); }}
-        >
-          Practice
-        </button>
+        {mode === 'practice' ? (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <label>Speed: {speedMultiplier.toFixed(1)}x</label>
+            <input
+              type="range"
+              min="0.8"
+              max="1.5"
+              step="0.1"
+              value={speedMultiplier}
+              onChange={(e) => setSpeedMultiplier(parseFloat(e.target.value))}
+              aria-label="Speed multiplier"
+            />
+          </div>
+        ) : mode === 'cpu' ? (
+          <div className="flex items-center gap-2">
+            <span>AI difficulty</span>
+            <select
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value)}
+              aria-label="AI difficulty"
+              className="rounded border border-slate-600 bg-slate-800 p-1 text-white"
+            >
+              <option value="easy">Easy</option>
+              <option value="normal">Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+        ) : null}
       </div>
 
-      {mode === 'online' && !connected && (
-        <div className="mt-2 flex flex-col items-center space-y-2 w-full px-4">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+        <div className="flex flex-wrap justify-center gap-1">
           <button
-            className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
-            onClick={() => connect(true)}
+            className="px-2 py-1 bg-slate-800 rounded hover:bg-slate-700 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
+            aria-pressed={mode === 'cpu'}
+            onClick={() => { setMode('cpu'); setPaused(false); }}
           >
-            Create
+            vs CPU
           </button>
-          {networkNotice && <p role="alert" className="text-xs text-amber-200">{networkNotice}</p>}
-          {localSDP && (
+          <button
+            className="px-2 py-1 bg-slate-800 rounded hover:bg-slate-700 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
+            aria-pressed={mode === 'local'}
+            onClick={() => { setMode('local'); setPaused(false); }}
+          >
+            2 Players
+          </button>
+          <button
+            className="px-2 py-1 bg-slate-800 rounded hover:bg-slate-700 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
+            aria-pressed={mode === 'online'}
+            onClick={() => { setMode('online'); setPaused(false); }}
+          >
+            Online
+          </button>
+          <button
+            className="px-2 py-1 bg-slate-800 rounded hover:bg-slate-700 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
+            aria-pressed={mode === 'practice'}
+            onClick={() => { setMode('practice'); setPaused(false); }}
+          >
+            Practice
+          </button>
+        </div>
+
+        {mode === 'online' && !connected && (
+          <div className="mt-2 flex flex-col items-center space-y-2 w-full px-4">
+            <button
+              className="px-2 py-1 bg-slate-800 rounded hover:bg-slate-700 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
+              onClick={() => connect(true)}
+            >
+              Create
+            </button>
+            {networkNotice && <p role="alert" className="text-xs text-amber-200">{networkNotice}</p>}
+            {localSDP && (
+              <textarea
+                className="w-full text-black"
+                value={localSDP}
+                readOnly
+                aria-label={hosting ? 'Generated offer SDP' : 'Generated answer SDP'}
+              />
+            )}
             <textarea
               className="w-full text-black"
-              value={localSDP}
-              readOnly
-              aria-label={hosting ? 'Generated offer SDP' : 'Generated answer SDP'}
+              placeholder={hosting ? 'Paste answer' : 'Paste offer'}
+              value={remoteSDP}
+              onChange={(e) => setRemoteSDP(e.target.value)}
+              aria-label="Remote SDP"
             />
-          )}
-          <textarea
-            className="w-full text-black"
-            placeholder={hosting ? 'Paste answer' : 'Paste offer'}
-            value={remoteSDP}
-            onChange={(e) => setRemoteSDP(e.target.value)}
-            aria-label="Remote SDP"
-          />
-          <button
-            className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
-            onClick={hosting ? acceptAnswer : () => connect(false)}
-          >
-            {hosting ? 'Set Answer' : 'Join'}
-          </button>
-        </div>
-      )}
-
-      <div className="mt-2 flex flex-wrap justify-center gap-2">
-        <button
-          className="px-4 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          disabled={guest || !!matchWinner}
-          onClick={() => setPaused((p) => !p)}
-        >
-          {paused ? 'Resume' : 'Pause'}
-        </button>
-        <button
-          className="px-4 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          onClick={() => setSound((s) => !s)}
-        >
-          Sound: {sound ? 'On' : 'Off'}
-        </button>
-        <button
-          className="px-4 py-1 bg-gray-700 hover:bg-gray-600 rounded"
-          disabled={guest}
-          onClick={reset}
-        >
-          Reset
-        </button>
-        {mode === 'practice' && (
-          <button
-            className="px-4 py-1 bg-gray-700 hover:bg-gray-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
-            onClick={() => rewindRef.current?.(2)}
-            disabled={!canRewind}
-            aria-label="Rewind 2 seconds"
-          >
-            Rewind 2s
-          </button>
+            <button
+              className="px-2 py-1 bg-slate-800 rounded hover:bg-slate-700 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
+              onClick={hosting ? acceptAnswer : () => connect(false)}
+            >
+              {hosting ? 'Set Answer' : 'Join'}
+            </button>
+          </div>
         )}
-      </div>
 
+        <div className="flex flex-wrap justify-center gap-1">
+          <button
+            className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded"
+            disabled={guest || !!matchWinner}
+            onClick={() => setPaused((p) => !p)}
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+          <button
+            className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded"
+            onClick={() => setSound((s) => !s)}
+          >
+            Sound: {sound ? 'On' : 'Off'}
+          </button>
+          <button
+            className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded"
+            disabled={guest}
+            onClick={reset}
+          >
+            Reset
+          </button>
+          {mode === 'practice' && (
+            <button
+              className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => rewindRef.current?.(2)}
+              disabled={!canRewind}
+              aria-label="Rewind 2 seconds"
+            >
+              Rewind 2s
+            </button>
+          )}
+        </div>
+
+      </div>
       {matchHistory.length > 0 && (
         <div className="mt-2 max-h-24 overflow-y-auto text-sm">
           {matchHistory.map((h, i) => (

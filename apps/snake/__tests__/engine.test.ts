@@ -1,10 +1,30 @@
 import {
   createInitialState,
+  createOpenBoard,
   stepSnake,
   type Point,
 } from '../index';
 
 describe('snake engine', () => {
+  it('leaves a clear opening in every legal starting direction', () => {
+    const state = createOpenBoard({ obstacleCount: 385, random: () => 0 });
+    expect(state.snake[0]).toEqual({ x: 10, y: 10 });
+    expect(state.obstacles.length).toBeGreaterThan(370);
+    for (const dir of [{ x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]) {
+      let current = state;
+      for (let i = 0; i < 5; i += 1) {
+        const result = stepSnake(current, dir, { gridSize: 20, wrap: false });
+        expect(result.collision).toBe('none');
+        current = result.state;
+      }
+    }
+  });
+
+  it('preserves the layout of custom obstacle packs', () => {
+    const params = { obstacles: [{ x: 10, y: 10 }], random: () => 0.25 };
+    expect(createOpenBoard(params)).toEqual(createInitialState(params));
+  });
+
   it('detects wall collisions when wrapping is disabled', () => {
     const state = createInitialState({
       gridSize: 5,

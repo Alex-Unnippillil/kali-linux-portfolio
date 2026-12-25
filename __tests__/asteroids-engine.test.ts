@@ -1,4 +1,4 @@
-import { createGame, tick, SAFE_SPAWN_RADIUS } from '../components/apps/asteroids-engine';
+import { createGame, tick, resize, SAFE_SPAWN_RADIUS } from '../components/apps/asteroids-engine';
 
 const snapshotState = (state: any) => ({
   ship: {
@@ -57,6 +57,33 @@ describe('asteroids engine', () => {
     // Check if gameOver flag is set or gameOver event was fired
     const gameOver = game.events.find((evt: any) => evt.type === 'gameOver') || game.gameOver;
     expect(gameOver).toBeDefined();
+    expect(game.lives).toBe(0);
+    expect(game.gameOver).toBe(true);
+  });
+
+  it('keeps separate windows deterministic when players use hyperspace', () => {
+    const create = () => createGame({ worldW: 800, worldH: 600, seed: 'isolation' });
+    const game = create();
+    const other = create();
+    const jump = { turn: 0, thrust: 0, fire: false, hyperspace: true, useInventory: null };
+    tick(game, jump, 16);
+    tick(other, jump, 16);
+    expect(snapshotState(game)).toEqual(snapshotState(other));
+    expect(game.ship.px).toBe(game.ship.x);
+    expect(game.ship.py).toBe(game.ship.y);
+  });
+
+  it('keeps the ship visible while resizing and ignores hidden canvases', () => {
+    const game = createGame({ worldW: 1000, worldH: 800, seed: 'resize' });
+    resize(game, 0, 0);
+    expect(game.worldW).toBe(1000);
+    resize(game, 300, 200);
+    expect(game.ship.x).toBe(150);
+    expect(game.ship.y).toBe(100);
+    expect(game.ship.px).toBe(150);
+    expect(game.ship.py).toBe(100);
+    expect(game.asteroids.every((rock: { x: number; y: number }) =>
+      rock.x >= 0 && rock.x < 300 && rock.y >= 0 && rock.y < 200)).toBe(true);
   });
 
   it('spawns asteroids outside the safe radius of the ship', () => {

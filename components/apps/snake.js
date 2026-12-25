@@ -16,9 +16,10 @@ import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import {
   GRID_SIZE,
   createInitialState,
+  createOpenBoard,
   stepSnake,
 } from '../../apps/snake';
-import rng from '../../apps/games/rng';
+import seedrandom from 'seedrandom';
 
 const CELL_SIZE = 16; // pixels
 const DEFAULT_SPEED = 120; // ms per move
@@ -140,19 +141,21 @@ const Snake = ({ windowMeta } = {}) => {
     () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     [],
   );
+  const randomRef = useRef(null);
   const buildInitialState = useCallback(
-    (seed, settings = {}) => {
+    (seed, settings = { openBoard: true }) => {
       const nextSeed = seed || makeSeed();
-      rng.reset(nextSeed);
+      randomRef.current = seedrandom(nextSeed);
       const obstaclesActive =
         settings.obstaclesEnabled ?? obstaclesEnabled;
       const obstacleSource = settings.obstaclePack ?? obstaclePack;
-      return createInitialState({
+      const createBoard = settings.openBoard ? createOpenBoard : createInitialState;
+      return createBoard({
         obstacles:
           obstaclesActive && obstacleSource.length ? obstacleSource : [],
         obstacleCount:
           obstaclesActive && !obstacleSource.length ? 5 : 0,
-        random: rng.random,
+        random: randomRef.current,
       });
     },
     [obstaclePack, obstaclesEnabled, makeSeed],
@@ -181,6 +184,7 @@ const Snake = ({ windowMeta } = {}) => {
   const prefersReducedMotion = usePrefersReducedMotion();
 
   const [running, setRunning] = useState(true);
+  const [waiting, setWaiting] = useState(true);
   const [wrap, setWrap] = usePersistentState(
     'snake:wrap',
     false,
@@ -532,8 +536,10 @@ const Snake = ({ windowMeta } = {}) => {
       ctx.fillStyle = colorblindMode
         ? 'rgba(125,211,252,0.35)'
         : 'rgba(74,222,128,0.35)';
-      ghost.forEach((g) => {
-        ctx.fillRect(g.x * CELL_SIZE, g.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+      ghost.forEach((g, i) => {
+        ctx.beginPath();
+        ctx.arc((g.x + 0.5) * CELL_SIZE, (g.y + 0.5) * CELL_SIZE, 2.2 - i * 0.3, 0, Math.PI * 2);
+        ctx.fill();
       });
     }
 
@@ -562,12 +568,22 @@ const Snake = ({ windowMeta } = {}) => {
       fy,
       CELL_SIZE * 0.8,
     );
-    foodGradient.addColorStop(0, '#fff9');
-    foodGradient.addColorStop(0.45, skinConfig.foodColor);
-    foodGradient.addColorStop(1, hexToRgba(skinConfig.foodColor, 0.1));
+    foodGradient.addColorStop(0, skinConfig.foodColor);
+    foodGradient.addColorStop(0.45, hexToRgba(skinConfig.foodColor, 0.85));
+    foodGradient.addColorStop(1, hexToRgba(skinConfig.foodColor, 0));
     ctx.fillStyle = foodGradient;
+    ctx.fillRect(fx - CELL_SIZE, fy - CELL_SIZE, CELL_SIZE * 2, CELL_SIZE * 2);
+    ctx.fillStyle = skinConfig.foodColor;
     ctx.beginPath();
-    ctx.arc(fx, fy, CELL_SIZE * 0.45, 0, Math.PI * 2);
+    ctx.arc(fx, fy + 1, CELL_SIZE * 0.41, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a3e635';
+    ctx.beginPath();
+    ctx.ellipse(fx + 2, fy - 5.6, 3.3, 1.6, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(fx - 2.5, fy - 1.4, 1.4, 0, Math.PI * 2);
     ctx.fill();
     if (colorblindMode) {
       ctx.strokeStyle = '#f8fafc';
@@ -595,11 +611,13 @@ const Snake = ({ windowMeta } = {}) => {
       bodyGradient.addColorStop(0, highlight);
       bodyGradient.addColorStop(1, fill);
       ctx.fillStyle = bodyGradient;
-      ctx.fillRect(x, y, size, size);
+      ctx.beginPath();
+      ctx.roundRect(x, y, size, size, size * (index === 0 ? 0.4 : 0.28));
+      ctx.fill();
       ctx.strokeStyle = hexToRgba('#0f172a', 0.25);
       ctx.lineWidth = 0.8;
-      ctx.strokeRect(x + 0.4, y + 0.4, size - 0.8, size - 0.8);
-      if (colorblindMode) {
+      ctx.stroke();
+      if (colorblindMode && index > 0) {
         ctx.strokeStyle = hexToRgba('#0f172a', 0.5);
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
@@ -634,6 +652,22 @@ const Snake = ({ windowMeta } = {}) => {
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
       ctx.restore();
+    }
+
+    if (head) {
+      const { x: dx, y: dy } = dirRef.current;
+      for (const side of [-1, 1]) {
+        const x = (head.x + 0.5) * CELL_SIZE + dx * 2.5 - dy * side * 3.5;
+        const y = (head.y + 0.5) * CELL_SIZE + dy * 2.5 + dx * side * 3.5;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Particles overlay
@@ -671,6 +705,11 @@ const Snake = ({ windowMeta } = {}) => {
     const ctx = canvasRef.current?.getContext('2d');
     ctxRef.current = ctx;
     draw();
+    // The resize hook resets the bitmap even while the clock is stopped.
+    if (!ctx || typeof MutationObserver === 'undefined') return undefined;
+    const observer = new MutationObserver(draw);
+    observer.observe(canvasRef.current, { attributeFilter: ['width', 'height'] });
+    return () => observer.disconnect();
   }, [draw, canvasRef]);
 
   /** Advance the game state by one step. */
@@ -683,6 +722,7 @@ const Snake = ({ windowMeta } = {}) => {
       saveReplay(name, {
         seed: seedRef.current,
         settings: {
+          openBoard: true,
           wrap,
           obstaclesEnabled,
           obstaclePack,
@@ -754,7 +794,7 @@ const Snake = ({ windowMeta } = {}) => {
         obstacles: obstaclesRef.current.map((o) => ({ x: o.x, y: o.y })),
       },
       dirRef.current,
-      { wrap, gridSize: GRID_SIZE, random: rng.random },
+      { wrap, gridSize: GRID_SIZE, random: randomRef.current },
     );
 
     if (result.collision !== 'none') {
@@ -770,7 +810,7 @@ const Snake = ({ windowMeta } = {}) => {
     }
     const nextSnake = result.state.snake.map((seg) => ({ ...seg, scale: 1 }));
     if (result.grew && !prefersReducedMotion && nextSnake.length) {
-      nextSnake[0].scale = 0;
+      nextSnake[0].scale = 0.74;
     }
     snakeRef.current = nextSnake;
     foodRef.current = { ...result.state.food };
@@ -859,14 +899,16 @@ const Snake = ({ windowMeta } = {}) => {
     }
   }, [isFocused, running, gameOver, won, reducedMotionPaused]);
 
-  useGameLoop(tick, running);
+  useGameLoop(tick, running && !waiting);
 
   const enqueueDirection = useCallback(
     ({ x, y }) => {
       if (!runningRef.current || playingRef.current || gameOver || won) return;
       const queue = moveQueueRef.current;
       const curr = queue.length ? queue[queue.length - 1] : dirRef.current;
-      if ((curr.x + x === 0 && curr.y + y === 0) || (curr.x === x && curr.y === y)) return;
+      if (curr.x + x === 0 && curr.y + y === 0) return;
+      if (waiting) setWaiting(false);
+      if (curr.x === x && curr.y === y) return;
       if (queue.length >= MAX_QUEUE) return;
       queue.push({ x, y });
       inputLogRef.current.push({
@@ -874,7 +916,7 @@ const Snake = ({ windowMeta } = {}) => {
         dir: { x, y },
       });
     },
-    [gameOver, won],
+    [gameOver, waiting, won],
   );
 
   useGameControls(enqueueDirection, 'snake', {
@@ -899,6 +941,7 @@ const Snake = ({ windowMeta } = {}) => {
     const nextSeed = makeSeed();
     seedRef.current = nextSeed;
     const base = buildInitialState(nextSeed);
+    setWaiting(true);
     snakeRef.current = base.snake.map((seg) => ({ ...seg, scale: 1 }));
     foodRef.current = { ...base.food };
     obstaclesRef.current = base.obstacles.map((o) => ({ ...o }));
@@ -946,6 +989,7 @@ const Snake = ({ windowMeta } = {}) => {
       stepCountRef.current = 0;
       inputLogRef.current = [];
       playingRef.current = true;
+      setWaiting(false);
       const settings = data.settings || {};
       if (settings.wrap !== undefined) setWrap(settings.wrap);
       if (settings.obstaclesEnabled !== undefined) {
@@ -1210,6 +1254,15 @@ const Snake = ({ windowMeta } = {}) => {
             aria-label="Snake game board"
             aria-describedby="snake-instructions"
           />
+          {waiting && running && !reducedMotionPaused && (
+            <button
+              type="button"
+              className="absolute bottom-[12%] rounded-full border border-emerald-300/40 bg-slate-950/95 px-4 py-2 text-sm font-medium text-emerald-200 shadow-lg hover:bg-slate-800 focus-visible:ring"
+              onClick={() => enqueueDirection({ x: 1, y: 0 })}
+            >
+              {isTouch ? 'Tap or swipe to start' : 'Play • ↑ ↓ → to start'}
+            </button>
+          )}
           {reducedMotionPaused && !gameOver && !won && (
             <div
               className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/75 px-4 text-center"

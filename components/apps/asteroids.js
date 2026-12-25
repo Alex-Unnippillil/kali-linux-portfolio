@@ -8,6 +8,8 @@ import { createGame, resize as resizeGame, tick } from './asteroids-engine';
 import { POWER_UPS } from './asteroids-utils';
 import useGameControls, { useGameSettings } from './useGameControls';
 import usePersistedState from '../../hooks/usePersistedState';
+import useIsTouchDevice from '../../hooks/useIsTouchDevice';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import useOPFS from '../../hooks/useOPFSJson';
 
 const DEFAULT_MAP = {
@@ -50,30 +52,51 @@ const drawCircle = (ctx, x, y, r, color, fill = false) => {
   }
 };
 
-const interpolate = (prev, next, alpha) => prev * (1 - alpha) + next * alpha;
+// Never interpolate across the center of the screen when an object wraps.
+const interpolate = (prev, next, alpha, span = Infinity) =>
+  Math.abs(next - prev) > span / 2 ? next : prev * (1 - alpha) + next * alpha;
 
-const renderAsteroid = (ctx, asteroid, alpha) => {
-  const x = interpolate(asteroid.px, asteroid.x, alpha);
-  const y = interpolate(asteroid.py, asteroid.y, alpha);
+const ROCK_FACETS = ['#455272', '#374466', '#516484', '#7a8ca8', '#a7b5ce', '#8ea0be', '#758aa7', '#5c7195', '#4b5979'];
+
+const renderAsteroid = (ctx, rock, alpha, width, height) => {
+  const x = interpolate(rock.px, rock.x, alpha, width);
+  const y = interpolate(rock.py, rock.y, alpha, height);
+  const { shape, r } = rock;
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(asteroid.angle || 0);
-
-  // Simple solid fill - no gradients for performance
-  ctx.fillStyle = '#374151';
-  ctx.strokeStyle = '#9ca3af';
-  ctx.lineWidth = 1.5;
+  ctx.rotate(rock.angle || 0);
+  ctx.fillStyle = '#596b8e';
+  ctx.strokeStyle = '#b3c1df';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  const shape = asteroid.shape;
-  if (shape && shape.length) {
+  if (shape?.length) {
     ctx.moveTo(shape[0].x, shape[0].y);
-    shape.slice(1).forEach((pt) => ctx.lineTo(pt.x, pt.y));
+    for (let i = 1; i < shape.length; i += 1) ctx.lineTo(shape[i].x, shape[i].y);
   } else {
-    ctx.arc(0, 0, asteroid.r, 0, Math.PI * 2);
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
   }
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  // Reuse the seeded silhouette as a low-poly mesh. The highlights rotate
+  // with the rock, so no extra random samples are taken during drawing.
+  if (shape?.length) {
+    for (let i = 0; i < shape.length; i += 1) {
+      const a = shape[i];
+      const b = shape[(i + 1) % shape.length];
+      ctx.fillStyle = ROCK_FACETS[i % ROCK_FACETS.length];
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.16, -r * 0.2);
+      ctx.lineTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  drawCircle(ctx, -r * 0.18, -r * 0.12, r * 0.32, '#b7c7e9', true);
+  drawCircle(ctx, -r * 0.19, -r * 0.18, r * 0.32, '#35425e', true);
+  drawCircle(ctx, -r * 0.15, -r * 0.14, r * 0.24, '#465574', true);
+  drawCircle(ctx, r * 0.36, r * 0.26, r * 0.13, '#283750', true);
   ctx.restore();
 };
 
@@ -87,7 +110,7 @@ const renderParticles = (ctx, particles, alpha) => {
   ctx.globalAlpha = 1;
 };
 
-const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake }) => {
+const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, reducedMotion }) => {
   if (!game) return;
   ctx.clearRect(0, 0, worldW, worldH);
   if (stars?.length) {
@@ -98,42 +121,59 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
     });
     ctx.globalAlpha = 1;
   }
-  if (game.lives <= 0) return; // Don't draw ship if dead
+  if (game.lives <= 0) {
+    if (particles?.length) renderParticles(ctx, particles, alpha);
+    return;
+  }
   const ship = game.ship;
-  const sx = interpolate(ship.px, ship.x, alpha);
-  const sy = interpolate(ship.py, ship.y, alpha);
+  const sx = interpolate(ship.px, ship.x, alpha, worldW);
+  const sy = interpolate(ship.py, ship.y, alpha, worldH);
   const angle = ship.angle;
 
   ctx.save();
   ctx.translate(sx, sy);
   ctx.rotate(angle);
-  if (ship.hitCooldown > 0) {
+  if (ship.hitCooldown > 0 && !reducedMotion) {
     ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(ship.hitCooldown * 0.2));
   }
 
-  // Ship body - no shadows for performance
-  ctx.fillStyle = '#1e293b';
-  ctx.strokeStyle = ship.shield > 0 ? 'cyan' : 'white';
-  ctx.lineWidth = 2;
+  // Twin fins, angled fuselage and a glass canopy.
+  ctx.fillStyle = '#0ea5e9';
+  ctx.strokeStyle = '#a5f3fc';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(14, 0);
-  ctx.lineTo(-10, -8);
-  ctx.lineTo(-6, 0);
-  ctx.lineTo(-10, 8);
+  ctx.moveTo(9, 0);
+  ctx.lineTo(-11, -10);
+  ctx.lineTo(-8, 0);
+  ctx.lineTo(-11, 10);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-
-  // Thruster flame - fixed length to prevent flicker
+  ctx.fillStyle = '#f0f9ff';
+  ctx.beginPath();
+  ctx.moveTo(15, 0);
+  ctx.lineTo(-9, -5);
+  ctx.lineTo(-6, 0);
+  ctx.lineTo(-9, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#132449';
+  ctx.beginPath();
+  ctx.ellipse(1, 0, 5, 2.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#67e8f9';
+  ctx.fillRect(-1, -1.5, 4, 1.5);
   if (ship.thrusting) {
     ctx.beginPath();
-    ctx.moveTo(-6, 0);
+    ctx.moveTo(-7, 0);
     ctx.lineTo(-10, 3);
-    ctx.lineTo(-16, 0);
+    ctx.lineTo(-20, 0);
     ctx.lineTo(-10, -3);
     ctx.closePath();
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#fb923c';
     ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(-15, -1, 7, 2);
   }
 
   // Shield bubble
@@ -148,17 +188,15 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
   ctx.restore();
 
   game.asteroids.forEach((a) => {
-    renderAsteroid(ctx, a, alpha);
+    renderAsteroid(ctx, a, alpha, worldW, worldH);
   });
 
   game.bullets.forEach((b) => {
     if (!b.active) return;
-    const x = interpolate(b.px, b.x, alpha);
-    const y = interpolate(b.py, b.y, alpha);
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.arc(x, y, b.r, 0, Math.PI * 2);
-    ctx.fill();
+    const x = interpolate(b.px, b.x, alpha, worldW);
+    const y = interpolate(b.py, b.y, alpha, worldH);
+    drawCircle(ctx, x, y, b.r + 2.4, '#f59e0b6b', true);
+    drawCircle(ctx, x, y, b.r, '#fef9c3', true);
   });
 
   if (game.ufo.active) {
@@ -188,8 +226,6 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
     ctx.fill();
   });
 
-
-  // Ghost ship removed for cleaner gameplay
 
   game.powerUps.forEach((p) => {
     const x = interpolate(p.px ?? p.x, p.x, alpha);
@@ -224,17 +260,17 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
   });
 
   // Radar
-  const radarSize = 80;
+  const radarSize = Math.min(68, worldW * 0.16, worldH * 0.2);
   const radarX = worldW - radarSize - 10;
   const radarY = 10;
   ctx.save();
-  ctx.strokeStyle = '#0f0';
+  ctx.strokeStyle = '#67e8f969';
   ctx.strokeRect(radarX, radarY, radarSize, radarSize);
   const scaleX = radarSize / worldW;
   const scaleY = radarSize / worldH;
   ctx.fillStyle = '#fff';
   ctx.fillRect(radarX + sx * scaleX - 1, radarY + sy * scaleY - 1, 3, 3);
-  ctx.fillStyle = '#0f0';
+  ctx.fillStyle = '#67e8f9';
   game.asteroids.forEach((a) => {
     ctx.fillRect(radarX + a.x * scaleX - 1, radarY + a.y * scaleY - 1, 2, 2);
   });
@@ -244,27 +280,13 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
   }
   ctx.restore();
 
-  game.inventory.forEach((type, i) => {
-    ctx.beginPath();
-    ctx.strokeStyle =
-      type === POWER_UPS.SHIELD
-        ? 'cyan'
-        : type === POWER_UPS.RAPID_FIRE
-          ? 'yellow'
-          : type === POWER_UPS.SPREAD
-            ? 'orange'
-            : 'lime';
-    ctx.arc(10 + i * 20, 80, 8, 0, Math.PI * 2);
-    ctx.stroke();
-  });
-
   if (game.waveBannerTimer > 0) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, game.waveBannerTimer / 30);
     ctx.fillStyle = 'white';
-    ctx.font = '24px monospace';
+    ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(game.waveBannerText, worldW / 2, worldH / 2);
+    ctx.fillText(game.waveBannerText, worldW / 2, 28);
     ctx.restore();
   }
 
@@ -291,6 +313,12 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, shake 
 const Asteroids = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useRef(null);
+  const isTouch = useIsTouchDevice();
+  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  const fireHeldRef = useRef(false);
+  const fireTapRef = useRef(false);
+  const warpRef = useRef(false);
   const [mapping, setKey] = useInputMapping('asteroids', DEFAULT_MAP);
   const { muted, toggleMute, screenShake, setScreenShake } = useGameSettings('asteroids');
   const [particlesEnabled, setParticlesEnabled] = usePersistedState('game:asteroids:particles', true);
@@ -304,22 +332,33 @@ const Asteroids = ({ windowMeta } = {}) => {
     isFocused, enabled: !paused && !selectingLevel && !gameOver,
   }));
   useEffect(() => {
-    if (!isFocused || paused || gameOver || selectingLevel) return undefined;
-    const handleInventoryUse = (event) => {
+    if (!isFocused || paused || gameOver || selectingLevel) {
+      fireHeldRef.current = false;
+      fireTapRef.current = false;
+      warpRef.current = false;
+      return undefined;
+    }
+    const handleAction = (event) => {
       if (!shouldHandleGameKey(event, { isFocused }) || event.repeat) return;
-      if (/^[1-9]$/.test(event.key)) {
+      // A quick tap can begin and end between two physics ticks.
+      if (event.key === mapping.fire) {
+        consumeGameKey(event);
+        fireTapRef.current = true;
+      } else if (event.key === mapping.hyperspace) {
+        consumeGameKey(event);
+        warpRef.current = true;
+      } else if (/^[1-9]$/.test(event.key)) {
         consumeGameKey(event);
         inventoryUseRef.current = Number(event.key) - 1;
       }
     };
-    window.addEventListener('keydown', handleInventoryUse);
-    return () => window.removeEventListener('keydown', handleInventoryUse);
-  }, [isFocused, paused, gameOver, selectingLevel]);
+    window.addEventListener('keydown', handleAction);
+    return () => window.removeEventListener('keydown', handleAction);
+  }, [isFocused, paused, gameOver, selectingLevel, mapping]);
   const [startLevelNum, setStartLevelNum] = useState(1);
   const loopRef = useRef(null);
   const gameRef = useRef(null);
   const worldRef = useRef({ w: 0, h: 0 });
-  const inventoryRef = useRef([]);
   const [inventory, setInventory] = useState([]);
   const [highScores, setHighScores] = useState({});
   const [lastScore, setLastScore] = useState(0);
@@ -329,7 +368,6 @@ const Asteroids = ({ windowMeta } = {}) => {
   const [multiplier, setMultiplier] = useState(1);
   const [multiplierTimer, setMultiplierTimer] = useState(0);
   const highScoresRef = useRef({});
-  const lastScoreRef = useRef(0);
   const stageRef = useRef(stage);
   const scoreRef = useRef(score);
   const livesRef = useRef(lives);
@@ -384,14 +422,15 @@ const Asteroids = ({ windowMeta } = {}) => {
   }, []);
 
   useEffect(() => {
-    if (!particlesEnabled) particlesRef.current = [];
-    particlesEnabledRef.current = particlesEnabled;
-  }, [particlesEnabled]);
+    reducedMotionRef.current = reducedMotion;
+    if (!particlesEnabled || reducedMotion) particlesRef.current = [];
+    particlesEnabledRef.current = particlesEnabled && !reducedMotion;
+  }, [particlesEnabled, reducedMotion]);
 
   useEffect(() => {
-    if (!screenShake) shakeRef.current = 0;
-    screenShakeRef.current = screenShake;
-  }, [screenShake]);
+    if (!screenShake || reducedMotion) shakeRef.current = 0;
+    screenShakeRef.current = screenShake && !reducedMotion;
+  }, [screenShake, reducedMotion]);
 
   useEffect(() => {
     playToneRef.current = playTone;
@@ -399,31 +438,29 @@ const Asteroids = ({ windowMeta } = {}) => {
 
   useEffect(() => {
     const scores = {};
-    DIFFICULTIES.forEach((d) => {
-      scores[d.level] = Number(localStorage.getItem(`asteroids-highscore-${d.level}`) || 0);
-    });
+    try {
+      const readScore = (key) => {
+        const value = Number(localStorage.getItem(key));
+        return Number.isFinite(value) && value >= 0 ? value : 0;
+      };
+      DIFFICULTIES.forEach((d) => {
+        scores[d.level] = readScore(`asteroids-highscore-${d.level}`);
+      });
+      setLastScore(readScore('asteroids-lastscore'));
+      const legacy = readScore('asteroids-highscore');
+      if (legacy && !localStorage.getItem('asteroids-highscore-1')) {
+        scores[1] = legacy;
+        localStorage.setItem('asteroids-highscore-1', String(legacy));
+      }
+    } catch {
+      // Private windows may block storage. Keep playing with session scores.
+    }
     setHighScores(scores);
     highScoresRef.current = scores;
-
-    // Legacy migration check (optional, but good practice)
-    const legacy = localStorage.getItem('asteroids-highscore');
-    if (legacy && !localStorage.getItem('asteroids-highscore-1')) {
-      // Assuming legacy high score was Novice
-      localStorage.setItem('asteroids-highscore-1', legacy);
-      scores[1] = Number(legacy);
-      setHighScores({ ...scores });
-    }
-
-    const ls = Number(localStorage.getItem('asteroids-lastscore') || 0);
-    setLastScore(ls);
-    lastScoreRef.current = ls;
   }, []);
   useEffect(() => {
     highScoresRef.current = highScores;
   }, [highScores]);
-  useEffect(() => {
-    lastScoreRef.current = lastScore;
-  }, [lastScore]);
   useEffect(() => {
     stageRef.current = stage;
   }, [stage]);
@@ -442,18 +479,17 @@ const Asteroids = ({ windowMeta } = {}) => {
   useEffect(() => {
     saveDataRef.current = saveData;
   }, [saveData]);
-  useEffect(() => {
-    inventoryRef.current = inventory;
-  }, [inventory]);
 
   useEffect(() => {
     if (!saveReady || selectingLevel) return undefined;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
 
     const resize = () => {
       const worldW = canvas.clientWidth;
       const worldH = canvas.clientHeight;
+      if (worldW <= 0 || worldH <= 0) return;
       worldRef.current = { w: worldW, h: worldH };
       canvas.width = Math.floor(worldW * dpr);
       canvas.height = Math.floor(worldH * dpr);
@@ -479,8 +515,9 @@ const Asteroids = ({ windowMeta } = {}) => {
       startLevel: startLevelNum,
       saveData: saveDataRef.current,
     });
+    particlesRef.current = [];
+    inventoryUseRef.current = null;
     gameRef.current = game;
-    inventoryRef.current = [];
     setInventory([]);
     setStage(game.level);
     setScore(game.score);
@@ -592,6 +629,7 @@ const Asteroids = ({ windowMeta } = {}) => {
       renderGame(ctx, gameRef.current, alpha, worldRef.current.w, worldRef.current.h, {
         stars: starsRef.current,
         particles: particlesRef.current,
+        reducedMotion: reducedMotionRef.current,
       });
       ctx.restore();
     };
@@ -608,11 +646,12 @@ const Asteroids = ({ windowMeta } = {}) => {
         const input = {
           turn,
           thrust,
-          fire,
-          hyperspace,
+          fire: fire || fireHeldRef.current || fireTapRef.current,
+          hyperspace: hyperspace || warpRef.current,
           useInventory: inventoryUseRef.current,
         };
-        controlsRef.current.fire = false;
+        fireTapRef.current = false;
+        warpRef.current = false;
         controlsRef.current.hyperspace = false;
         inventoryUseRef.current = null;
         tick(gameRef.current, input, dt);
@@ -629,7 +668,7 @@ const Asteroids = ({ windowMeta } = {}) => {
           }
         }
         updateParticles(dt / 16);
-        if (starsRef.current.length) {
+        if (!reducedMotionRef.current && starsRef.current.length) {
           const velX = gameRef.current.ship.velX || 0;
           const velY = gameRef.current.ship.velY || 0;
           starsRef.current.forEach((star) => {
@@ -676,6 +715,7 @@ const Asteroids = ({ windowMeta } = {}) => {
   };
 
   const resetProgress = () => {
+    if (!window.confirm('Clear saved upgrades and the last flight? High scores will stay.')) return;
     const cleared = { upgrades: [], ghost: [] };
     saveDataRef.current = cleared;
     setSaveData(cleared);
@@ -764,12 +804,28 @@ const Asteroids = ({ windowMeta } = {}) => {
       onRestart={restartGame}
     >
       {selectingLevel && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-80 text-white space-y-3 z-50">
-          <div className="text-3xl font-bold tracking-wide mb-2">🚀 Asteroids</div>
-          <div className="text-sm text-slate-200">Select Difficulty</div>
-          <div className="flex flex-col gap-2 w-full max-w-xs px-8">
+        <div className="absolute inset-0 z-40 flex flex-col overflow-auto bg-slate-950/30 px-4 py-3 text-white">
+          <div className="m-auto w-full max-w-xs space-y-2">
+            <div className="flex items-center justify-center gap-3">
+              <svg width="38" height="38" viewBox="-18 -18 36 36" aria-hidden="true">
+                <g transform="rotate(-30)">
+                  <path d="M10 0L-11 -11L-8 0L-11 11Z" fill="#0ea5e9" stroke="#a5f3fc" />
+                  <path d="M16 0L-9 -5L-6 0L-9 5Z" fill="#f0f9ff" />
+                  <ellipse cx="1" rx="5" ry="2" fill="#132449" />
+                  <path d="M-8 -3L-17 0L-8 3Z" fill="#fbbf24" />
+                </g>
+              </svg>
+              <h2 className="text-2xl font-bold tracking-wide">Asteroids</h2>
+            </div>
+            <p className="text-center text-xs text-cyan-100">
+              {isTouch ? 'Drag left to steer and thrust · Hold Fire to shoot' :
+                '← → Turn · ↑ Thrust · Hold Space to fire · H Warp'}
+            </p>
+            <div className="flex justify-between text-xs uppercase tracking-wider text-slate-300">
+              <span>Difficulty</span><span>Best</span>
+            </div>
             {DIFFICULTIES.map((d) => (
-              <div key={d.level} className="flex items-center justify-between w-full">
+              <div key={d.level} className="flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -778,55 +834,55 @@ const Asteroids = ({ windowMeta } = {}) => {
                     setGameOver(false);
                     setRestartKey((k) => k + 1);
                   }}
-                  className="flex-1 px-3 py-2 bg-gray-700/80 rounded hover:bg-emerald-600/80 focus:outline-none focus:ring transition-colors text-left"
+                  className={`flex-1 rounded-lg border px-3 py-1.5 text-left font-medium transition-colors focus-visible:ring ${d.level === 1
+                    ? 'border-cyan-200 bg-cyan-300 text-slate-950 hover:bg-cyan-200'
+                    : 'border-slate-600 bg-slate-800/90 hover:bg-slate-700'}`}
                 >
                   {d.name}
                 </button>
-                <div className="ml-3 text-xs text-slate-400 tabular-nums w-12 text-right">
+                <span className="w-12 text-right text-sm tabular-nums text-cyan-200">
                   {highScores[d.level] || 0}
-                </div>
+                </span>
               </div>
             ))}
-          </div>
-          {lastScore > 0 && (
-            <div className="text-xs text-slate-300 mt-2">
-              Last score: {lastScore}
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>{lastScore > 0 && `Last score: ${lastScore}`}</span>
+              <button type="button" onClick={resetProgress} className="rounded px-2 py-1 hover:bg-slate-700">
+                Reset Progress
+              </button>
             </div>
-          )}
+          </div>
         </div>
       )}
       <canvas
         ref={canvasRef}
-        className="bg-black w-full h-full touch-none"
+        className="block h-full w-full touch-none"
+        style={{
+          background: 'radial-gradient(ellipse at 0 5%, #103458 0%, transparent 58%), radial-gradient(ellipse at 95% 90%, #29204c, transparent 58%), #060d22',
+        }}
         aria-label="Asteroids game canvas"
       />
-      <div className="absolute bottom-2 left-2 z-30 flex flex-col gap-2">
-        <div className="rounded bg-slate-900/70 border border-slate-700/70 px-3 py-2 text-xs text-slate-200">
-          <div className="flex items-center justify-between gap-3">
-            <span>Multiplier</span>
-            <span className="font-semibold text-emerald-300">x{multiplier}</span>
-          </div>
-          <div className="mt-1 h-1.5 w-32 rounded bg-slate-800">
-            <div
-              className="h-full rounded bg-emerald-400 transition-[width]"
-              style={{ width: `${Math.max(6, multiplierRatio * 100)}%` }}
-            />
-          </div>
-        </div>
-        <div className="rounded bg-slate-900/70 border border-slate-700/70 px-3 py-2 text-xs text-slate-200">
-          <div className="mb-1 font-semibold">Inventory</div>
-          {inventory.length === 0 ? (
-            <div className="text-slate-400">Empty</div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
+      {!selectingLevel && !gameOver && (
+        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[62%] flex-col gap-2">
+          {multiplier > 1 && (
+            <div className="w-28 rounded border border-slate-700/70 bg-slate-900/75 px-2 py-1 text-xs text-slate-200">
+              <div className="flex items-center justify-between">
+                <span>Multiplier</span>
+                <span className="font-semibold text-emerald-300">×{multiplier}</span>
+              </div>
+              <div className="mt-1 h-1 rounded bg-slate-800">
+                <div className="h-full rounded bg-emerald-400" style={{ width: `${multiplierRatio * 100}%` }} />
+              </div>
+            </div>
+          )}
+          {inventory.length > 0 && (
+            <div className="pointer-events-auto flex flex-wrap gap-1" role="group" aria-label="Inventory">
               {inventory.map((type, index) => (
                 <button
                   key={`${type}-${index}`}
                   type="button"
-                  onClick={() => {
-                    inventoryUseRef.current = index;
-                  }}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 focus:outline-none focus:ring"
+                  onClick={() => { inventoryUseRef.current = index; }}
+                  className="rounded bg-slate-800 px-2 py-1 text-sm text-cyan-100 hover:bg-slate-700 focus-visible:ring"
                   aria-label={`Use ${inventoryLabel(type)} power-up in slot ${index + 1}`}
                 >
                   {index + 1}: {inventoryLabel(type)}
@@ -835,7 +891,33 @@ const Asteroids = ({ windowMeta } = {}) => {
             </div>
           )}
         </div>
-      </div>
+      )}
+      {isTouch && !selectingLevel && !gameOver && (
+        <div className="absolute bottom-3 right-3 flex items-center gap-2 text-sm font-semibold">
+          <button
+            type="button"
+            className="h-12 rounded-full border border-slate-400 bg-slate-900/85 px-3 text-white active:bg-violet-800"
+            onClick={() => { warpRef.current = true; }}
+          >
+            Warp
+          </button>
+          <button
+            type="button"
+            className="h-16 w-16 touch-none select-none rounded-full border border-cyan-200 bg-cyan-300/90 text-slate-950 active:bg-cyan-100"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              fireTapRef.current = true;
+              fireHeldRef.current = true;
+            }}
+            onPointerUp={() => { fireHeldRef.current = false; }}
+            onPointerCancel={() => { fireHeldRef.current = false; }}
+            onLostPointerCapture={() => { fireHeldRef.current = false; }}
+            onClick={(event) => { if (event.detail === 0) fireTapRef.current = true; }}
+          >
+            Fire
+          </button>
+        </div>
+      )}
       {gameOver && !selectingLevel && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70">
           <div className="rounded-lg border border-slate-700 bg-slate-900/95 p-6 text-center text-white shadow-xl max-w-sm">
@@ -872,11 +954,6 @@ const Asteroids = ({ windowMeta } = {}) => {
       )}
       <div aria-live="polite" className="sr-only">
         {liveText}
-      </div>
-      <div className="absolute bottom-2 right-2 z-40">
-        <button type="button" onClick={resetProgress} className="px-2 py-1 bg-gray-700 text-white rounded">
-          Reset Progress
-        </button>
       </div>
     </GameLayout>
   );

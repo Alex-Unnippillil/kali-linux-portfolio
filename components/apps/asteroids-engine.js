@@ -1,4 +1,4 @@
-import rngApi from '../../apps/games/rng';
+import seedrandom from 'seedrandom';
 import {
   POWER_UPS,
   applyPowerUp,
@@ -21,8 +21,8 @@ const ASTEROID_VERTS = 9;
 const ASTEROID_JITTER = 0.35;
 
 const makeRng = (seed) => {
-  rngApi.reset(seed);
-  return { random: rngApi.random, reset: (s) => rngApi.reset(s ?? seed) };
+  let next = seedrandom(seed);
+  return { random: () => next(), reset: (s) => { next = seedrandom(s ?? seed); } };
 };
 
 const defaultRunSeed = (level, userSeed = 'asteroids') => `asteroids:${level}:${userSeed}`;
@@ -238,7 +238,8 @@ const destroyAsteroid = (state, index) => {
 
 const destroyShip = (state) => {
   const { ship } = state;
-  if (ship.hitCooldown > 0) return;
+  if (ship.hitCooldown > 0 || state.lives <= 0) return;
+  const { x, y } = ship;
   if (ship.shield > 0) ship.shield = 0;
   else {
     state.lives -= 1;
@@ -246,13 +247,14 @@ const destroyShip = (state) => {
     if (state.lives > 0) {
       ship.x = state.worldW / 2;
       ship.y = state.worldH / 2;
+      storePrevious(ship);
       ship.velX = 0;
       ship.velY = 0;
       ship.angle = 0;
     }
   }
   ship.hitCooldown = COLLISION_COOLDOWN;
-  state.events.push({ type: 'shipHit', x: ship.x, y: ship.y });
+  state.events.push({ type: 'shipHit', x, y });
   if (state.lives <= 0) {
     state.gameOverTimer = 120; // 2 seconds delay
   }
@@ -406,6 +408,7 @@ const handleUfoLogic = (state, dtScale) => {
     ufo.active = true;
     ufo.y = rng.random() * state.worldH;
     ufo.x = rng.random() < 0.5 ? -20 : state.worldW + 20;
+    storePrevious(ufo);
     ufo.dx = ufo.x < 0 ? 1.5 : -1.5;
     ufo.dy = 0;
     ufo.cooldown = 90;
@@ -419,6 +422,21 @@ export const tick = (state, input, dt = 16) => {
   if (state.gameOver) return state;
 
   const dtScale = dt / 16;
+  // A last-life collision ends simulation immediately. Only the short
+  // explosion countdown remains, so another hit cannot restart it.
+  if (state.gameOverTimer > 0) {
+    state.gameOverTimer = Math.max(0, state.gameOverTimer - dtScale);
+    if (state.gameOverTimer === 0) {
+      state.events.push({
+        type: 'gameOver',
+        score: state.score,
+        startLevel: state.originalStartLevel,
+        ghostData: state.currentRun.slice(),
+      });
+      state.gameOver = true;
+    }
+    return state;
+  }
   const { ship } = state;
   storePrevious(ship);
   applyShipInput(ship, input, dtScale);
@@ -439,24 +457,13 @@ export const tick = (state, input, dt = 16) => {
     ship.y = state.rng.random() * state.worldH;
     if (state.rng.random() < 0.1) destroyShip(state);
     wrapObject(ship, state.worldW, state.worldH);
+    // The jump has no path through the intervening rocks.
+    storePrevious(ship);
   }
 
   if (state.multiplierTimer > 0) state.multiplierTimer -= 1 * dtScale;
   else state.multiplier = 1;
   if (state.waveBannerTimer > 0) state.waveBannerTimer -= 1 * dtScale;
-
-  if (state.gameOverTimer > 0) {
-    state.gameOverTimer -= 1 * dtScale;
-    if (state.gameOverTimer <= 0) {
-      state.events.push({
-        type: 'gameOver',
-        score: state.score,
-        startLevel: state.originalStartLevel,
-        ghostData: state.currentRun.slice(),
-      });
-      state.gameOver = true;
-    }
-  }
 
   updateBulletsWithHistory(state, dtScale);
   updateAsteroids(state, dtScale);
@@ -475,6 +482,10 @@ export const tick = (state, input, dt = 16) => {
 
   handleBulletCollisions(state);
   handleShipCollisions(state);
+  if (state.lives <= 0) {
+    state.events.push({ type: 'lives', lives: 0 });
+    return state;
+  }
   handlePowerUps(state);
 
   state.powerUps.forEach((p) => {
@@ -526,6 +537,25 @@ export const tick = (state, input, dt = 16) => {
 };
 
 export const resize = (state, worldW, worldH) => {
+  if (!(worldW > 0 && worldH > 0)) return;
+  const scaleX = worldW / state.worldW;
+  const scaleY = worldH / state.worldH;
+  // Preserve relative positions without sweeping every object through the
+  // resized world. Velocities and collision radii remain in CSS pixels.
+  if (state.worldW > 0 && state.worldH > 0 && (scaleX !== 1 || scaleY !== 1)) {
+    const scale = (object) => {
+      object.x *= scaleX;
+      object.y *= scaleY;
+      storePrevious(object);
+    };
+    scale(state.ship);
+    scale(state.ufo);
+    state.asteroids.forEach(scale);
+    state.bullets.forEach(scale);
+    state.ufoBullets.forEach(scale);
+    state.powerUps.forEach(scale);
+    state.floatingTexts.forEach(scale);
+  }
   state.worldW = worldW;
   state.worldH = worldH;
 };

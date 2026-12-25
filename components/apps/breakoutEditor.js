@@ -39,7 +39,7 @@ const listSaved = () => {
   return saved.sort();
 };
 
-export default function BreakoutEditor({ onLoad } = {}) {
+export default function BreakoutEditor({ onLoad, active = true } = {}) {
   const [grid, setGrid] = useState(() => normalizeLayout(DEFAULT_LAYOUT));
   const [brush, setBrush] = useState(1);
   const [name, setName] = useState('level1');
@@ -47,6 +47,8 @@ export default function BreakoutEditor({ onLoad } = {}) {
   const [selectedSaved, setSelectedSaved] = useState('');
   const [importValue, setImportValue] = useState('');
   const [exportValue, setExportValue] = useState('');
+  const [notice, setNotice] = useState('');
+  const playable = grid.some((row) => row.some(Boolean));
   const pointerDown = useRef(false);
 
   const refreshSaved = useCallback(() => {
@@ -58,22 +60,27 @@ export default function BreakoutEditor({ onLoad } = {}) {
   }, []);
 
   useEffect(() => {
+    if (!active) return undefined;
     refreshSaved();
-  }, [refreshSaved]);
+    return undefined;
+  }, [active, refreshSaved]);
 
   useEffect(() => {
+    if (!active) return undefined;
     const endPointer = () => {
       pointerDown.current = false;
     };
     window.addEventListener('pointerup', endPointer);
     window.addEventListener('pointercancel', endPointer);
     return () => {
+      endPointer();
       window.removeEventListener('pointerup', endPointer);
       window.removeEventListener('pointercancel', endPointer);
     };
-  }, []);
+  }, [active]);
 
   useEffect(() => {
+    if (!active) return undefined;
     const handler = (e) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -89,7 +96,7 @@ export default function BreakoutEditor({ onLoad } = {}) {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [active]);
 
   const updateCell = useCallback((r, c, value) => {
     setGrid((prev) => {
@@ -132,16 +139,22 @@ export default function BreakoutEditor({ onLoad } = {}) {
   );
 
   const saveLevel = useCallback(() => {
+    if (!name.trim()) {
+      setNotice('Enter a level name before saving.');
+      return;
+    }
     try {
       localStorage.setItem(
         `${BREAKOUT_STORAGE_PREFIX}${name}`,
         JSON.stringify(grid),
       );
     } catch {
-      /* ignore */
+      setNotice('Could not save here. Export JSON to keep a copy.');
+      return;
     }
     refreshSaved();
     setSelectedSaved(name);
+    setNotice('Layout saved.');
   }, [grid, name, refreshSaved]);
 
   const loadLevel = useCallback(
@@ -151,12 +164,16 @@ export default function BreakoutEditor({ onLoad } = {}) {
         const raw = localStorage.getItem(
           `${BREAKOUT_STORAGE_PREFIX}${levelName}`,
         );
-        if (!raw) return;
+        if (!raw) {
+          setNotice('That layout is no longer available.');
+          return;
+        }
         const parsed = JSON.parse(raw);
         setGrid(normalizeLayout(parsed));
         setName(levelName);
+        setNotice('Layout loaded.');
       } catch {
-        /* ignore */
+        setNotice('Could not open the saved layout.');
       }
     },
     [],
@@ -169,8 +186,10 @@ export default function BreakoutEditor({ onLoad } = {}) {
       try {
         localStorage.removeItem(`${BREAKOUT_STORAGE_PREFIX}${levelName}`);
       } catch {
-        /* ignore */
+        setNotice('Could not delete the saved layout.');
+        return;
       }
+      setNotice('Layout deleted.');
       refreshSaved();
       if (selectedSaved === levelName) setSelectedSaved('');
     },
@@ -178,6 +197,7 @@ export default function BreakoutEditor({ onLoad } = {}) {
   );
 
   const clearGrid = useCallback(() => {
+    setNotice('');
     setGrid(Array.from({ length: BREAKOUT_ROWS }, () => Array(BREAKOUT_COLS).fill(0)));
   }, []);
 
@@ -198,7 +218,7 @@ export default function BreakoutEditor({ onLoad } = {}) {
   const exportUrl = useCallback(() => {
     try {
       const encoded = btoa(JSON.stringify(grid));
-      const url = `${window.location.origin}${window.location.pathname}?level=${encoded}`;
+      const url = `${window.location.origin}${window.location.pathname}?app=breakout&level=${encodeURIComponent(encoded)}`;
       setExportValue(url);
       if (navigator.clipboard) {
         navigator.clipboard.writeText(url).catch(() => {
@@ -221,10 +241,14 @@ export default function BreakoutEditor({ onLoad } = {}) {
       const decoded = payload.startsWith('[')
         ? JSON.parse(payload)
         : JSON.parse(atob(payload));
-      const normalized = normalizeLayout(decoded);
-      setGrid(normalized);
+      if (!Array.isArray(decoded) || !decoded.every(Array.isArray)) {
+        setNotice('Enter a grid of brick rows or a share URL.');
+        return;
+      }
+      setGrid(normalizeLayout(decoded));
+      setNotice('Layout imported.');
     } catch {
-      /* ignore */
+      setNotice('Could not read that layout. Check the JSON or share URL.');
     }
   }, [importValue]);
 
@@ -240,6 +264,7 @@ export default function BreakoutEditor({ onLoad } = {}) {
 
   return (
     <div className="text-white space-y-3">
+      {notice && <div role="status" className="sticky top-0 z-10 rounded bg-slate-800 p-2 text-sm text-cyan-100">{notice}</div>}
       <div className="text-xs uppercase tracking-wide text-slate-400">
         Brush (1-4)
       </div>
@@ -322,10 +347,12 @@ export default function BreakoutEditor({ onLoad } = {}) {
         <button
           type="button"
           onClick={playLevel}
-          className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500"
+          disabled={!playable}
+          className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
         >
           Play
         </button>
+        {!playable && <p className="self-center text-xs text-amber-200">Add a brick to play.</p>}
       </div>
       <div className="space-y-2">
         <label className="text-xs uppercase tracking-wide text-slate-400">
@@ -347,6 +374,7 @@ export default function BreakoutEditor({ onLoad } = {}) {
           <button
             type="button"
             onClick={() => loadLevel(selectedSaved)}
+            disabled={!selectedSaved}
             className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600"
           >
             Load
@@ -354,6 +382,7 @@ export default function BreakoutEditor({ onLoad } = {}) {
           <button
             type="button"
             onClick={() => deleteLevel(selectedSaved)}
+            disabled={!selectedSaved}
             className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500"
           >
             Delete

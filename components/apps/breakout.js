@@ -39,6 +39,13 @@ const MAX_BOUNCE_ANGLE = (70 * Math.PI) / 180;
 const MIN_BOUNCE_ANGLE = (12 * Math.PI) / 180;
 const POINTER_SERVE_THRESHOLD = 12;
 const PARTICLE_LIFETIME = 0.5;
+const BRICK_COLORS = [
+  ['#ffd28b', '#fb923c', '#c2410c'],
+  ['#e9d5ff', '#a78bfa', '#6d28d9'],
+  ['#a5f3fc', '#22d3ee', '#0369a1'],
+  ['#bfdbfe', '#60a5fa', '#1d4ed8'],
+  ['#fef3c7', '#facc15', '#b45309'],
+];
 
 const DEFAULT_MAP = {
   left: 'ArrowLeft',
@@ -112,7 +119,7 @@ const clampBounceAngle = (vx, vy) => {
   let angle = Math.atan2(vy, vx);
   if (Math.abs(Math.sin(angle)) < Math.sin(MIN_BOUNCE_ANGLE)) {
     const sign = Math.sign(vy) || -1;
-    angle = sign * MIN_BOUNCE_ANGLE;
+    angle = sign * (vx < 0 ? Math.PI - MIN_BOUNCE_ANGLE : MIN_BOUNCE_ANGLE);
   }
   return {
     vx: Math.cos(angle) * speed,
@@ -309,7 +316,9 @@ export default function Breakout({ windowMeta } = {}) {
   );
   const [showEditor, setShowEditor] = useState(false);
 
-  const controls = useGameControls(canvasRef, 'breakout', {
+  // Paddle gestures use direct coordinates. The generic right-side touch zone
+  // would also fire on a drag before the tap threshold could be evaluated.
+  const controls = useGameControls(null, 'breakout', {
     isFocused,
     enabled: !paused && !selecting && !showEditor,
   });
@@ -394,12 +403,14 @@ export default function Breakout({ windowMeta } = {}) {
   }, [getTargetSpeed]);
 
   const startLevel = useCallback(({ layout, stageNumber }) => {
-    const grid = normalizeLayout(layout, BREAKOUT_ROWS, BREAKOUT_COLS);
+    const normalized = normalizeLayout(layout, BREAKOUT_ROWS, BREAKOUT_COLS);
+    const grid = normalized.some((row) => row.some(Boolean)) ? normalized : DEFAULT_LAYOUT;
     selectionRef.current.layout = grid;
     bricksRef.current = createBricks(grid);
     bricksRemainingRef.current = bricksRef.current.filter((b) => b.alive).length;
     magnetRef.current = 0;
     gameOverRef.current = false;
+    releaseRef.current = false;
     stageRef.current = stageNumber ?? stageRef.current;
     updatePaddleWidth();
     paddleRef.current.x = WIDTH / 2 - paddleWidthRef.current / 2;
@@ -500,6 +511,7 @@ export default function Breakout({ windowMeta } = {}) {
       livesRef.current = 3;
       scoreRef.current = 0;
       setSelecting(false);
+      setShowEditor(false);
       startLevel({
         layout: selectionRef.current.layout,
         stageNumber: stageRef.current,
@@ -533,7 +545,7 @@ export default function Breakout({ windowMeta } = {}) {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return undefined;
+    if (!canvas || paused || !isFocused || showEditor || selecting) return undefined;
 
     const updateFromPointer = (clientX) => {
       const rect = canvas.getBoundingClientRect();
@@ -548,6 +560,7 @@ export default function Breakout({ windowMeta } = {}) {
     };
 
     const handlePointerDown = (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
       pointerActiveRef.current = true;
       pointerStartRef.current = e.clientX;
       updateFromPointer(e.clientX);
@@ -556,18 +569,21 @@ export default function Breakout({ windowMeta } = {}) {
     };
 
     const handlePointerMove = (e) => {
+      if (!e.isPrimary) return;
+      if (e.pointerType === 'mouse') pointerActiveRef.current = true;
       if (!pointerActiveRef.current) return;
       updateFromPointer(e.clientX);
     };
 
     const handlePointerUp = (e) => {
-      pointerActiveRef.current = false;
+      if (!e.isPrimary || e.button !== 0) return;
+      pointerActiveRef.current = e.pointerType === 'mouse';
       if (
         pointerStartRef.current !== null &&
-        shouldServeFromPointer(pointerStartRef.current, e.clientX) &&
-        ballsRef.current.some((ball) => ball.stuck)
+        shouldServeFromPointer(pointerStartRef.current, e.clientX)
       ) {
-        releaseRef.current = true;
+        if (gameOverRef.current) handleRestart();
+        else if (ballsRef.current.some((ball) => ball.stuck)) releaseRef.current = true;
       }
       canvas.releasePointerCapture(e.pointerId);
       pointerStartRef.current = null;
@@ -585,13 +601,14 @@ export default function Breakout({ windowMeta } = {}) {
     canvas.addEventListener('pointerleave', handlePointerLeave);
     canvas.addEventListener('pointercancel', handlePointerLeave);
     return () => {
+      handlePointerLeave();
       canvas.removeEventListener('pointerdown', handlePointerDown);
       canvas.removeEventListener('pointermove', handlePointerMove);
       canvas.removeEventListener('pointerup', handlePointerUp);
       canvas.removeEventListener('pointerleave', handlePointerLeave);
       canvas.removeEventListener('pointercancel', handlePointerLeave);
     };
-  }, [canvasRef]);
+  }, [canvasRef, handleRestart, isFocused, paused, selecting, showEditor]);
 
   useEffect(() => {
     if (!controls || paused || selecting || showEditor) return;
@@ -600,13 +617,18 @@ export default function Breakout({ windowMeta } = {}) {
       if (!shouldHandleGameKey(e, { isFocused })) return;
       if (e.key === map.fire) {
         consumeGameKey(e);
+        if (e.repeat) return;
+        if (gameOverRef.current) {
+          handleRestart();
+          return;
+        }
         replayInputRef.current = null;
         releaseRef.current = true;
       }
     };
     window.addEventListener('keydown', handleFire);
     return () => window.removeEventListener('keydown', handleFire);
-  }, [controls, isFocused, paused, selecting, showEditor]);
+  }, [controls, handleRestart, isFocused, paused, selecting, showEditor]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -618,14 +640,11 @@ export default function Breakout({ windowMeta } = {}) {
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '11px monospace';
       ctx.textBaseline = 'top';
-      ctx.fillText(
-        `Stage ${stageRef.current}: ${selectionRef.current.label || 'Custom'}`,
-        8,
-        4,
-      );
-      ctx.fillText(`Score ${scoreRef.current}`, WIDTH / 2 - 30, 4);
-      ctx.fillText(`Lives ${livesRef.current}`, WIDTH - 70, 4);
-      ctx.fillText(`High ${highScoreRef.current}`, WIDTH - 70, 14);
+      ctx.fillText(selectionRef.current.label || 'Custom', 8, 5, 180);
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.fillText(`${bricksRemainingRef.current} bricks left`, WIDTH - 8, 5);
+      ctx.restore();
 
       if (magnetRef.current > 0) {
         const barWidth = 60;
@@ -649,18 +668,20 @@ export default function Breakout({ windowMeta } = {}) {
       ctx.textAlign = 'center';
       ctx.fillText(text, WIDTH / 2, HEIGHT / 2 - 4);
       ctx.font = '12px monospace';
-      ctx.fillText('Space / Tap to serve', WIDTH / 2, HEIGHT / 2 + 16);
+      ctx.fillText(paused ? 'Resume to play' : 'Tap or Space to restart', WIDTH / 2, HEIGHT / 2 + 16);
       ctx.restore();
     };
 
     const drawReadyHint = () => {
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.6)';
-      ctx.fillRect(WIDTH / 2 - 70, HEIGHT - 52, 140, 26);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '12px monospace';
+      ctx.fillStyle = '#152c46';
+      drawRoundedRect(WIDTH / 2 - 80, HEIGHT - 94, 160, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = '#a5f3fc';
+      ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Ready to launch', WIDTH / 2, HEIGHT - 34);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Tap or Space to launch', WIDTH / 2, HEIGHT - 81);
       ctx.restore();
     };
 
@@ -686,22 +707,40 @@ export default function Breakout({ windowMeta } = {}) {
         brick.x,
         brick.y + brick.h,
       );
-      if (brick.type === 1) {
-        gradient.addColorStop(0, '#cbd5f5');
-        gradient.addColorStop(1, '#64748b');
-      } else if (brick.type === 2) {
-        gradient.addColorStop(0, '#6ee7b7');
-        gradient.addColorStop(1, '#047857');
-      } else {
-        gradient.addColorStop(0, '#fda4af');
-        gradient.addColorStop(1, '#be123c');
-      }
+      const row = Math.floor((brick.y - HUD_HEIGHT) / (BRICK_HEIGHT + BRICK_GAP));
+      const [light, mid, dark] = brick.type === 2 ? ['#bbf7d0', '#34d399', '#047857']
+        : brick.type === 3 ? ['#fecdd3', '#fb7185', '#be123c']
+          : BRICK_COLORS[row % BRICK_COLORS.length];
+      gradient.addColorStop(0, light);
+      gradient.addColorStop(0.42, mid);
+      gradient.addColorStop(0.82, mid);
+      gradient.addColorStop(1, dark);
       ctx.fillStyle = gradient;
       drawRoundedRect(brick.x, brick.y, brick.w, brick.h, 3);
       ctx.fill();
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.4)';
       ctx.lineWidth = 1;
       ctx.stroke();
+      ctx.fillStyle = '#ffffff8c';
+      ctx.fillRect(brick.x + 3, brick.y + 1, brick.w - 6, 1);
+      const cx = brick.x + brick.w / 2;
+      const cy = brick.y + brick.h / 2;
+      if (brick.type === 2) {
+        ctx.fillStyle = '#064e3b';
+        for (const offset of [-4, 4]) {
+          ctx.beginPath();
+          ctx.arc(cx + offset, cy, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (brick.type === 3) {
+        ctx.strokeStyle = '#881337';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx - 3, cy - 4);
+        ctx.arc(cx, cy, 3, Math.PI, 0, true);
+        ctx.lineTo(cx + 3, cy - 4);
+        ctx.stroke();
+      }
     };
 
     const drawFrame = () => {
@@ -730,7 +769,7 @@ export default function Breakout({ windowMeta } = {}) {
         PADDLE_Y + PADDLE_HEIGHT,
       );
       paddleGradient.addColorStop(0, '#f8fafc');
-      paddleGradient.addColorStop(1, '#cbd5f5');
+      paddleGradient.addColorStop(1, magnetRef.current > 0 ? '#34d399' : '#38bdf8');
       ctx.fillStyle = paddleGradient;
       drawRoundedRect(
         paddleRef.current.x,
@@ -740,10 +779,13 @@ export default function Breakout({ windowMeta } = {}) {
         4,
       );
       ctx.fill();
+      ctx.fillStyle = '#075985';
+      ctx.fillRect(paddleRef.current.x + 5, PADDLE_Y, 3, PADDLE_HEIGHT);
+      ctx.fillRect(paddleRef.current.x + paddleWidthRef.current - 8, PADDLE_Y, 3, PADDLE_HEIGHT);
       ctx.restore();
 
       ballsRef.current.forEach((ball) => {
-        if (trailEnabledRef.current) {
+        if (trailEnabledRef.current && !prefersReducedMotion) {
           ball.trail.forEach((p, i) => {
             ctx.fillStyle = `rgba(255,255,255,${
               ((i + 1) / ball.trail.length) * 0.4
@@ -762,7 +804,7 @@ export default function Breakout({ windowMeta } = {}) {
           BALL_RADIUS + 1,
         );
         ballGradient.addColorStop(0, '#fff');
-        ballGradient.addColorStop(1, '#cbd5f5');
+        ballGradient.addColorStop(1, '#fbbf24');
         ctx.fillStyle = ballGradient;
         ctx.beginPath();
         ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
@@ -798,7 +840,9 @@ export default function Breakout({ windowMeta } = {}) {
 
     if (selecting || paused || !isFocused || showEditor) {
       drawFrame();
-      return undefined;
+      const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(drawFrame);
+      observer?.observe(canvas, { attributeFilter: ['width', 'height'] });
+      return () => observer?.disconnect();
     }
 
     const spawnParticles = (x, y, type) => {
@@ -902,6 +946,7 @@ export default function Breakout({ windowMeta } = {}) {
           ? joystickX
           : (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
 
+      if (inputX !== 0 && pointerStartRef.current === null) pointerActiveRef.current = false;
       const liveInput = {
         inputX,
         pointerActive: pointerActiveRef.current,
@@ -1087,14 +1132,14 @@ export default function Breakout({ windowMeta } = {}) {
         Choose Level
       </button>
       <div className="text-xs text-slate-400">
-        Controls: Arrow keys, A/D, or gamepad. Tap/click to serve.
+        Use the mouse, drag, arrows, A/D or a gamepad. Tap or press Space to serve.
       </div>
     </div>
   );
 
   const editorPanel = (
-    <div className="rounded border border-slate-700/70 bg-slate-900/80 p-2 text-white shadow-lg">
-      <div className="flex flex-wrap gap-2">
+    <div className={showEditor ? 'absolute inset-0 z-30 overflow-auto bg-slate-950 p-3 text-white' : 'shrink-0 py-1 text-white'}>
+      <div className="flex flex-wrap justify-center gap-2">
         <button
           type="button"
           onClick={() => setSelecting(true)}
@@ -1110,20 +1155,19 @@ export default function Breakout({ windowMeta } = {}) {
           {showEditor ? 'Hide Editor' : 'Level Editor'}
         </button>
       </div>
-      {showEditor && (
-        <div className="mt-3">
-          <BreakoutEditor
-            onLoad={(grid, label) =>
-              handleSelect({
-                layout: grid,
-                label: label || 'Custom',
-                source: 'saved',
-                savedName: label,
-              })
-            }
-          />
-        </div>
-      )}
+      <div hidden={!showEditor} className="mt-3">
+        <BreakoutEditor
+          active={showEditor && isFocused && !paused && !selecting}
+          onLoad={(grid, label) =>
+            handleSelect({
+              layout: grid,
+              label: label || 'Custom',
+              source: 'saved',
+              savedName: label,
+            })
+          }
+        />
+      </div>
     </div>
   );
 
@@ -1140,7 +1184,6 @@ export default function Breakout({ windowMeta } = {}) {
       onRestart={handleRestart}
       pauseHotkeys={['p', 'Escape']}
       restartHotkeys={['r']}
-      editor={editorPanel}
       settingsPanel={settingsPanel}
     >
       {selecting && (
@@ -1149,22 +1192,26 @@ export default function Breakout({ windowMeta } = {}) {
           onClose={() => setSelecting(false)}
         />
       )}
-      <div className="relative flex h-full min-h-0 w-full items-center justify-center">
-        <canvas
-          ref={canvasRef}
-          className="w-full h-full touch-none bg-black"
-          tabIndex={0}
-          role="img"
-          aria-label="Breakout game canvas"
-          aria-describedby="breakout-instructions"
-        />
-        <div id="breakout-instructions" className="sr-only">
-          Use arrow keys or gamepad to move the paddle. Press space or tap to
-          serve. Press P to pause, R to restart.
+      <div className="relative flex h-full w-full flex-col bg-slate-950">
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            className="touch-none rounded ring-1 ring-slate-700"
+            style={{ background: 'radial-gradient(ellipse at top,#1a3052,#0b152b 68%,#091021)' }}
+            tabIndex={0}
+            role="img"
+            aria-label="Breakout game canvas"
+            aria-describedby="breakout-instructions"
+          />
+          <div id="breakout-instructions" className="sr-only">
+            Use arrow keys or gamepad to move the paddle. Press space or tap to
+            serve. Press P to pause, R to restart.
+          </div>
+          <div className="sr-only" role="status" aria-live="polite">
+            {announce}
+          </div>
         </div>
-        <div className="sr-only" role="status" aria-live="polite">
-          {announce}
-        </div>
+        {editorPanel}
       </div>
     </GameLayout>
   );
