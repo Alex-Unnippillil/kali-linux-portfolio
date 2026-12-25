@@ -121,7 +121,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
     >
       <div
         ref={dialogRef}
-        className="w-[90%] max-w-xl rounded-lg border border-slate-700/70 bg-slate-900/95 p-4 shadow-xl"
+        className="w-[90%] max-w-xl max-h-full overflow-auto rounded-lg border border-slate-700/70 bg-slate-900/95 p-4 shadow-xl"
       >
         <div className="flex items-center justify-between">
           <div className="text-lg font-semibold">Choose a level</div>
@@ -130,7 +130,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
             onClick={() => onClose?.()}
             className="rounded px-2 py-1 text-sm text-slate-200 hover:bg-slate-800"
           >
-            Esc
+            Close
           </button>
         </div>
         <div className="mt-4 space-y-3">

@@ -240,9 +240,9 @@ export const stepBallPhysics = ({
   return { ball: nextBall, hitBrickIndex, paddleHit };
 };
 
-export default function Breakout() {
+export default function Breakout({ windowMeta } = {}) {
+  const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useCanvasResize(WIDTH, HEIGHT);
-  const controls = useGameControls(canvasRef, 'breakout');
   const animationRef = useRef(0);
   const lastTimeRef = useRef(0);
   const pointerTargetRef = useRef(null);
@@ -309,6 +309,10 @@ export default function Breakout() {
   );
   const [showEditor, setShowEditor] = useState(false);
 
+  const controls = useGameControls(canvasRef, 'breakout', {
+    isFocused,
+    enabled: !paused && !selecting && !showEditor,
+  });
   const trailEnabledRef = useRef(trailEnabled);
   const speedRef = useRef(speedMultiplier);
   const difficultyRef = useRef(difficulty);
@@ -337,19 +341,6 @@ export default function Breakout() {
     effectsRef.current = effectsEnabled;
   }, [effectsEnabled]);
 
-  useEffect(() => {
-    updatePaddleWidth();
-    ballsRef.current.forEach((ball) => {
-      if (ball.stuck) {
-        ball.offset = clamp(
-          ball.offset,
-          BALL_RADIUS,
-          paddleWidthRef.current - BALL_RADIUS,
-        );
-      }
-    });
-  }, [difficulty, updatePaddleWidth]);
-
   const syncHud = useCallback(() => {
     setStage(stageRef.current);
     setLives(livesRef.current);
@@ -377,6 +368,19 @@ export default function Breakout() {
       WIDTH - paddleWidthRef.current,
     );
   }, []);
+
+  useEffect(() => {
+    updatePaddleWidth();
+    ballsRef.current.forEach((ball) => {
+      if (ball.stuck) {
+        ball.offset = clamp(
+          ball.offset,
+          BALL_RADIUS,
+          paddleWidthRef.current - BALL_RADIUS,
+        );
+      }
+    });
+  }, [difficulty, updatePaddleWidth]);
 
   const resetBalls = useCallback(() => {
     const speed = getTargetSpeed();
@@ -588,10 +592,10 @@ export default function Breakout() {
   }, [canvasRef]);
 
   useEffect(() => {
-    if (!controls) return;
+    if (!controls || paused || selecting || showEditor) return;
     const map = getMapping('breakout', DEFAULT_MAP);
     const handleFire = (e) => {
-      if (!shouldHandleGameKey(e, { isFocused: true })) return;
+      if (!shouldHandleGameKey(e, { isFocused })) return;
       if (e.key === map.fire) {
         consumeGameKey(e);
         replayInputRef.current = null;
@@ -600,7 +604,7 @@ export default function Breakout() {
     };
     window.addEventListener('keydown', handleFire);
     return () => window.removeEventListener('keydown', handleFire);
-  }, [controls]);
+  }, [controls, isFocused, paused, selecting, showEditor]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -790,7 +794,7 @@ export default function Breakout() {
       }
     };
 
-    if (selecting || paused) {
+    if (selecting || paused || !isFocused || showEditor) {
       drawFrame();
       return undefined;
     }
@@ -880,7 +884,7 @@ export default function Breakout() {
     const tick = (time) => {
       const deltaMs = Math.min(40, time - (lastTimeRef.current || time));
       lastTimeRef.current = time;
-      const dt = (deltaMs / 1000) * speedRef.current;
+      const dt = deltaMs / 1000;
       const targetSpeed = getTargetSpeed();
       magnetRef.current = Math.max(0, magnetRef.current - dt);
       if (flashRef.current > 0) {
@@ -888,8 +892,8 @@ export default function Breakout() {
       }
 
       const map = getMapping('breakout', DEFAULT_MAP);
-      const moveLeft = controls?.keys?.[map.left] || false;
-      const moveRight = controls?.keys?.[map.right] || false;
+      const moveLeft = controls?.keys?.[map.left] || controls?.keys?.a || controls?.keys?.A || false;
+      const moveRight = controls?.keys?.[map.right] || controls?.keys?.d || controls?.keys?.D || false;
       const joystickX = controls?.joystick?.x ?? 0;
       const inputX =
         Math.abs(joystickX) > 0.2
@@ -1005,6 +1009,8 @@ export default function Breakout() {
     nextLevel,
     paused,
     selecting,
+    isFocused,
+    showEditor,
     releaseBalls,
     setHighScore,
     getTargetSpeed,
@@ -1122,6 +1128,7 @@ export default function Breakout() {
   return (
     <GameLayout
       gameId="breakout"
+      isFocused={isFocused}
       stage={stage}
       lives={lives}
       score={score}
@@ -1139,10 +1146,10 @@ export default function Breakout() {
           onClose={() => setSelecting(false)}
         />
       )}
-      <div className="relative w-full h-full">
+      <div className="relative flex h-full min-h-0 w-full items-center justify-center">
         <canvas
           ref={canvasRef}
-          className="w-full h-full bg-black"
+          className="w-full h-full touch-none bg-black"
           tabIndex={0}
           role="img"
           aria-label="Breakout game canvas"

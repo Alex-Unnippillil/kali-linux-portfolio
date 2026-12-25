@@ -6,30 +6,7 @@ const CAR_WIDTH = LANE_WIDTH * 0.6;
 const CAR_HEIGHT = 50;
 const OBSTACLE_HEIGHT = 40;
 
-let ctx;
-let state = {
-  car: { lane: 1, y: HEIGHT - CAR_HEIGHT - 10 },
-  carColor: '#ef4444',
-  obstacles: [],
-  roadside: { near: [], far: [] },
-  background: { near: [], far: [] },
-  lineOffsetNear: 0,
-  lineOffsetFar: 0,
-  ghost: null,
-};
-
-self.onmessage = (e) => {
-  const { type } = e.data || {};
-  if (type === 'init') {
-    ctx = e.data.canvas.getContext('2d');
-    if (ctx) ctx.imageSmoothingEnabled = false;
-  } else if (type === 'state') {
-    Object.assign(state, e.data.diff);
-    draw();
-  }
-};
-
-function draw() {
+export function drawRace(ctx, state) {
   if (!ctx) return;
   ctx.fillStyle = '#333';
   ctx.fillRect(0, 0, WIDTH, HEIGHT);

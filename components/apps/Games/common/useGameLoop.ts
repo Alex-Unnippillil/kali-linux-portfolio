@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Simple game loop helper that provides frame-time delta in seconds to the
- * callback. The loop runs only while `running` is true.
+ * Delta is in seconds. For fixed-step simulations keep the fractional remainder
+ * across frames. Limit catch-up after a tab is suspended or the UI stalls.
  */
 export default function useGameLoop(
   callback: (delta: number) => void,
   running = true,
+  simulationHz?: number,
 ) {
   const cb = useRef(callback);
   cb.current = callback;
@@ -14,14 +15,30 @@ export default function useGameLoop(
   useEffect(() => {
     if (!running) return undefined;
     let raf: number;
+    let active = true;
     let last = performance.now();
+    let pending = 0;
+    const step = simulationHz && simulationHz > 0 && Number.isFinite(simulationHz)
+      ? 1 / simulationHz : 0;
     const loop = (now: number) => {
-      const delta = (now - last) / 1000;
+      if (!active) return;
+      const delta = Math.min(Math.max(0, now - last) / 1000, 0.1);
       last = now;
-      cb.current(delta);
-      raf = requestAnimationFrame(loop);
+      if (step) {
+        pending += delta;
+        while (active && pending + 1e-10 >= step) {
+          pending -= step;
+          cb.current(step);
+        }
+      } else {
+        cb.current(delta);
+      }
+      if (active) raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [running]);
+    return () => {
+      active = false;
+      cancelAnimationFrame(raf);
+    };
+  }, [running, simulationHz]);
 }
