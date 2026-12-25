@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import seedrandom from "seedrandom";
-import useOPFS from "../../hooks/useOPFS.js";
+import useOPFS from "../../hooks/useOPFSJson";
 import { copyToClipboard } from "../../utils/clipboard";
 
 // Approximate pixel size of each grid cell for SVG overlay calculations

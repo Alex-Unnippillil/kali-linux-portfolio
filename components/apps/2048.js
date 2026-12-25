@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useState, useRef, useMemo } from 'react';
 import usePersistentState from '../../hooks/usePersistentState';
-import useOPFS from '../../hooks/useOPFS.js';
+import useOPFS from '../../hooks/useOPFSJson';
 import GameLayout, { useInputRecorder } from './GameLayout';
 import useGameControls from './useGameControls';
 import { vibrate } from './Games/common/haptics';

@@ -7,7 +7,7 @@ import { createGame, resize as resizeGame, tick } from './asteroids-engine';
 import { POWER_UPS } from './asteroids-utils';
 import useGameControls, { useGameSettings } from './useGameControls';
 import usePersistedState from '../../hooks/usePersistedState';
-import useOPFS from '../../hooks/useOPFS';
+import useOPFS from '../../hooks/useOPFSJson';
 
 const DEFAULT_MAP = {
   thrust: 'ArrowUp',
