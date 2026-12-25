@@ -3,7 +3,6 @@ import React, {
   useEffect,
   useRef,
   useCallback,
-  useMemo,
 } from "react";
 import {
   validateSolution,
@@ -21,7 +20,8 @@ const CLUE_SPACE = 60; // space for row/column clues around grid
 const Nonogram = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const audioRef = useRef(null);
-  const puzzle = useMemo(() => getDailyPuzzle("nonogram", puzzles), []);
+  const [puzzle, setPuzzle] = useState(() => getDailyPuzzle("nonogram", puzzles));
+  const [cursor, setCursor] = useState(null);
   const { rows, cols, grid: solution } = puzzle;
   const height = rows.length;
   const width = cols.length;
@@ -214,8 +214,11 @@ const Nonogram = ({ windowMeta } = {}) => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    canvas.width = CLUE_SPACE + width * CELL_SIZE + 1;
-    canvas.height = CLUE_SPACE + height * CELL_SIZE + 1;
+    const pixelsWide = CLUE_SPACE + width * CELL_SIZE;
+    const pixelsHigh = CLUE_SPACE + height * CELL_SIZE;
+    canvas.width = pixelsWide * 3;
+    canvas.height = pixelsHigh * 3;
+    ctx.scale(3, 3);
 
     let lastTick = performance.now();
     const render = (timestamp) => {
@@ -232,7 +235,7 @@ const Nonogram = ({ windowMeta } = {}) => {
         animating = true;
         return Math.max(0, value - frames);
       };
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
       // animate progress toward targets
       rowProgress.current = rowProgress.current.map((p, i) => {
         const target = rowTargets[i];
@@ -255,16 +258,15 @@ const Nonogram = ({ windowMeta } = {}) => {
 
       // draw progress bars
       rowProgress.current.forEach((p, i) => {
-        ctx.fillStyle = rowErrors[i] ? "#b91c1c" : "#15803d";
+        ctx.fillStyle = rowErrors[i] ? "#572739" : "#125045";
         ctx.fillRect(0, CLUE_SPACE + i * CELL_SIZE, CLUE_SPACE * p, CELL_SIZE);
       });
       colProgress.current.forEach((p, j) => {
-        ctx.fillStyle = colErrors[j] ? "#b91c1c" : "#1e40af";
+        ctx.fillStyle = colErrors[j] ? "#572739" : "#125045";
         ctx.fillRect(CLUE_SPACE + j * CELL_SIZE, 0, CELL_SIZE, CLUE_SPACE * p);
       });
 
-      ctx.fillStyle = "#000";
-      ctx.font = "16px monospace";
+      ctx.font = "600 15px monospace";
 
       // row clues
       ctx.textAlign = "right";
@@ -274,18 +276,18 @@ const Nonogram = ({ windowMeta } = {}) => {
         const y = CLUE_SPACE + i * CELL_SIZE + CELL_SIZE * 0.7;
         const pulse = rowPulse.current[i];
         if (rowErrors[i]) {
-          ctx.fillStyle = "#b91c1c";
+          ctx.fillStyle = "#ff9ba6";
         } else if (pulse > 0) {
-          const intensity = 0.5 + 0.5 * Math.sin((pulse / 30) * Math.PI * 4);
-          ctx.fillStyle = `rgba(34,197,94,${intensity})`;
+          const intensity = 0.85 + 0.15 * Math.sin((pulse / 30) * Math.PI * 4);
+          ctx.fillStyle = `rgba(104,255,215,${intensity})`;
         } else {
-          ctx.fillStyle = "#000";
+          ctx.fillStyle = "#def4ff";
         }
         ctx.fillText(text, xEnd, y);
         const textWidth = ctx.measureText(text).width;
         const progress = rowCross.current[i];
         if (progress > 0) {
-          ctx.strokeStyle = "#a00";
+          ctx.strokeStyle = "#7ce5c8";
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(xEnd - textWidth, y - 8);
@@ -307,13 +309,13 @@ const Nonogram = ({ windowMeta } = {}) => {
           .forEach((c, idx) => {
             const y = CLUE_SPACE - 4 - idx * 16;
             if (colErrors[j]) {
-              ctx.fillStyle = "#b91c1c";
+              ctx.fillStyle = "#ff9ba6";
             } else if (pulse > 0) {
               const intensity =
-                0.5 + 0.5 * Math.sin((pulse / 30) * Math.PI * 4);
-              ctx.fillStyle = `rgba(59,130,246,${intensity})`;
+                0.85 + 0.15 * Math.sin((pulse / 30) * Math.PI * 4);
+              ctx.fillStyle = `rgba(104,255,215,${intensity})`;
             } else {
-              ctx.fillStyle = "#000";
+              ctx.fillStyle = "#def4ff";
             }
             ctx.fillText(String(c), x, y);
           });
@@ -321,7 +323,7 @@ const Nonogram = ({ windowMeta } = {}) => {
         if (progress > 0) {
           const topY = CLUE_SPACE - 4 - (clues.length - 1) * 16 - 8;
           const bottomY = CLUE_SPACE - 4 + 8;
-          ctx.strokeStyle = "#a00";
+          ctx.strokeStyle = "#7ce5c8";
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(x, topY);
@@ -332,48 +334,44 @@ const Nonogram = ({ windowMeta } = {}) => {
         }
       });
 
-      // grid lines
-      ctx.strokeStyle = "#000";
-      for (let i = 0; i <= height; i++) {
-        ctx.beginPath();
-        ctx.moveTo(CLUE_SPACE, CLUE_SPACE + i * CELL_SIZE);
-        ctx.lineTo(CLUE_SPACE + width * CELL_SIZE, CLUE_SPACE + i * CELL_SIZE);
-        ctx.stroke();
-      }
-      for (let j = 0; j <= width; j++) {
-        ctx.beginPath();
-        ctx.moveTo(CLUE_SPACE + j * CELL_SIZE, CLUE_SPACE);
-        ctx.lineTo(CLUE_SPACE + j * CELL_SIZE, CLUE_SPACE + height * CELL_SIZE);
-        ctx.stroke();
-      }
-
-      // cells
       gridRef.current.forEach((row, i) => {
         row.forEach((cell, j) => {
           const x = CLUE_SPACE + j * CELL_SIZE;
           const y = CLUE_SPACE + i * CELL_SIZE;
-          if (cell === 1) {
-            ctx.fillStyle = solution[i][j] === 1 ? "#222" : "#b91c1c";
-            ctx.fillRect(x + 1, y + 1, CELL_SIZE - 1, CELL_SIZE - 1);
-          } else if (cell === -1) {
-            ctx.strokeStyle = "#a00";
+          const correct = solution[i][j] === 1;
+          const focus = cursor?.i === i && cursor?.j === j;
+          const inset = focus ? 3 : 1;
+          if (focus) {
+            ctx.fillStyle = "#f9d58c";
+            ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+          }
+          const edge = CELL_SIZE - 2 * inset;
+          ctx.fillStyle = cell === 1 ? correct ? "#41dcb4" : "#f78786" : "#233d59";
+          ctx.fillRect(x + inset, y + inset, edge, edge);
+          ctx.fillStyle = "#ffffff24";
+          ctx.fillRect(x + inset, y + inset, edge, 2);
+          ctx.fillStyle = "#05122142";
+          ctx.fillRect(x + inset, y + CELL_SIZE - inset - 3, edge, 3);
+          if (cell === -1) {
+            ctx.strokeStyle = correct ? "#ff9ba6" : "#9ebdda";
+            ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(x + 4, y + 4);
-            ctx.lineTo(x + CELL_SIZE - 4, y + CELL_SIZE - 4);
-            ctx.moveTo(x + CELL_SIZE - 4, y + 4);
-            ctx.lineTo(x + 4, y + CELL_SIZE - 4);
+            ctx.moveTo(x + 9, y + 9);
+            ctx.lineTo(x + CELL_SIZE - 9, y + CELL_SIZE - 9);
+            ctx.moveTo(x + CELL_SIZE - 9, y + 9);
+            ctx.lineTo(x + 9, y + CELL_SIZE - 9);
             ctx.stroke();
-            ctx.strokeStyle = "#000";
+            ctx.lineWidth = 1;
           }
         });
       });
 
       if (paused) {
         ctx.fillStyle = "rgba(0,0,0,0.5)";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, pixelsWide, pixelsHigh);
         ctx.fillStyle = "#fff";
         ctx.textAlign = "center";
-        ctx.fillText("Paused", canvas.width / 2, canvas.height / 2);
+        ctx.fillText("Paused", pixelsWide / 2, pixelsHigh / 2);
       }
       if (animating) animationRef.current = requestAnimationFrame(render);
     };
@@ -392,6 +390,8 @@ const Nonogram = ({ windowMeta } = {}) => {
     colErrors,
     reduceMotion,
     solution,
+    cursor,
+    grid,
   ]);
 
   // mouse interaction
@@ -399,16 +399,18 @@ const Nonogram = ({ windowMeta } = {}) => {
   const dragValue = useRef(0);
   const dragStart = useRef({ i: 0, j: 0 });
   const dragAxis = useRef(null);
+  const lastCell = useRef(null);
 
   const getCell = useCallback((e) => {
     const rect = canvasRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * canvasRef.current.width - CLUE_SPACE;
-    const y = ((e.clientY - rect.top) / rect.height) * canvasRef.current.height - CLUE_SPACE;
+    if (!rect.width || !rect.height || !Number.isFinite(e.clientX + e.clientY)) return { i: -1, j: -1 };
+    const x = ((e.clientX - rect.left) / rect.width) * (CLUE_SPACE + width * CELL_SIZE) - CLUE_SPACE;
+    const y = ((e.clientY - rect.top) / rect.height) * (CLUE_SPACE + height * CELL_SIZE) - CLUE_SPACE;
     return {
       i: Math.floor(y / CELL_SIZE),
       j: Math.floor(x / CELL_SIZE),
     };
-  }, []);
+  }, [height, width]);
 
   const handleMouseDown = useCallback(
     (e) => {
@@ -416,7 +418,9 @@ const Nonogram = ({ windowMeta } = {}) => {
       const { i, j } = getCell(e);
       if (i < 0 || i >= height || j < 0 || j >= width) return;
       painting.current = true;
+      setCursor(null);
       dragStart.current = { i, j };
+      lastCell.current = { i, j };
       dragAxis.current = null;
       const current = gridRef.current[i][j];
       if (e.button === 2) dragValue.current = current === -1 ? 0 : -1;
@@ -447,7 +451,12 @@ const Nonogram = ({ windowMeta } = {}) => {
       let nj = j;
       if (dragAxis.current === "row") ni = dragStart.current.i;
       else if (dragAxis.current === "col") nj = dragStart.current.j;
-      setCellValue(ni, nj, dragValue.current);
+      // Interpolate missing pointer events on quick brush strokes.
+      while (lastCell.current.i !== ni || lastCell.current.j !== nj) {
+        lastCell.current.i += Math.sign(ni - lastCell.current.i);
+        lastCell.current.j += Math.sign(nj - lastCell.current.j);
+        setCellValue(lastCell.current.i, lastCell.current.j, dragValue.current);
+      }
     },
     [getCell, height, width, setCellValue],
   );
@@ -470,8 +479,36 @@ const Nonogram = ({ windowMeta } = {}) => {
     else setLiveMessage("Check your marked cells for a contradiction.");
   }, [rows, cols, setCellValue]);
 
+  const handleKey = (e) => {
+    if (paused || completed || e.altKey || e.ctrlKey || e.metaKey) return;
+    const { i, j } = cursor ?? { i: 0, j: 0 };
+    const arrows = {
+      ArrowUp: [i - 1, j],
+      ArrowDown: [i + 1, j],
+      ArrowLeft: [i, j - 1],
+      ArrowRight: [i, j + 1],
+    };
+    if (Object.hasOwn(arrows, e.key)) {
+      const [r, c] = arrows[e.key];
+      const next = { i: Math.min(height - 1, Math.max(r, 0)), j: Math.min(width - 1, Math.max(c, 0)) };
+      setCursor(next);
+      const cell = grid[next.i][next.j];
+      setLiveMessage(`Row ${next.i+1}, column ${next.j+1}, ${cell === 1 ? 'painted' : cell === -1 ? 'marked' : 'empty'}`);
+    } else if ([" ", "Enter", "x", "X"].includes(e.key)) {
+      if (!e.repeat) {
+        const ink = mode === "mark" || e.key.toLowerCase() === "x" ? -1 : 1;
+        setCellValue(i, j, grid[i][j] === ink ? 0 : ink);
+      }
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
-    <div className="h-full w-full flex flex-col items-center overflow-auto bg-ub-cool-grey text-white select-none p-3">
+    <div className="pixel-puzzle h-full w-full overflow-auto text-white select-none">
+      <div className="play">
       <div className="sr-only" aria-live="polite">
         {liveMessage}
       </div>
@@ -499,22 +536,41 @@ const Nonogram = ({ windowMeta } = {}) => {
           />
         ))}
       </div>
-      <div className="mb-2">
-        Time: {time}s{highScore !== null && ` | Best: ${highScore}s`}
-        {` | Mistakes: ${mistakes}`}
-      </div>
-      {completed && <p role="status" className="mb-2 font-bold text-emerald-300">Puzzle solved!</p>}
       <canvas
         aria-label="Nonogram puzzle"
         ref={canvasRef}
         onPointerDown={handleMouseDown}
         onPointerMove={handleMouseMove}
         onContextMenu={(e) => e.preventDefault()}
-        className="bg-gray-200 max-w-full shrink-0 touch-none rounded"
+        tabIndex={0}
+        onFocus={() => setCursor({ i: 0, j: 0 })}
+        onBlur={() => setCursor(null)}
+        onKeyDown={handleKey}
+        className="max-w-full touch-none"
       />
-      <div className="mt-3 flex flex-wrap justify-center gap-2">
+      <div className="controls">
+      <p className="stats">
+        Time: {time}s{highScore !== null && ` | Best: ${highScore}s`}
+        {` | Mistakes: ${mistakes}`}
+      </p>
+      {completed ? (
+        <div className="victory">
+          <p role="status" className="font-bold text-emerald-300">Puzzle solved!</p>
+          <button type="button" onClick={() => {
+            setPuzzle(puzzles[(puzzles.indexOf(puzzle) + 1) % puzzles.length]);
+            reset();
+          }}>Next puzzle</button>
+        </div>
+      ) : (
+        <p className="rules">
+          {liveMessage.startsWith('Check') ? liveMessage : 'Paint a block for each number. Leave a gap between blocks. Drag to paint, tap again to erase.'}
+        </p>
+      )}
+      <div className="tools">
+
         <button
           className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded"
+          aria-pressed={mode === "mark"}
           onClick={() => setMode(mode === "paint" ? "mark" : "paint")}
         >
           Mode: {mode === "paint" ? "Paint" : "Mark"}
@@ -542,6 +598,7 @@ const Nonogram = ({ windowMeta } = {}) => {
         <button
           className={`px-3 py-1 rounded ${sound ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-500"
             }`}
+          aria-pressed={sound}
           onClick={() => setSound((s) => !s)}
         >
           Sound: {sound ? "On" : "Off"}
@@ -549,11 +606,40 @@ const Nonogram = ({ windowMeta } = {}) => {
         <button
           className={`px-3 py-1 rounded ${preventIllegal ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-500"
             }`}
+          title="Prevent incorrect moves"
+          aria-pressed={preventIllegal}
           onClick={() => setPreventIllegal((p) => !p)}
         >
           Strict: {preventIllegal ? "On" : "Off"}
         </button>
       </div>
+      <p className="keys">Arrows to move · Space to paint · X to mark</p>
+      </div>
+      </div>
+      <style jsx>{`
+        .pixel-puzzle { container: nonogram / size; background: radial-gradient(circle at 25% 15%, #193e51, #091525 70%); }
+        .play { display: grid; place-items: center; justify-content: center; min-height: 100%; gap: 16px; padding: 14px; }
+        canvas { width: min(100%, max(240px, 54cqh), 460px); background: #101f31; cursor: crosshair;
+          border-radius: 12px; box-shadow: 0 0 0 1px #33536f, 0 8px 24px #030d1a88; }
+        canvas:focus-visible, button:focus-visible { outline: 2px solid #f9d58c; outline-offset: 3px; }
+        .controls { width: min(100%,360px); text-align: center; font-size: 14px; }
+        .stats { color: #92ebd2; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .rules { margin: 10px 0; color: #c8ddf1; }
+        .keys { margin-top: 12px; color: #a3b8d2; font-size: 12px; }
+        .tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+        button { background: linear-gradient(#263f59,#1a334e); border: 1px solid #355472; border-radius: 9px; min-height: 40px;
+          font-weight: 600; padding-inline: 6px; box-shadow: 0 2px 0 #060d1c; }
+        .tools button:first-child, .victory button { background: #57dfbc; color: #052827; }
+        .tools button:first-child[aria-pressed=true] { background: #f9d58c; color: #352300; }
+        button:hover { filter: brightness(1.18); }
+        button:active { transform: translateY(1px); }
+        button:disabled { opacity: .55; }
+        .victory { margin: 10px 0; display: grid; gap: 8px; }
+        @container nonogram (min-width: 580px) {
+          .play { grid-template-columns: minmax(270px, min(56cqw, max(270px, 90cqh), 480px)) minmax(214px, 282px); }
+          canvas { width: 100%; }
+        }
+      `}</style>
     </div>
   );
 };

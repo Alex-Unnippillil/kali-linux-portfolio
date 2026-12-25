@@ -127,6 +127,17 @@ export const validateSolution = (grid, rows, cols) => {
   return rowsValid && colsValid;
 };
 
+// Keep the artwork and the clues in sync, including runs of separated dots.
+const pixelPuzzle = (name, picture) => {
+  const grid = picture.map(row => [...row].map(Number));
+  return {
+    name,
+    grid,
+    rows: grid.map(lineToClues),
+    cols: grid[0].map((_, j) => lineToClues(grid.map(row => row[j]))),
+  };
+};
+
 export const puzzles = [
   {
     name: 'Full',
@@ -164,6 +175,11 @@ export const puzzles = [
       [1, 1, 1, 1, 1],
     ],
   },
+  pixelPuzzle('Heart', ['01010', '11111', '11111', '01110', '00100']),
+  pixelPuzzle('Arrow', ['00100', '01110', '11111', '00100', '00100']),
+  pixelPuzzle('Rocket', ['00100', '01110', '01010', '11111', '10001']),
+  pixelPuzzle('Crown', ['10101', '10101', '11111', '11111', '11111']),
+  pixelPuzzle('Tree', ['00100', '01110', '11111', '01110', '11111']),
 ];
 
 export const getPuzzleBySeed = (seed) => {

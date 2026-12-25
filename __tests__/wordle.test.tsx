@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { getWordOfTheDay, buildResultMosaic } from '../utils/wordle';
 import type { ComponentType } from 'react';
 
@@ -61,6 +61,32 @@ describe('Wordle', () => {
     const shareBtn = await screen.findByText('Share');
     fireEvent.click(shareBtn);
     expect((navigator as any).clipboard.writeText).toHaveBeenCalled();
+  });
+
+  test('displays results when sharing is unavailable and lets players reset them', () => {
+    Object.assign(navigator, { clipboard: undefined, share: undefined });
+    render(<Wordle />);
+    const input = screen.getByPlaceholderText('Guess');
+    fireEvent.change(input, { target: { value: getWordOfTheDay() } });
+    fireEvent.submit(input.closest('form')!);
+    expect(screen.getByText('Solved in 1 of 6!')).toBeVisible();
+    fireEvent.click(screen.getByText('Share'));
+    expect(screen.getByText('Copy failed. Select the results below.')).toBeVisible();
+    fireEvent.click(screen.getByText('Reset today’s result'));
+    expect(screen.getByPlaceholderText('Guess')).toHaveValue('');
+    expect(screen.getByText('Guess 1 of 6')).toBeVisible();
+  });
+
+  test('a UTC rollover preserves yesterday’s guesses and begins a fresh board', () => {
+    jest.setSystemTime(new Date('2024-01-01T23:59:59Z'));
+    render(<Wordle />);
+    const input = screen.getByPlaceholderText('Guess');
+    fireEvent.change(input, { target: { value: 'APPLE' } });
+    fireEvent.submit(input.closest('form')!);
+    act(() => { jest.advanceTimersByTime(1050); });
+    expect(screen.getByText('Guess 1 of 6')).toBeVisible();
+    expect(localStorage.getItem('wordle-guesses-common-2024-01-01')).toContain('APPLE');
+    expect(localStorage.getItem('wordle-guesses-common-2024-01-02')).toBe('[]');
   });
 
   test('supports themed word packs', async () => {

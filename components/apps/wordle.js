@@ -7,7 +7,7 @@ import {
 } from '../../utils/wordle';
 
 // Determine today's puzzle key for local storage
-const todayKey = new Date().toISOString().split('T')[0];
+const currentDay = () => new Date().toISOString().slice(0, 10);
 
 const dictionaries = wordleDictionaries;
 
@@ -21,7 +21,7 @@ const normalizeBoolean = (value, fallback) =>
   typeof value === 'boolean' ? value : fallback;
 
 const normalizeDictName = (value) =>
-  dictionaries[value] ? value : 'common';
+  Object.prototype.hasOwnProperty.call(dictionaries, value) ? value : 'common';
 
 const normalizeGuesses = (value) => {
   if (!Array.isArray(value)) return [];
@@ -88,9 +88,11 @@ const normalizeStats = (value, fallback) => {
 // and games reset each day.
 function usePersistentState(key, defaultValue, normalize) {
   const [state, setState] = useState(defaultValue);
+  const [loadedKey, setLoadedKey] = useState(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    setLoadedKey(key);
     try {
       const stored = localStorage.getItem(key);
       if (!stored) {
@@ -106,10 +108,13 @@ function usePersistentState(key, defaultValue, normalize) {
   }, [key, defaultValue, normalize]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (loadedKey !== key || typeof window === 'undefined') return;
+    try {
       localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      // Storage may be blocked. This tab can still play.
     }
-  }, [key, state]);
+  }, [key, loadedKey, state]);
 
   return [state, setState];
 }
@@ -143,6 +148,17 @@ const evaluateGuess = (guess, answer) => {
 
 const Wordle = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
+  const [todayKey, setTodayKey] = useState(currentDay);
+  useEffect(() => {
+    const check = () => setTodayKey(currentDay());
+    const midnight = Date.parse(todayKey) + 86400000;
+    const timer = setTimeout(check, Math.max(0, midnight - Date.now()));
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [todayKey]);
   const [dictName, setDictName] = usePersistentState(
     'wordle-dictionary',
     'common',
@@ -157,8 +173,8 @@ const Wordle = ({ windowMeta } = {}) => {
     [activeDictName]
   );
   const solution = useMemo(
-    () => getWordOfTheDay(activeDictName),
-    [activeDictName]
+    () => getWordOfTheDay(activeDictName, new Date(todayKey)),
+    [activeDictName, todayKey]
   );
   const emptyGuesses = useMemo(() => [], []);
   const emptyHistory = useMemo(() => ({}), []);
@@ -232,7 +248,7 @@ const Wordle = ({ windowMeta } = {}) => {
     setAnalysis('');
     setRevealMap({});
     setShareText('');
-  }, [activeDictName]);
+  }, [activeDictName, todayKey]);
 
   const colors = colorBlind
     ? {
@@ -461,6 +477,7 @@ const Wordle = ({ windowMeta } = {}) => {
       setStats,
       solution,
       stats,
+      todayKey,
       wordList,
       updateStreaks,
     ]
@@ -488,7 +505,8 @@ const Wordle = ({ windowMeta } = {}) => {
       }
     }
     try {
-      const clipboardPromise = navigator?.clipboard?.writeText?.(text);
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      const clipboardPromise = navigator.clipboard.writeText(text);
       if (clipboardPromise && typeof clipboardPromise.then === 'function') {
         await clipboardPromise;
       }
@@ -558,10 +576,7 @@ const Wordle = ({ windowMeta } = {}) => {
     setAnalysis('');
     setRevealMap({});
     setShareText('');
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(`wordle-guesses-${dictName}-${todayKey}`);
-    }
-  }, [dictName, history, setGuesses, setHistory, setStats, stats, updateStreaks]);
+  }, [history, setGuesses, setHistory, setStats, stats, todayKey, updateStreaks]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -636,10 +651,13 @@ const Wordle = ({ windowMeta } = {}) => {
       const elapsed = ts - start;
       const col = Math.min(4, Math.floor(elapsed / 200));
       if (col > last) {
-        setRevealMap((prev) => ({
-          ...prev,
-          [`${rowIndex}-${col}`]: true,
-        }));
+        // Background tabs can skip frames. Reveal every elapsed tile.
+        const first = last + 1;
+        setRevealMap((prev) => {
+          const next = { ...prev };
+          for (let c = first; c <= col; c++) next[`${rowIndex}-${c}`] = true;
+          return next;
+        });
         last = col;
       }
       if (last < 4) frame = requestAnimationFrame(animate);
@@ -668,6 +686,8 @@ const Wordle = ({ windowMeta } = {}) => {
         key={col}
         className={classes}
         role="gridcell"
+        data-state={statusLabel}
+        data-current={row === guesses.length && !isGameOver || undefined}
         aria-label={`Row ${row + 1} Column ${col + 1}: ${displayLetter || 'blank'} ${statusLabel}`}
       >
         {displayLetter}
@@ -699,9 +719,12 @@ const Wordle = ({ windowMeta } = {}) => {
   };
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-start bg-ub-cool-grey text-white p-4 space-y-4 overflow-y-auto">
-      <div className="flex items-center justify-between w-full max-w-xl">
-        <h1 className="text-xl font-bold">Wordle</h1>
+    <div className="daily-grid h-full w-full overflow-y-auto text-white">
+      <div className="game">
+      <div className="tools flex items-center justify-between w-full">
+        <span className="text-sm font-semibold text-sky-100">
+          {isGameOver ? 'Daily result' : `Guess ${guesses.length + 1} of 6`}
+        </span>
         <button
           type="button"
           onClick={() => setShowHelp(true)}
@@ -711,7 +734,7 @@ const Wordle = ({ windowMeta } = {}) => {
         </button>
       </div>
 
-      <div className="flex flex-wrap justify-center gap-3">
+      <div className="options flex flex-wrap justify-center gap-3">
         <label className="flex items-center space-x-1 text-sm">
           <input
             type="checkbox"
@@ -755,6 +778,7 @@ const Wordle = ({ windowMeta } = {}) => {
         </label>
       </div>
 
+      <div className="play">
       <div className="grid grid-rows-6 gap-1" role="grid" aria-label="Wordle board">
         {Array.from({ length: 6 }).map((_, row) => (
           <div key={row} className="grid grid-cols-5 gap-1" role="row">
@@ -763,7 +787,13 @@ const Wordle = ({ windowMeta } = {}) => {
         ))}
       </div>
 
-      <div className="space-y-1" aria-label="Keyboard">
+      <div className="entry">
+      <div className="feedback" role="status" aria-live="polite">
+        {message || (isGameOver
+          ? isSolved ? `Solved in ${guesses.length} of 6!` : `The word was ${solution}.`
+          : 'Find the five-letter word.')}
+      </div>
+      {!isGameOver && <div className="keyboard space-y-1" aria-label="Keyboard">
         {keyboardRows.map((row) => (
           <div key={row} className="flex justify-center space-x-1">
             {row.split('').map((ch) => renderKey(ch))}
@@ -787,7 +817,7 @@ const Wordle = ({ windowMeta } = {}) => {
             Delete
           </button>
         </div>
-      </div>
+      </div>}
 
       {!isGameOver && (
         <>
@@ -862,13 +892,14 @@ const Wordle = ({ windowMeta } = {}) => {
       )}
 
       {isGameOver && (
-        <div className="flex flex-col items-center space-y-2">
+        <div className="result flex flex-col items-center space-y-2">
           <button
             onClick={share}
             className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
           >
             Share
           </button>
+          <button type="button" onClick={resetToday} className="text-sm underline">Reset today’s result</button>
           <div
             role="img"
             aria-label="Emoji result grid"
@@ -898,11 +929,10 @@ const Wordle = ({ windowMeta } = {}) => {
       <div className="text-sm" aria-live="polite" role="status">
         {analysis}
       </div>
-      <div className="text-sm" aria-live="polite" role="status">
-        {message}
+      </div>
       </div>
 
-      <div className="flex flex-col items-center space-y-1">
+      <div className="totals flex flex-col items-center space-y-1">
         <div className="text-sm">
           Played: {stats.played} | Win %:{' '}
           {stats.played ? Math.round((stats.won / stats.played) * 100) : 0}
@@ -919,9 +949,62 @@ const Wordle = ({ windowMeta } = {}) => {
         <Calendar history={history} />
       </div>
 
+      </div>
+      <style jsx>{`
+        .daily-grid { position: relative; container: daily-grid / size; background: radial-gradient(ellipse at top, #15304a, #08121f 78%); }
+        .game { width: min(100%,850px); margin-inline: auto; padding: 12px; }
+        .tools { margin-bottom: 8px; }
+        .tools button { border-radius: 8px; padding: 4px 12px; }
+        .options { gap: 6px 12px; color: #c0d5e9; margin-bottom: 10px; }
+        .options label { font-size: 13px; }
+        .options input { accent-color: #34d399; }
+        .options select { background: #1f3956; color: white; padding: 4px; border-radius: 6px; }
+        .play { display: grid; justify-items: center; gap: 10px; align-items: start; }
+        .entry { width: min(100%, 410px); min-width: 0; }
+        [role="grid"] { width: min(82%, max(170px,41cqh), 315px); aspect-ratio: 5 / 6; }
+        .play :global([role="gridcell"]) {
+          width: 100%; height: 100%; min-height: 0; font: 700 clamp(16px,5cqh,28px) system-ui;
+          border-radius: 9px; border: 1px solid #3b536b; background: #101f31;
+          box-shadow: inset 0 1px #ffffff0f, 0 3px 0 #050d18;
+        }
+        .play :global([role="gridcell"][data-current]) { border-color: #65bfeb; background: #15374f; }
+        .play :global([role="gridcell"][data-state="filled"]) { background: #28577a; }
+        .keyboard { width: 100%; }
+        .keyboard :global(button), .entry form button, .result button {
+          border: 1px solid #ffffff19; border-radius: 7px; font: 600 14px system-ui;
+          box-shadow: inset 0 1px 0 #ffffff12, 0 2px 0 #050b12;
+        }
+        .keyboard :global(button) { width: 9%; flex-shrink: 1; min-width: 0; height: clamp(32px,8.7cqh,46px); }
+        .keyboard :global(button:not([aria-label^="Letter"])) { width: 47%; }
+        .keyboard :global(button.bg-gray-600), .entry form button { background: #304964; }
+        .keyboard :global(button[aria-label="Enter guess"]) { background: #08785a; }
+        .keyboard :global(button:hover) { filter: brightness(1.2); }
+        .keyboard :global(button:active) { transform: translateY(2px); box-shadow: none; }
+        .keyboard :global(.bg-green-600), .play :global([role="gridcell"].bg-green-600) { background: #087753; }
+        .keyboard :global(.bg-yellow-500), .play :global([role="gridcell"].bg-yellow-500) { background: #f5c050; color: #331f08; }
+        .keyboard :global(.bg-orange-600), .play :global([role="gridcell"].bg-orange-600) { background: #ff9342; color: #311300; }
+        .keyboard :global(.bg-blue-800), .play :global([role="gridcell"].bg-blue-800) { background: #1d4eb0; }
+        .keyboard :global(.bg-gray-700), .play :global([role="gridcell"].bg-gray-700) { background: #263247; color: #c6d0de; }
+        .feedback { color: #deefff; font-size: 14px; text-align: center; margin-bottom: 7px; }
+        .entry form { flex-wrap: wrap; gap: 6px; align-items: stretch; margin: 10px auto; }
+        .entry form > * { margin: 0; flex: 1 1 auto; padding: 6px; font-size: 12px; }
+        .entry form input { width: 60px; border-radius: 6px; }
+        .totals { margin-top: 16px; padding-top: 12px; border-top: 1px solid #ffffff18; color: #afbfd2; }
+        @container daily-grid (min-width: 555px) {
+          .play { grid-template-columns: minmax(175px, 42fr) minmax(295px, 58fr); align-items: center; }
+          [role="grid"] { width: min(100%, max(170px, 100cqh * .61), 315px); }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .play :global([role="gridcell"][data-state="filled"]) { animation: letter-in .14s ease-out; }
+          .play :global([role="gridcell"]:is([data-state="correct"],[data-state="present"],[data-state="absent"])) { animation: reveal .25s ease-out; }
+          @keyframes letter-in { from { transform: scale(.88); } }
+          @keyframes reveal { from { transform: perspective(220px) rotateX(75deg); } }
+        }
+      `}</style>
+
       {showHelp && (
         <div
-          className="fixed inset-0 bg-black/60 flex items-center justify-center p-4"
+          className="absolute inset-0 z-10 overflow-y-auto bg-black/75 flex items-start justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="wordle-help-title"

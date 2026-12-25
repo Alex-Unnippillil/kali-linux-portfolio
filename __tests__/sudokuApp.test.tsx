@@ -58,6 +58,43 @@ describe('Sudoku app UI', () => {
     rows.forEach((row) => expect(within(row).getAllByRole('gridcell')).toHaveLength(9));
   });
 
+  test('new puzzle keeps the daily save and restores the new random seed', () => {
+    const { unmount } = render(<Sudoku />);
+    fireEvent.click(screen.getByRole('button', { name: 'New Puzzle' }));
+    expect(screen.getByText('Random Puzzle')).toBeVisible();
+    const key = Object.keys(localStorage).find((name) => name.startsWith('sudoku:puzzle:random:'));
+    expect(key).toBeDefined();
+    expect(Object.keys(localStorage).some((name) => name.startsWith('sudoku:puzzle:daily:'))).toBe(true);
+    unmount();
+    mockGenerateSudoku.mockClear();
+    render(<Sudoku />);
+    expect(mockGenerateSudoku).toHaveBeenCalledWith('easy', Number(key!.split(':')[3]));
+  });
+
+  test('shifted digit keys and Clear work while taking notes', () => {
+    render(<Sudoku />);
+    const cell = screen.getAllByRole('gridcell')[0];
+    const input = within(cell).getByRole('textbox');
+    act(() => input.focus());
+    fireEvent.keyDown(input, { code: 'Digit5', key: '%', shiftKey: true });
+    expect(cell).toHaveTextContent('5');
+    fireEvent.click(screen.getByText('Pencil Mode'));
+    fireEvent.click(screen.getByText('Clear'));
+    expect(cell).not.toHaveTextContent('5');
+  });
+
+  test('applying a placement hint enters the value even with notes enabled', () => {
+    mockExplain.mockReturnValue({ kind: 'place', r: 0, c: 0, value: 5, technique: 'single', highlights: [] });
+    render(<Sudoku />);
+    fireEvent.click(screen.getByText('Pencil Mode'));
+    fireEvent.click(screen.getByText('Hint'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply hint' }));
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('5');
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getByText('Undo'));
+    expect(screen.queryByText('Solved')).not.toBeInTheDocument();
+  });
+
   test('keyboard shortcuts undo and redo', async () => {
     render(<Sudoku />);
     const inputs = screen.getAllByRole('textbox');

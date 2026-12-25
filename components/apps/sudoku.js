@@ -20,6 +20,14 @@ import {
   serializeBoard,
 } from '../../apps/games/sudoku/state';
 
+const readSave = (key) => {
+  try {
+    return safeParseJSON(window.localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+};
+
 const SIZE = 9;
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
@@ -80,7 +88,8 @@ const isBoardComplete = (b) => {
   return true;
 };
 
-const Sudoku = () => {
+const Sudoku = ({ windowMeta } = {}) => {
+  const focused = windowMeta?.isFocused ?? true;
   const [settings, setSettings] = useState(defaultSettings);
   const [puzzleId, setPuzzleId] = useState('');
   const [seed, setSeed] = useState(Date.now());
@@ -104,6 +113,7 @@ const Sudoku = () => {
   const [confirmNew, setConfirmNew] = useState(false);
   const [stats, setStats] = useState({});
   const [paused, setPaused] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const timerRef = useRef(null);
   const inputRefs = useRef(Array.from({ length: SIZE }, () => Array(SIZE).fill(null)));
   const containerRef = useRef(null);
@@ -112,15 +122,16 @@ const Sudoku = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const storedSettings = safeParseJSON(window.localStorage.getItem(STORAGE_KEYS.settings));
-    if (storedSettings) {
+    const storedSettings = readSave(STORAGE_KEYS.settings);
+    if (storedSettings && ['daily', 'random'].includes(storedSettings.mode) && ['easy', 'medium', 'hard'].includes(storedSettings.difficulty)) {
       setSettings((prev) => ({ ...prev, ...storedSettings }));
       if (storedSettings.mode === 'random' && storedSettings.seed) {
         setSeed(storedSettings.seed);
       }
     }
-    const storedStats = safeParseJSON(window.localStorage.getItem(STORAGE_KEYS.stats));
+    const storedStats = readSave(STORAGE_KEYS.stats);
     if (storedStats) setStats(storedStats);
+    setSettingsLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -133,20 +144,21 @@ const Sudoku = () => {
   }, []);
 
   useEffect(() => {
+    if (!settingsLoaded) return;
     const nowSeed = settings.mode === 'random' ? seed : Date.now();
     initializePuzzle(settings.mode, settings.difficulty, nowSeed, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.mode, settings.difficulty]);
+  }, [settingsLoaded, settings.mode, settings.difficulty]);
 
   useEffect(() => {
-    if (completed || paused || confirmNew || showCompletion) {
+    if (!focused || completed || paused || confirmNew || showCompletion) {
       clearInterval(timerRef.current);
       return;
     }
     clearInterval(timerRef.current);
     timerRef.current = setInterval(() => setTime((t) => t + 1), 1000);
     return () => clearInterval(timerRef.current);
-  }, [completed, paused, confirmNew, showCompletion]);
+  }, [focused, completed, paused, confirmNew, showCompletion]);
 
   useEffect(() => {
     if (!puzzleKey || typeof window === 'undefined') return;
@@ -173,7 +185,7 @@ const Sudoku = () => {
   useEffect(() => {
     const handler = (event) => {
       const target = document.activeElement;
-      if (!containerRef.current?.contains(target)) return;
+      if (!focused || !containerRef.current?.contains(target)) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (event.shiftKey) {
@@ -211,18 +223,30 @@ const Sudoku = () => {
     setSeed(identity.seed);
     const { puzzle: nextPuzzle, solution: nextSolution } = generateSudoku(difficulty, identity.seed);
     setPuzzle(nextPuzzle);
+    setSelectedCell(null);
+    setShowCompletion(false);
     setSolution(nextSolution);
 
     if (allowRestore && typeof window !== 'undefined') {
-      const stored = safeParseJSON(window.localStorage.getItem(`${STORAGE_KEYS.puzzlePrefix}${identity.id}`));
-      if (stored?.board?.values) {
-        const restoredBoard = deserializeBoard(stored.board.values, stored.board.candidates);
+      const stored = readSave(`${STORAGE_KEYS.puzzlePrefix}${identity.id}`);
+      const values = stored?.board?.values;
+      const notes = stored?.board?.candidates;
+      if (Array.isArray(values) && values.length === SIZE && values.every((row, r) =>
+        Array.isArray(row) && row.length === SIZE && row.every((value, c) =>
+          Number.isInteger(value) && value >= 0 && value <= SIZE &&
+          (!nextPuzzle[r][c] || value === nextPuzzle[r][c])))) {
+        const candidates = values.map((row, r) => row.map((_, c) => (
+          Array.isArray(notes?.[r]?.[c])
+            ? notes[r][c].filter((n) => Number.isInteger(n) && n > 0 && n <= SIZE)
+            : []
+        )));
+        const restoredBoard = deserializeBoard(values, candidates);
         setBoard(restoredBoard);
         setTime(stored.time ?? 0);
         setMistakes(stored.mistakes ?? 0);
         setHintsViewed(stored.hintsViewed ?? 0);
         setHintsApplied(stored.hintsApplied ?? 0);
-        setCompleted(stored.completed ?? false);
+        setCompleted(isBoardComplete(restoredBoard));
         setHistoryPast([]);
         setHistoryFuture([]);
         setHintSummary('');
@@ -270,7 +294,7 @@ const Sudoku = () => {
   };
 
   const handleNewPuzzleRequest = () => {
-    if (filledCells > 0 && !completed) {
+    if (hasProgress) {
       setConfirmNew(true);
       return;
     }
@@ -278,12 +302,13 @@ const Sudoku = () => {
   };
 
   const startNewPuzzle = () => {
+    const newSeed = Date.now();
+    setSeed(newSeed);
     if (settings.mode === 'random') {
-      const newSeed = Date.now();
-      setSeed(newSeed);
       initializePuzzle('random', settings.difficulty, newSeed, false);
     } else {
-      resetCurrentPuzzle();
+      // A fresh challenge leaves the daily save intact.
+      setSettings((prev) => ({ ...prev, mode: 'random' }));
     }
     setConfirmNew(false);
   };
@@ -293,6 +318,8 @@ const Sudoku = () => {
     const entry = historyPast[historyPast.length - 1];
     const nextBoard = applyHistoryEntry(board, entry, 'undo');
     setBoard(nextBoard);
+    setCompleted(isBoardComplete(nextBoard));
+    setShowCompletion(false);
     setHistoryPast(historyPast.slice(0, -1));
     setHistoryFuture([entry, ...historyFuture]);
     setAriaMessage('Undid last action');
@@ -303,6 +330,7 @@ const Sudoku = () => {
     const entry = historyFuture[0];
     const nextBoard = applyHistoryEntry(board, entry, 'redo');
     setBoard(nextBoard);
+    updateCompletion(nextBoard);
     setHistoryFuture(historyFuture.slice(1));
     setHistoryPast(pushHistory(historyPast, entry));
     setAriaMessage('Redid last action');
@@ -338,15 +366,17 @@ const Sudoku = () => {
     });
   };
 
-  const handleValue = (r, c, value, forcePencil = false) => {
+  const handleValue = (r, c, value, forcePencil = false, applyHint = false) => {
     if (puzzle[r][c] !== 0) return;
     const v = parseInt(value, 10);
     const newBoard = cloneBoard(board);
     const matrix = cellsToBoard(newBoard);
     const cell = newBoard[r][c];
-    const previous = cloneCell(cell);
 
-    if (settings.pencilMode || forcePencil) {
+    if (value === '') {
+      cell.value = 0;
+      cell.candidates = [];
+    } else if (!applyHint && (settings.pencilMode || forcePencil)) {
       if (v >= 1 && v <= 9) {
         const success = toggleCandidateIfLegal(
           newBoard,
@@ -378,23 +408,31 @@ const Sudoku = () => {
         }
       }
     }
-    sanitizeAllCandidates(newBoard, (rr, cc, n) =>
-      isLegalMove(cellsToBoard(newBoard), rr, cc, n),
-    );
-    if (!cellsEqual(previous, newBoard[r][c])) {
-      recordHistory({ kind: settings.pencilMode || forcePencil ? 'candidate' : 'value', r, c, before: previous, after: cloneCell(newBoard[r][c]) });
-    }
+    const nextMatrix = cellsToBoard(newBoard);
+    sanitizeAllCandidates(newBoard, (rr, cc, n) => isLegalMove(nextMatrix, rr, cc, n));
+    // Placing a number also removes notes from peers. Undo them together.
+    const changes = [];
+    newBoard.forEach((row, rr) => row.forEach((after, cc) => {
+      const before = board[rr][cc];
+      if (!cellsEqual(before, after)) changes.push({ r: rr, c: cc, before, after });
+    }));
+    if (!changes.length) return;
+    recordHistory({ kind: 'batch-candidates', changes });
+    setHintSummary('');
+    setHintStep(null);
+    setHintHighlights([]);
     setBoard(newBoard);
     updateCompletion(newBoard);
   };
 
   const handleKeyDown = (e, r, c) => {
-    if (e.key >= '1' && e.key <= '9') {
+    const digit = e.shiftKey && /^Digit[1-9]$/.test(e.code) ? e.code.slice(-1) : e.key;
+    if (/^[1-9]$/.test(digit)) {
       e.preventDefault();
       if (settings.pencilMode || e.shiftKey) {
-        handleValue(r, c, e.key, true);
+        handleValue(r, c, digit, true);
       } else {
-        handleValue(r, c, e.key);
+        handleValue(r, c, digit);
       }
       return;
     }
@@ -416,7 +454,14 @@ const Sudoku = () => {
       if (e.key === 'ArrowDown') nr = r < SIZE - 1 ? r + 1 : r;
       if (e.key === 'ArrowLeft') nc = c > 0 ? c - 1 : c;
       if (e.key === 'ArrowRight') nc = c < SIZE - 1 ? c + 1 : c;
-      inputRefs.current[nr][nc]?.focus();
+      const dr = nr - r;
+      const dc = nc - c;
+      if (!dr && !dc) return;
+      while (puzzle[nr]?.[nc]) {
+        nr += dr;
+        nc += dc;
+      }
+      inputRefs.current[nr]?.[nc]?.focus();
     }
   };
 
@@ -452,7 +497,7 @@ const Sudoku = () => {
   const handleApplyHint = () => {
     if (!hintStep) return;
     if (hintStep.kind === 'place') {
-      handleValue(hintStep.r, hintStep.c, String(hintStep.value));
+      handleValue(hintStep.r, hintStep.c, String(hintStep.value), false, true);
       setHintsApplied((count) => count + 1);
       return;
     }
@@ -547,7 +592,9 @@ const Sudoku = () => {
     [filledCells],
   );
 
-  const hasProgress = filledCells > 0 && !completed;
+  const hasProgress = !completed && board.some((row, r) =>
+    row.some((cell, c) => cell.value !== puzzle[r][c] || cell.candidates.length),
+  );
 
   if (board.length === 0)
     return (
@@ -557,17 +604,18 @@ const Sudoku = () => {
     );
 
   return (
-    <div ref={containerRef} className="h-full w-full overflow-y-auto bg-ub-cool-grey text-white" tabIndex={0}>
+    <div ref={containerRef} className="sudoku h-full w-full overflow-y-auto bg-ub-cool-grey text-white" tabIndex={0}>
       <div className="sr-only" aria-live="polite">
         {ariaMessage}
       </div>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 p-2">
         <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/30 p-2 shadow-lg backdrop-blur">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="toolbar flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-3 text-sm sm:text-base">
               <label className="flex items-center gap-2" title="Select puzzle difficulty">
                 <span className="text-white/70">Difficulty</span>
                 <select
+                  aria-label="Difficulty"
                   className="rounded-md border border-white/10 bg-white/10 px-2 py-1 font-medium text-white transition hover:bg-white/20 focus:border-sky-400 focus:outline-none"
                   value={settings.difficulty}
                   onChange={(e) =>
@@ -653,8 +701,8 @@ const Sudoku = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap justify-center gap-3">
-            <div className="flex min-w-0 max-w-xl flex-[2_1_21rem] flex-col items-center gap-4">
+          <div className="tabletop flex flex-wrap justify-center gap-3">
+            <div className="playfield flex min-w-0 max-w-xl flex-[2_1_21rem] flex-col items-center gap-4">
               <div
                 className="w-full rounded-2xl border border-white/10 bg-slate-900/60 p-1.5 shadow-inner [container-type:inline-size]"
                 role="grid"
@@ -710,6 +758,7 @@ const Sudoku = () => {
                                 : ''
                             } ${isHint ? 'hint-cell' : ''} ${borderClasses}`}
                             role="gridcell"
+                            data-state={conflict || wrong ? 'wrong' : isSelected ? 'selected' : sameDigit ? 'same' : inHighlight ? 'peer' : original ? 'given' : 'open'}
                             aria-selected={isSelected}
                             aria-label={`Row ${r + 1} Column ${c + 1}${original ? ' given value' : ''}`}
                           >
@@ -732,7 +781,7 @@ const Sudoku = () => {
                               onClick={() => setSelectedCell({ r, c })}
                               maxLength={1}
                               disabled={original}
-                              inputMode="numeric"
+                              inputMode="none"
                             />
                             {cell.candidates.length > 0 && val === 0 && (
                               <div className="pointer-events-none absolute inset-[2px] grid grid-cols-3 gap-[1px] rounded-md bg-white/60 text-[clamp(6px,2.6cqw,11px)] font-semibold leading-none text-slate-600">
@@ -793,7 +842,7 @@ const Sudoku = () => {
                   <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-200">Solved</span>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-3 text-base">
+              <div className="scores grid grid-cols-2 gap-3 text-base">
                 <div className="flex flex-col rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-white/80">
                   <span className="text-xs uppercase tracking-wide text-white/50">Timer</span>
                   <span className="text-lg font-semibold text-white">{formattedTime}</span>
@@ -835,17 +884,17 @@ const Sudoku = () => {
                   Redo
                 </button>
               </div>
-              <div className="space-y-2">
+              <div className="pad space-y-2">
                 <div className="flex items-center justify-between text-xs uppercase tracking-wider text-white/50">
                   <span>Number Pad</span>
                   <span>Tap or press keys</span>
                 </div>
-                <div className="grid grid-cols-5 gap-2" role="group" aria-label="Number pad">
+                <div className="grid grid-cols-6 gap-2" role="group" aria-label="Number pad">
                   {range(9).map((n) => (
                     <button
                       key={n}
                       type="button"
-                      className="rounded-lg border border-white/10 bg-white/10 py-2 font-semibold text-white transition hover:translate-y-[-1px] hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                      className="col-span-2 rounded-lg border border-white/10 bg-white/10 py-2 font-semibold text-white transition hover:translate-y-[-1px] hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                       onClick={() => handleNumberPadInput(String(n + 1))}
                       title={`Enter ${n + 1}`}
                     >
@@ -854,7 +903,7 @@ const Sudoku = () => {
                   ))}
                   <button
                     type="button"
-                    className={`col-span-2 rounded-lg border px-3 py-2 font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    className={`col-span-3 rounded-lg border px-3 py-2 font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       settings.pencilMode
                         ? 'border-sky-400/40 bg-sky-500/30 text-sky-100'
                         : 'border-white/10 bg-white/10 text-white hover:bg-white/20'
@@ -943,7 +992,7 @@ const Sudoku = () => {
           <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-4 text-white shadow-xl">
             <h2 className="text-lg font-semibold">Start a new puzzle?</h2>
             <p className="mt-2 text-sm text-white/70">
-              You have progress on this puzzle. Starting a new puzzle will reset the current one.
+              {settings.mode === 'daily' ? 'Your daily puzzle will be saved while you play a random board.' : 'Switch to a new random board?'}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -1020,6 +1069,60 @@ const Sudoku = () => {
         </div>
       )}
       <style jsx>{`
+        .sudoku {
+          container: sudoku / size;
+          background: radial-gradient(ellipse at top left, #142e46, #081320 74%);
+        }
+        .toolbar { justify-content: center; gap: 6px; }
+        .toolbar > div { font-size: 13px; gap: 6px; }
+        .toolbar button, .toolbar select { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+        .tabletop { align-items: flex-start; }
+        .playfield { flex: 0 1 min(100%, 32rem); }
+        [role="grid"] {
+          background: #466176;
+          padding: 3px;
+          border-radius: 10px;
+          box-shadow: 0 8px 22px #0005;
+          overflow: hidden;
+        }
+        [role="grid"] > div, [role="row"] { gap: 1px; }
+        [role="gridcell"] { background: #f7fbff; border-radius: 1px; }
+        [role="gridcell"][data-state="given"] { background: #dbe7f0; }
+        [role="gridcell"][data-state="peer"] { background: #bde8fa; }
+        [role="gridcell"][data-state="same"] { background: #7dd3fc; }
+        [role="gridcell"][data-state="selected"] { background: #8ef1e4; box-shadow: inset 0 0 0 2px #087582; }
+        [role="gridcell"][data-state="wrong"] { background: #fecdd3; }
+        [role="gridcell"] input { font: bold clamp(13px,5.8cqw,26px) system-ui; color: #13588a; caret-color: transparent; }
+        [role="gridcell"] input:disabled { color: #0e2133; opacity: 1; }
+        [role="gridcell"] input[aria-invalid="true"] { color: #9f1239; }
+        aside { flex: 1 1 205px; gap: 7px; padding: 9px; }
+        .scores { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; }
+        .scores > div { align-items: center; padding: 4px; }
+        .scores span:first-child { font-size: 10px; color: #bccede; }
+        .scores span:last-child { font-size: 15px; font-variant-numeric: tabular-nums; }
+        .pad [role="group"] { gap: 5px; }
+        .pad button { padding: 6px; background: linear-gradient(#264663,#183450); }
+        .pad button[aria-pressed="true"] { background: #0d7183; }
+        .pad button:active { transform: translateY(1px); }
+        aside button:disabled { opacity: .5; }
+        @container sudoku (min-width: 520px) {
+          .playfield { flex: 0 0 clamp(224px, min(100cqw - 286px, 100cqh - 100px), 540px); }
+          aside { max-width: 360px; }
+        }
+        @container sudoku (max-height: 440px) {
+          .sudoku > div + div, .sudoku > div + div > div { padding: 5px; gap: 5px; }
+          aside { padding: 6px; gap: 4px; }
+          .pad button { padding: 4px; font-size: 15px; }
+          .pad > div:first-child, aside > div:first-child { display: none; }
+        }
+        @container sudoku (max-width: 519px) {
+          .pad { order: -1; }
+          .pad [role="group"] { grid-template-columns: repeat(5,minmax(0,1fr)); }
+          .pad button { grid-column: span 1; }
+          .pad button:last-child { grid-column: span 5; }
+          .toolbar > div { justify-content: center; flex-wrap: wrap; }
+          .toolbar label span { display: none; }
+        }
         .conflict-cell {
           background: rgba(248, 113, 113, 0.85);
           color: #fff;
@@ -1027,7 +1130,7 @@ const Sudoku = () => {
         }
         .hint-cell {
           box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.5);
-          animation: hintPulse 1.6s ease-in-out infinite;
+          animation: hintPulse 1.6s ease-in-out 2;
         }
         .same-digit-glow {
           box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.6);
