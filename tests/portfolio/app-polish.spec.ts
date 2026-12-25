@@ -1,5 +1,23 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+
+for (const [route, label] of [["contact", "Message"], ["input-lab", "Text"]]) {
+  test(`${route} accepts local input without dynamic code evaluation`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const blocked: string[] = [];
+      Object.assign(window, { blockedEvaluation: blocked });
+      document.addEventListener("securitypolicyviolation", (event) => {
+        if (event.blockedURI === "eval") blocked.push(event.violatedDirective);
+      });
+    });
+    await page.goto(`/apps/${route}`);
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill("Local draft");
+    await expect(field).toHaveValue("Local draft");
+    expect(await page.evaluate(() => Reflect.get(window, "blockedEvaluation"))).toEqual([]);
+  });
+}
+
 async function openApp(page: Page, title: string, id: string) {
   await page.getByRole("button", { name: "Applications menu", exact: true }).click();
   const menu = page.getByTestId("whisker-menu-dropdown");

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../lib/schema.js";
 
 // This is a portfolio showcase, not an arbitrary-account API proxy.
 export const X_HANDLE = "AUnnippillil";

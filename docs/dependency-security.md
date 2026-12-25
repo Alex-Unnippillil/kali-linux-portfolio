@@ -6,7 +6,38 @@ in the `dependency-audit` artifact. The threshold remains **high and critical**.
 Network failures, malformed responses, changed mitigation evidence, or other
 high/critical findings fail the gate.
 
-## Published dependency updates
+## Release dependency review
+
+The [Actions run on 48b20e8](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51847078332) blocked 42 high or critical registry findings across 12 package names. The table compares the lockfiles, including transitive dependencies. Each row counts registry findings for that package. A finding alone does not establish reachability in the application.
+
+| Package | Earlier resolution | Updated resolution | Findings before |
+| --- | --- | --- | ---: |
+| axios | 1.20.0 | 1.23.0 | 1 |
+| cross-spawn | 7.0.6 | 7.1.2 | 3 |
+| decode-uri-component | 0.2.2 | 0.5.1 | 1 |
+| dompurify | 3.4.15 | 3.5.2 | 1 |
+| follow-redirects | 1.16.0 | 1.16.3 | 3 |
+| joi | 18.2.9 | 18.3.2 | 1 |
+| next | 15.5.25 | 15.5.31 | 2 |
+| parse5 | 7.3.0 | 8.1.1 | 1 |
+| tar | 7.5.22 | 8.2.1 | 22 |
+| undici | 7.29.1 | 7.30.5, 8.14.1 | 4 |
+| ws | 7.5.13, 8.21.3 | 7.5.16, 8.23.4 | 2 |
+| zod | 3.25.76 | 4.6.7 | 1 |
+
+On Node 24.18.0, the updated lockfile passed immutable installation, deduplication and all 20 dependency tests. The high and critical audit returned zero blocked findings and zero mitigations. No threshold, exception or advisory identifier was changed. Repeat the checks against the registry for each release.
+
+The [Next.js image optimizer](https://github.com/advisories/GHSA-2464-fhr4-w9xw) and [server actions](https://github.com/advisories/GHSA-p3m5-59mp-jv5r) advisories both list a patched 15.5 release. Next, its ESLint configuration and the bundle analyzer stay together on 15.5.31. Updating Puppeteer brings in a compatible browser protocol client for [Zod 4](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). Updating node-gyp moves its archive handling to tar 8.
+
+Three compatibility changes preserve existing consumers and browser policy.
+
+- The browser schemas import Zod through `lib/schema.js`, which sets `jitless` before any object schema is constructed. The default compiler probes dynamic JavaScript generation even if it subsequently falls back. Contact and Input Lab browser checks type into a local field and require zero blocked evaluation events. Both the compiler probe and the resulting policy violation must stay absent under the production policy. No policy directive changed.
+- The query-string 5 consumer expects a CommonJS function. Its Yarn patch selects the default export of [decode-uri-component 0.5.1](https://github.com/advisories/GHSA-qr28-fpjm-wq7f). Remove the patch and decoder resolution when the xhr-request dependency chain accepts that module format. The Node test loads the consumer's own copy and round-trips spaces, Unicode and reserved characters.
+- The jsdom runtime and typings resolve [parse5 8.1.1](https://github.com/advisories/GHSA-wp8c-jm64-5g84). The calculator parser tests reuse the suite's jsdom window and storage. The Node regression checks both full-document and fragment parsing through the test environment. Drop these two resolutions when the direct consumers support a patched range.
+
+Yarn patch files use LF on every platform. This preserves the reviewed braces bytes on Windows. Only the relative paths printed by the verifier use forward slashes. Source hashes, real-path checks and the installed-copy comparison are unchanged.
+
+## Earlier dependency updates
 
 The 2026-10-18 update resolves the audited tree to:
 

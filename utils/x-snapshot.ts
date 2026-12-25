@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../lib/schema.js";
 import { XFeedSchema, X_PROFILE_URL } from "./x-profile";
 
 /** An empty archive is explicit. Never fill this with test posts or invented account content. */

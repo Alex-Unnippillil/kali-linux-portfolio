@@ -122,7 +122,7 @@ function scan(dir) {
       );
       consumers.push({
         name: pkg.name,
-        path: path.relative(root, real),
+        path: path.relative(root, real).split(path.sep).join("/"),
         resolved: path.dirname(resolved),
       });
     }
@@ -178,7 +178,7 @@ console.log(
       advisory: "GHSA-vfj7-8cjw-p6xm",
       locator,
       lockedConsumers,
-      copies: [...copies].map((file) => path.relative(root, file)),
+      copies: [...copies].map((file) => path.relative(root, file).split(path.sep).join("/")),
       consumers,
     },
     null,

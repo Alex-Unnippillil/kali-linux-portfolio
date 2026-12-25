@@ -1,14 +1,17 @@
-const { JSDOM } = require('jsdom');
-
 describe('calculator parser', () => {
   let calc: any;
 
   beforeAll(() => {
-    const dom = new JSDOM('<!doctype html><html><body><input id="display" /></body></html>');
-    global.window = dom.window as any;
-    global.document = dom.window.document as any;
+    // Use the jsdom instance supplied to this suite, including its storage.
+    const display = document.createElement('input');
+    display.id = 'display';
+    document.body.appendChild(display);
     calc = require('../../apps/calculator/main.js');
     calc.setPreciseMode(false);
+  });
+
+  afterAll(() => {
+    document.getElementById('display')?.remove();
   });
 
   beforeEach(() => {

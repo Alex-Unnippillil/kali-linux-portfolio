@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../lib/schema.js";
 
 export const REPOSITORY = "Alex-Unnippillil/kali-linux-portfolio";
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;

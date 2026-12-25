@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../lib/schema.js';
 
 export const contactSchema = z.object({
   name: z

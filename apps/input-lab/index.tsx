@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { z } from 'zod';
+import { z } from '../../lib/schema.js';
 
 const SAVE_KEY = 'input-lab:text';
 const MAX_LOG_ENTRIES = 250;

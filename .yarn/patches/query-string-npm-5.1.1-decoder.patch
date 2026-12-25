@@ -1,0 +1,9 @@
+diff --git a/index.js b/index.js
+--- a/index.js
++++ b/index.js
+@@ -1,4 +1,4 @@
+ 'use strict';
+ var strictUriEncode = require('strict-uri-encode');
+ var objectAssign = require('object-assign');
+-var decodeComponent = require('decode-uri-component');
++var decodeComponent = require('decode-uri-component').default;

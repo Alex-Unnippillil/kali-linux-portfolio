@@ -10,7 +10,7 @@ import React, {
   useState,
 } from 'react';
 import { diffLines, type Change } from 'diff';
-import { z } from 'zod';
+import { z } from '../../lib/schema.js';
 
 import usePersistentState from '../../hooks/usePersistentState';
 

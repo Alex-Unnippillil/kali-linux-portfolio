@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { z } from 'zod';
+import { z } from '../../lib/schema.js';
 import { useRouter } from 'next/router';
 import { generateGrid, createRNG } from './generator';
 import type { Position, WordPlacement } from './types';
