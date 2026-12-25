@@ -488,18 +488,12 @@ export default function WeatherApp() {
     };
   }, []);
 
+  // Weather results update city objects. Refresh only when the list of
+  // coordinates or network policy changes, never on a loading-state write.
+  const latestCities = useRef(cities);
   useEffect(() => {
-    controllersRef.current.forEach((controller) => controller.abort());
-    controllersRef.current.clear();
-  }, [citySignature]);
-
-  useEffect(() => {
-    const controllers = controllersRef.current;
-    return () => {
-      controllers.forEach((controller) => controller.abort());
-      controllers.clear();
-    };
-  }, []);
+    latestCities.current = cities;
+  }, [cities]);
 
   useEffect(() => {
     return () => {
@@ -591,7 +585,7 @@ export default function WeatherApp() {
         });
 
         if (response?.revalidate) {
-          response.revalidate.then((next: WeatherResponse | null) => {
+          await response.revalidate.then((next: WeatherResponse | null) => {
             if (!next || controllersRef.current.get(city.id) !== controller) return;
             const nextData = next.data;
             const nextCurrent = nextData?.current_weather ?? {};
@@ -660,7 +654,8 @@ export default function WeatherApp() {
   );
 
   useEffect(() => {
-    cities.forEach((city) => {
+    setLoadingIds({});
+    latestCities.current.forEach((city) => {
       const needsRefresh =
         !city.lastReading ||
         Date.now() - city.lastReading.time > WEATHER_TTL ||
@@ -670,13 +665,13 @@ export default function WeatherApp() {
       }
     });
 
-    // Cleanup on unmount
+    // Cancel pending reads before replacing the list, changing policy or unmounting.
     const controllers = controllersRef.current;
     return () => {
       controllers.forEach((controller) => controller.abort());
       controllers.clear();
     };
-  }, [cities, fetchCityWeather]);
+  }, [citySignature, fetchCityWeather]);
 
   const addCity = useCallback(
     (newCity: City) => {

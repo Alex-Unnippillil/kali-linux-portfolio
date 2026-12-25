@@ -54,8 +54,7 @@ function renderWithSettings(
   );
 }
 
-// Skipped: Jest worker runs out of memory in CI environment
-describe.skip('WeatherDashboard', () => {
+describe('WeatherDashboard', () => {
   const originalCaches = globalThis.caches;
   const originalOnLine = Object.getOwnPropertyDescriptor(
     navigator,
@@ -65,30 +64,26 @@ describe.skip('WeatherDashboard', () => {
   beforeEach(() => {
     localStorage.clear();
     jest.restoreAllMocks();
-    jest.clearAllTimers();
     globalThis.caches = originalCaches;
     if (originalOnLine) {
       Object.defineProperty(navigator, 'onLine', originalOnLine);
+    } else {
+      Reflect.deleteProperty(navigator, 'onLine');
     }
   });
 
   afterEach(() => {
     // Comprehensive cleanup to prevent memory leaks
-    jest.clearAllTimers();
     jest.clearAllMocks();
     localStorage.clear();
-    // Clear any pending timeouts/intervals
-    const highestId = setTimeout(() => { }, 0);
-    for (let i = 0; i < highestId; i++) {
-      clearTimeout(i);
-      clearInterval(i);
-    }
   });
 
   afterAll(() => {
     globalThis.caches = originalCaches;
     if (originalOnLine) {
       Object.defineProperty(navigator, 'onLine', originalOnLine);
+    } else {
+      Reflect.deleteProperty(navigator, 'onLine');
     }
   });
 
@@ -106,9 +101,8 @@ describe.skip('WeatherDashboard', () => {
 
     renderWithSettings(<WeatherApp />, { allowNetwork: false });
 
-    await waitFor(() => {
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
+    expect(await screen.findByText('Network access is disabled in Settings.')).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('uses cached data while offline', async () => {
@@ -152,11 +146,12 @@ describe.skip('WeatherDashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('Cache City')).toBeInTheDocument();
     });
-    expect(screen.getByText('18°C')).toBeInTheDocument();
+    expect(await screen.findByText('18°C')).toBeInTheDocument();
+    expect(match).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('adds a manual city and renders a tile', () => {
+  it('adds a manual city and renders a tile', async () => {
     renderWithSettings(<WeatherApp />, { allowNetwork: false });
 
     fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
@@ -172,5 +167,6 @@ describe.skip('WeatherDashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(screen.getByText('Manual Town')).toBeInTheDocument();
+    expect(await screen.findByText('Network access is disabled in Settings.')).toBeVisible();
   });
 });
