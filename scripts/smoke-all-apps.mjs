@@ -12,10 +12,12 @@ const routes = fs.readdirSync(directory, { recursive: true })
   .sort();
 const results = [];
 
-// A fresh page per case isolates application lifecycles. Capture errors until
-// the app actually mounts, including dynamic imports after the load event.
-async function check(context, browser, route, run) {
-  const page = await context.newPage();
+// browser.newPage owns an isolated context. A shared context can serve a
+// previous app's cached navigation (Firefox 304) or restore another window's
+// data. Keep the cold-start HTTP assertion and close the context with the page.
+async function check(engine, browser, route, run) {
+  const page = await engine.newPage({ baseURL, viewport: { width: 1366, height: 768 } });
+  page.setDefaultTimeout(15000);
   const errors = new Set();
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.add(msg.text());
@@ -43,10 +45,8 @@ async function check(context, browser, route, run) {
 for (const [name, type] of Object.entries({ chromium, firefox, webkit })) {
   const browser = await type.launch();
   try {
-    const context = await browser.newContext({ baseURL, viewport: { width: 1366, height: 768 } });
-    context.setDefaultTimeout(15000);
     let registry = [];
-    await check(context, name, '/apps', async (page) => {
+    await check(browser, name, '/apps', async (page) => {
       const grid = page.locator('#app-grid');
       await expect(grid).toHaveAttribute('data-registry-count', /^[1-9]\d*$/, { timeout: 15000 });
       const count = Number(await grid.getAttribute('data-registry-count'));
@@ -65,7 +65,7 @@ for (const [name, type] of Object.entries({ chromium, firefox, webkit })) {
     const worker = async () => {
       while (cases.length) {
         const { route, id } = cases.shift();
-        await check(context, name, route, async (page) => {
+        await check(browser, name, route, async (page) => {
           if (!id) {
             await expect(page.locator('#application-content > *').first()).toBeAttached({ timeout: 15000 });
             await expect(page.locator('#application-content')).not.toHaveText(/^Loading[. …]*$/i);
