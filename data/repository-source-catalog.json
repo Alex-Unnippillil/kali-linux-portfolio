@@ -1462,6 +1462,7 @@
     "utils/logger.js",
     "utils/mailto.ts",
     "utils/moduleStore.ts",
+    "utils/nessusReport.ts",
     "utils/notifications/ruleEngine.ts",
     "utils/pcap.ts",
     "utils/physics.js",

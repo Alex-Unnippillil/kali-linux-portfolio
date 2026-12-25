@@ -123,6 +123,28 @@ const scenarios: Record<string, (frame: Locator) => Promise<void>> = {
     await button(frame, 'Start offline demo').click();
     await expect(frame).toContainText('Plugin Feed');
     await expect(button(frame, 'Start offline demo')).toHaveCount(0);
+    await button(frame, 'Add Job').click();
+    await expect(frame).toContainText('Enter a scan ID and a schedule');
+    await frame.getByLabel('Scan ID').fill('practice');
+    await frame.getByLabel('Scan schedule').fill('weekly');
+    await button(frame, 'Add Job').click();
+    await expect(frame).toContainText('Scan practice - weekly');
+    const xml = '<NessusClientData_v2><Report>' +
+      '<ReportHost name="one"><ReportItem pluginID="5" pluginName="Example A" /></ReportHost>' +
+      '<ReportHost name="two"><ReportItem pluginID="5" pluginName="Example B" /></ReportHost>' +
+      '</Report></NessusClientData_v2>';
+    await frame.getByLabel('Upload Nessus XML').setInputFiles({
+      name: 'sample.xml', mimeType: 'application/xml', buffer: Buffer.from(xml),
+    });
+    const first = frame.getByRole('row').filter({ hasText: 'Example A' });
+    const second = frame.getByRole('row').filter({ hasText: 'Example B' });
+    await button(first, 'False Positive').click();
+    await first.getByLabel('False positive reason').fill('Training example');
+    await button(first, 'Submit').click();
+    await expect(first).toContainText('Marked');
+    await expect(second).not.toContainText('Marked');
+    await button(first, 'Unmark').click();
+    await expect(button(first, 'False Positive')).toBeVisible();
   },
   openvas: async frame => {
     await button(frame, 'Load demo report').click();

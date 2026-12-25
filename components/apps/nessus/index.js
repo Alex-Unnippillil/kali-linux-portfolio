@@ -10,7 +10,11 @@ import SimulationBanner from '../SimulationBanner';
 export const loadJobDefinitions = () => {
   if (typeof window === 'undefined') return [];
   try {
-    return JSON.parse(localStorage.getItem('nessusJobs') || '[]');
+    const values = JSON.parse(localStorage.getItem('nessusJobs') || '[]');
+    if (!Array.isArray(values)) return [];
+    return values.filter(job =>
+      job && ['string', 'number'].includes(typeof job.scanId) && typeof job.schedule === 'string'
+    );
   } catch {
     return [];
   }
@@ -65,7 +69,8 @@ export const upsertFalsePositive = (findingKey, findingId, reason) => {
 
 export const removeFalsePositive = (findingKey) => {
   if (typeof window === 'undefined') return [];
-  const updated = loadFalsePositives().filter((fp) => fp.findingKey !== findingKey);
+  const id = findingKey.slice(findingKey.lastIndexOf('::') + 2);
+  const updated = loadFalsePositives().filter(fp => fp.findingKey ? fp.findingKey !== findingKey : fp.findingId !== id);
   localStorage.setItem('nessusFalsePositives', JSON.stringify(updated));
   return updated;
 };
@@ -79,6 +84,9 @@ const Nessus = () => {
   const [token, setToken] = useState('');
   const [scans, setScans] = useState([]);
   const [error, setError] = useState('');
+  const [storageError, setStorageError] = useState('');
+  const currentRead = useRef(0);
+  const [reading, setReading] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [newJob, setNewJob] = useState({ scanId: '', schedule: '' });
   const [feedbackKey, setFeedbackKey] = useState(null);
@@ -110,20 +118,10 @@ const Nessus = () => {
   useEffect(() => {
     setJobs(loadJobDefinitions());
     setFalsePositives(loadFalsePositives());
-    parserWorkerRef.current = new Worker(
-      new URL('../../../workers/nessus-parser.ts', import.meta.url)
-    );
-    parserWorkerRef.current.onmessage = (e) => {
-      const { findings: parsed = [], error: err } = e.data || {};
-      if (err) {
-        setParseError(err);
-        setFindings([]);
-      } else {
-        setFindings(parsed);
-        setParseError('');
-      }
+    return () => {
+      currentRead.current += 1;
+      parserWorkerRef.current?.terminate();
     };
-    return () => parserWorkerRef.current?.terminate();
   }, []);
 
   const falsePositivesByKey = useMemo(
@@ -132,7 +130,7 @@ const Nessus = () => {
   );
 
   const falsePositivesByFindingId = useMemo(
-    () => new Map(falsePositives.map((fp) => [fp.findingId, fp]).filter(([id]) => id)),
+    () => new Map(falsePositives.filter(fp => !fp.findingKey && fp.findingId).map(fp => [fp.findingId, fp])),
     [falsePositives]
   );
 
@@ -181,14 +179,57 @@ const Nessus = () => {
     [filteredFindings]
   );
 
+  const cancelRead = () => {
+    currentRead.current += 1;
+    parserWorkerRef.current?.terminate();
+    parserWorkerRef.current = null;
+    setReading(false);
+  };
+
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    cancelRead();
+    const request = currentRead.current;
+    setReading(true);
+    setParseError('');
+    setSelected(null);
+    setFeedbackKey(null);
+    setFindings([]);
+    const finish = ({ findings: result = [], error: message }) => {
+      if (request !== currentRead.current) return;
+      cancelRead();
+      setFindings(result);
+      setParseError(message || (result.length ? '' : 'No findings in this report.'));
+      setHost('All');
+      setSeverity('All');
+      setQuery('');
+    };
+    let text;
     try {
-      const text = await file.text();
-      parserWorkerRef.current.postMessage(text);
-    } catch (err) {
-      setParseError('Failed to read file');
+      text = await file.text();
+    } catch {
+      finish({ error: 'Failed to read file' });
+      return;
+    }
+    if (request !== currentRead.current) return;
+    const fallback = async () => {
+      try {
+        const { parseNessus } = await import('../../../utils/nessusReport');
+        if (request === currentRead.current) finish({ findings: parseNessus(text) });
+      } catch {
+        finish({ error: 'Could not parse this report. Choose a Nessus XML file.' });
+      }
+    };
+    try {
+      const worker = new Worker(new URL('../../../workers/nessus-parser.ts', import.meta.url));
+      parserWorkerRef.current = worker;
+      worker.onmessage = event => finish(event.data);
+      worker.onerror = fallback;
+      worker.postMessage(text);
+    } catch {
+      await fallback();
     }
   };
 
@@ -229,18 +270,34 @@ const Nessus = () => {
 
   const addJob = (e) => {
     e.preventDefault();
-    if (!newJob.scanId) return;
-    const updated = saveJobDefinition(newJob);
-    setJobs(updated);
+    const job = { scanId: newJob.scanId.trim(), schedule: newJob.schedule.trim() };
+    if (!job.scanId || !job.schedule) {
+      setStorageError('Enter a scan ID and a schedule for the demo job.');
+      return;
+    }
+    try {
+      setJobs(saveJobDefinition(job));
+      setStorageError('');
+    } catch {
+      setStorageError('Could not save this job. Check browser storage permissions and space.');
+      return;
+    }
     setNewJob({ scanId: '', schedule: '' });
   };
 
   const submitFeedback = (e) => {
     e.preventDefault();
     if (!feedbackKey) return;
-    const [findingHost = '', findingId = ''] = feedbackKey.split('::');
-    const updated = upsertFalsePositive(feedbackKey, findingId, feedbackText);
-    setFalsePositives(updated);
+    const separator = feedbackKey.lastIndexOf('::');
+    const findingHost = feedbackKey.slice(0, separator);
+    const findingId = feedbackKey.slice(separator + 2);
+    try {
+      setFalsePositives(upsertFalsePositive(feedbackKey, findingId, feedbackText));
+      setStorageError('');
+    } catch {
+      setStorageError('Could not save feedback. Check browser storage permissions and space.');
+      return;
+    }
     if (selected?.host === findingHost && selected?.id === findingId) {
       setSelected({ ...selected });
     }
@@ -249,8 +306,13 @@ const Nessus = () => {
   };
 
   const handleUnmark = (findingKey) => {
-    const updated = removeFalsePositive(findingKey);
-    setFalsePositives(updated);
+    try {
+      setFalsePositives(removeFalsePositive(findingKey));
+      setStorageError('');
+    } catch {
+      setStorageError('Could not remove feedback. Check browser storage permissions and space.');
+      return;
+    }
     if (feedbackKey === findingKey) {
       setFeedbackKey(null);
       setFeedbackText('');
@@ -258,6 +320,7 @@ const Nessus = () => {
   };
 
   const logout = () => {
+    cancelRead();
     setToken('');
     setScans([]);
   };
@@ -305,6 +368,7 @@ const Nessus = () => {
           className="text-black mb-2"
           aria-label="Upload Nessus XML"
         />
+        {reading && <div role="status">Reading local report… <button type="button" onClick={cancelRead} className="underline">Cancel import</button></div>}
         {parseError && <FormError>{parseError}</FormError>}
         {findings.length > 0 && (
           <div className="mt-2">
@@ -476,7 +540,9 @@ const Nessus = () => {
       <ScanComparison />
       <PluginScoreHeatmap findings={findings} />
       {error && <FormError className="mb-2">{error}</FormError>}
-      <form onSubmit={addJob} className="mb-4 space-x-2">
+      {storageError && <p className="mb-2 text-sm text-amber-200" role="alert">{storageError}</p>}
+      <p className="mb-2 text-sm">Demo jobs are saved in this browser. They never run a scan.</p>
+      <form onSubmit={addJob} className="mb-4 flex flex-wrap gap-2">
           <input
             className="p-1 rounded text-black"
             placeholder="Scan ID"

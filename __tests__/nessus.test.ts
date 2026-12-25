@@ -47,3 +47,13 @@ describe('nessus scheduling and false positive storage', () => {
     ]);
   });
 });
+
+test.each(['null', '{}', '[null]', '[{"scanId":{},"schedule":"test"}]'])('ignores invalid scheduling data %s', value => {
+  localStorage.setItem('nessusJobs', value);
+  expect(loadJobDefinitions()).toEqual([]);
+});
+
+test('unmarking a legacy finding works with scoped host identifiers', () => {
+  localStorage.setItem('nessusFalsePositives', JSON.stringify([{ findingId: 'one', reason: 'legacy' }]));
+  expect(removeFalsePositive('demo::one')).toEqual([]);
+});

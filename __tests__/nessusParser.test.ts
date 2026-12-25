@@ -32,3 +32,8 @@ describe('nessus parser worker', () => {
     ]);
   });
 });
+
+test('a single host property and an invalid score can still be displayed', () => {
+  const sample = '<NessusClientData_v2><Report><ReportHost><HostProperties><tag name="host-ip">demo</tag></HostProperties><ReportItem pluginID="123"><cvss_base_score>none</cvss_base_score></ReportItem></ReportHost></Report></NessusClientData_v2>';
+  expect(parseNessus(sample)).toEqual([expect.objectContaining({ host: 'demo', cvss: 0, id: '123' })]);
+});
