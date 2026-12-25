@@ -18,6 +18,7 @@ it('launches, moves, saves and restores a task without stealing keys from anothe
   fireEvent.submit(quick.closest('form')!);
   fireEvent.keyDown(screen.getByRole('listitem'), { key: 'ArrowRight' });
   const upcoming = screen.getByRole('list', { name: 'Upcoming' });
+  expect(within(upcoming).queryByRole('heading')).toBeNull();
   expect(within(upcoming).getByText('Pay bills')).toBeVisible();
   fireEvent.click(within(upcoming).getByRole('checkbox'));
   unmount();

@@ -692,8 +692,6 @@ export default function Todoist() {
         onDragOver={handleDragOver}
         onDrop={handleDrop(name)}
         className={groupClass}
-        role="list"
-        aria-label={name}
       >
         <h2 className="mb-1.5 font-bold text-lg text-gray-800">
           {name}
@@ -708,7 +706,9 @@ export default function Todoist() {
           Object.keys(bySection).map((sec) => (
             <div key={sec} className="mb-4">
               {sec !== 'General' && <h3 className="font-semibold">{sec}</h3>}
-              {bySection[sec].map((task) => renderTask(name, task))}
+              <div role="list" aria-label={sec === 'General' ? name : `${name} – ${sec}`}>
+                {bySection[sec].map((task) => renderTask(name, task))}
+              </div>
             </div>
           ))
         )}
@@ -992,15 +992,15 @@ export default function Todoist() {
               : (
                 <div
                   className="flex-1 p-2 overflow-y-auto"
-                  role="list"
-                  aria-label={view === 'today' ? 'Today' : 'Upcoming'}
                 >
                   <h2 className="mb-2 font-bold text-lg text-gray-800">
                     {view === 'today' ? 'Today' : 'Upcoming'}
                   </h2>
-                  {(view === 'today' ? todayTasks : upcomingTasks).map((task) =>
-                    renderTask(task.group, task)
-                  )}
+                  <div role="list" aria-label={view === 'today' ? 'Today' : 'Upcoming'}>
+                    {(view === 'today' ? todayTasks : upcomingTasks).map((task) =>
+                      renderTask(task.group, task)
+                    )}
+                  </div>
                 </div>
               )}
         </div>

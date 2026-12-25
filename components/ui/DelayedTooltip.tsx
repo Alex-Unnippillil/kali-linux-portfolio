@@ -27,6 +27,9 @@ const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 const DEFAULT_OFFSET = 8;
+// A newly focused item takes priority over a stationary pointer left on
+// another tile when a search filter changes.
+let dismissCurrent: (() => void) | null = null;
 
 const DelayedTooltip: React.FC<DelayedTooltipProps> = ({
   content,
@@ -45,19 +48,30 @@ const DelayedTooltip: React.FC<DelayedTooltipProps> = ({
     }
   }, []);
 
-  const show = useCallback(() => {
-    clearTimer();
-    timerRef.current = window.setTimeout(() => {
-      setVisible(true);
-    }, delay);
-  }, [clearTimer, delay]);
-
   const hide = useCallback(() => {
     clearTimer();
     setVisible(false);
   }, [clearTimer]);
 
-  useEffect(() => () => clearTimer(), [clearTimer]);
+  const show = useCallback(() => {
+    dismissCurrent?.();
+    dismissCurrent = hide;
+    timerRef.current = window.setTimeout(() => {
+      setVisible(true);
+    }, delay);
+  }, [hide, delay]);
+
+  useEffect(() => () => {
+    if (dismissCurrent === hide) dismissCurrent = null;
+    clearTimer();
+  }, [clearTimer, hide]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [visible, hide]);
 
   useIsomorphicLayoutEffect(() => {
     if (!visible || !triggerRef.current || !tooltipRef.current) {
