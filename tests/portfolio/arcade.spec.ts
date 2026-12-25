@@ -3,6 +3,46 @@ import { DEFAULT_DESKTOP_FOLDERS } from '../../data/desktopFolders';
 
 const folder = DEFAULT_DESKTOP_FOLDERS.find(group => group.id === 'desktop-folder-games')!;
 
+test('maximized arcade shows every game with its own cover from laptop to 4K', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/apps');
+  const catalog = page.locator('#app-grid a[data-app-id]');
+  const launcher = page.locator(`#app-grid a[data-app-id="${folder.id}"]`);
+  await expect(launcher).toBeVisible();
+  const titles = await catalog.evaluateAll(links => Object.fromEntries(links.map(link =>
+    [link.getAttribute('data-app-id'), link.getAttribute('aria-label')],
+  )));
+  const expected = Object.fromEntries(folder.items.map(id => [titles[id], `/games/arcade/${id}.webp`]));
+  await launcher.click();
+  const frame = page.locator(`[id="${folder.id}"][data-window-state]`);
+  const arcade = frame.getByRole('region', { name: folder.title });
+  await frame.getByRole('button', { name: 'Window maximize', exact: true }).click();
+  await expect(frame).toHaveAttribute('data-window-state', 'maximized');
+  const games = arcade.locator('button[title]');
+  await expect(games).toHaveCount(folder.items.length);
+  // The fallback icon is clickable too. Check each decoded image against the
+  // catalog name so swapped covers and unsuccessful downloads fail the check.
+  await expect.poll(() => games.evaluateAll(tiles => Object.fromEntries(tiles.map(tile => {
+    const img = tile.querySelector('img');
+    const ready = img?.complete && img.naturalWidth === 544 && img.naturalHeight === 320;
+    return [tile.getAttribute('title'), ready ? new URL(img.currentSrc).pathname : null];
+  })))).toEqual(expected);
+
+  for (const [width, height] of [[1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => arcade.evaluate(region => {
+      const bounds = region.getBoundingClientRect();
+      const top = region.querySelector('header')!.getBoundingClientRect().bottom;
+      if (bounds.width < window.innerWidth - 20) return ['Window still resizing'];
+      return Array.from(region.querySelectorAll('button[title]')).filter(tile => {
+        const box = tile.getBoundingClientRect();
+        return box.top < top - 1 || box.bottom > bounds.bottom + 1 ||
+          box.left < bounds.left - 1 || box.right > bounds.right + 1;
+      }).map(tile => tile.getAttribute('title'));
+    }), { message: `All covers in view at ${width} × ${height}` }).toEqual([]);
+  }
+});
+
 test('arcade filters and keyboard navigation open the selected game', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
