@@ -35,8 +35,8 @@ class MockRecorder {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getDisplayMedia.mockResolvedValue(new MockStream());
-  getUserMedia.mockResolvedValue({ getAudioTracks: () => [audioTrack] });
+  getDisplayMedia.mockReset().mockResolvedValue(new MockStream());
+  getUserMedia.mockReset().mockResolvedValue({ getAudioTracks: () => [audioTrack] });
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: { getDisplayMedia, getUserMedia },
@@ -87,8 +87,10 @@ it('releases all acquired tracks if recorder creation fails', async () => {
 it('explains a canceled permission prompt and leaves Start available', async () => {
   getDisplayMedia.mockRejectedValueOnce(new DOMException('Cancelled', 'NotAllowedError'));
   render(<ScreenRecorder />);
+  expect(screen.getByRole('button', { name: 'Start Recording' })).toBeVisible();
   start();
   expect(await screen.findByText(/screen sharing was canceled or denied/i)).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(/choose a screen or tab/i);
   expect(screen.getByRole('button', { name: 'Start Recording' })).toBeEnabled();
 });
 

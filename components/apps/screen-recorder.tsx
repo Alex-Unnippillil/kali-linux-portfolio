@@ -521,7 +521,8 @@ function ScreenRecorder() {
 
             {/* Main Content */}
             <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-8 gap-8">
-                <AnimatePresence mode="wait">
+                {/* Permission denial can resolve before the first animation frame. */}
+                <AnimatePresence mode="wait" initial={false}>
                     {status === 'idle' && (
                         <motion.div
                             initial={{ opacity: 0, y: 20 }}
@@ -559,7 +560,7 @@ function ScreenRecorder() {
                             </motion.button>
 
                             {recordingUnavailableMessage && <p className="text-yellow-300 text-xs">{recordingUnavailableMessage}</p>}
-                            {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
+                            {error && <p role="alert" className="text-red-400 text-xs mt-2">{error}</p>}
                             {saveMessage && <p className="text-emerald-300 text-xs">{saveMessage}</p>}
 
                             {renderRecentRecordings()}
