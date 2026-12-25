@@ -728,6 +728,7 @@ const Hangman = ({ windowMeta } = {}) => {
 
   return (
     <div className="hangman h-full w-full overflow-auto text-[var(--kali-text)]">
+      <div className="stage">
       <div className="toolbar flex flex-wrap items-center gap-2 p-2 border-b border-[color:var(--kali-border)] bg-[var(--kali-surface)]">
         <label className="flex items-center gap-2">
           <span className="text-xs uppercase tracking-wide text-[var(--kali-text-muted)]">
@@ -1140,6 +1141,7 @@ const Hangman = ({ windowMeta } = {}) => {
           </div>
         </div>
       )}
+      </div>
       <style jsx>{`
         .hangman { container: hangman / size; background: radial-gradient(circle at 30% 0,#233e67,#101d35 68%); color: #eef6ff; }
         .toolbar { justify-content: center; gap: 6px; background: #101c31; }
@@ -1174,6 +1176,21 @@ const Hangman = ({ windowMeta } = {}) => {
         @container hangman (min-width: 580px) {
           .round { grid-template-columns: minmax(208px, min(43cqw,425px)) minmax(300px, 475px); min-height: calc(100cqh - 108px); }
           .letters { grid-template-columns: repeat(9,minmax(0,1fr)); }
+        }
+        @container hangman (min-width: 500px) and (max-height: 350px) {
+          .stage { display: flex; flex-direction: column; }
+          .toolbar { padding: 5px; gap: 4px; }
+          .toolbar label span { display: none; }
+          .toolbar button, .toolbar select { padding: 4px 7px; min-height: 31px; }
+          .feedback, .metrics { order: 1; }
+          .welcome { grid-template-columns: 35% 60%; justify-content: center; padding: 10px; }
+          .welcome svg { grid-area: 1 / 1 / 4 / 2; align-self: center; }
+          .welcome h2 { font-size: 24px; }
+          .round { grid-template-columns: minmax(166px,min(39cqw,148cqh - 88px)) minmax(280px,425px);
+            gap: 5px; align-items: start; padding-block: 6px; }
+          .keypad > div > div:first-child { padding: 3px; }
+          .letters { grid-template-columns: repeat(9,minmax(0,1fr)); gap: 4px; margin-top: 6px; }
+          .letters button { padding: 3px; min-height: clamp(27px,14cqh,39px); }
         }
         @container hangman (max-width: 610px) {
           .toolbar label span { display: none; }

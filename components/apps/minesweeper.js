@@ -1567,6 +1567,11 @@ const Minesweeper = ({ windowMeta } = {}) => {
             }
             .board { position: sticky; top: 12px; }
           }
+          @container mines (min-width: 460px) and (max-height: 300px) {
+            .sweeper { grid-template-columns: clamp(146px,100cqh - 16px,46cqw) minmax(212px,370px); padding: 8px; gap: 6px 12px;
+              grid-template-areas: "field stats" "field levels" "field actions" "field message" "field seeds" "field scores"; }
+            .board { position: sticky; top: 8px; }
+          }
         `}</style>
       </div>
     </GameLayout>

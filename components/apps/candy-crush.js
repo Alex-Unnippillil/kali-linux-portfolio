@@ -1170,6 +1170,13 @@ const CandyCrush = ({ windowMeta } = {}) => {
           .play-area { grid-template-columns: minmax(240px,min(53cqw,max(240px,100cqh - 95px),540px)) minmax(252px,350px); }
           .field { position: sticky; top: 0; }
         }
+        @container prism (min-width: 480px) and (max-height: 345px) {
+          .scroll-area { padding: 7px; }
+          .play-area { order: -1; grid-template-columns: clamp(160px,100cqh - 16px,46cqw) minmax(230px,405px); }
+          .field { position: sticky; top: 0; }
+          .field > div { padding: 3px; }
+          .panel { gap: 4px; }
+        }
         @media (prefers-reduced-motion: no-preference) {
           [role=group] :global(button svg) { animation: settle .23s ease-out; }
           [role=group] :global(button[data-hint] svg) { animation: highlight .45s ease-in-out alternate 3; }

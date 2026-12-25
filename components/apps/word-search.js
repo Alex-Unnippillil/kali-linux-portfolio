@@ -998,6 +998,11 @@ const WordSearch = ({ windowMeta } = {}) => {
           .search-layout { grid-template-columns: minmax(270px, min(56cqw, max(270px, 92cqh), 620px)) minmax(212px,320px); justify-content: center; }
           .board { width: 100%; position: sticky; top: 10px; }
         }
+        @container search (min-width: 460px) and (max-height: 310px) {
+          .search-layout { padding: 8px; grid-template-columns: clamp(146px,100cqh - 16px,46cqw) minmax(210px,370px); justify-content: center; }
+          .board { width: 100%; position: sticky; top: 8px; }
+          .letters button { font-size: clamp(11px,6.7cqh,16px); min-width: 0; min-height: 0; width: 100%; height: 100%; }
+        }
         @media (prefers-reduced-motion: no-preference) {
           .letters button { transition: background-color .14s ease; }
           .letters button[data-state=found] { animation: pop .16s ease-out; }

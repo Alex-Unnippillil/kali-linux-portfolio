@@ -639,6 +639,12 @@ const Nonogram = ({ windowMeta } = {}) => {
           .play { grid-template-columns: minmax(270px, min(56cqw, max(270px, 90cqh), 480px)) minmax(214px, 282px); }
           canvas { width: 100%; }
         }
+        @container nonogram (min-width: 460px) and (max-height: 325px) {
+          .play { grid-template-columns: clamp(146px,100cqh - 16px,46cqw) minmax(208px,345px); padding: 8px; align-items: start; }
+          canvas { width: 100%; position: sticky; top: 8px; }
+          .rules { margin: 5px 0; }
+          button { min-height: 32px; }
+        }
       `}</style>
     </div>
   );

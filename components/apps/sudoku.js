@@ -1109,6 +1109,16 @@ const Sudoku = ({ windowMeta } = {}) => {
           .playfield { flex: 0 0 clamp(224px, min(100cqw - 286px, 100cqh - 100px), 540px); }
           aside { max-width: 360px; }
         }
+        @container sudoku (min-width: 490px) and (max-height: 305px) {
+          .sudoku > div + div > div { display: grid; grid-template-columns: clamp(158px,100cqh - 24px,46cqw) minmax(218px,395px);
+            justify-content: center; align-items: start; }
+          .tabletop { display: contents; }
+          .toolbar { grid-column: 2; }
+          .toolbar label span { display: none; }
+          .playfield { grid-area: 1 / 1 / 3 / 2; position: sticky; top: 10px; }
+          aside { max-width: 100%; grid-column: 2; }
+          .pad { order: -1; }
+        }
         @container sudoku (max-height: 440px) {
           .sudoku > div + div, .sudoku > div + div > div { padding: 5px; gap: 5px; }
           aside { padding: 6px; gap: 4px; }

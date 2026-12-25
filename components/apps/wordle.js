@@ -994,6 +994,13 @@ const Wordle = ({ windowMeta } = {}) => {
           .play { grid-template-columns: minmax(175px, 42fr) minmax(295px, 58fr); align-items: center; }
           [role="grid"] { width: min(100%, max(170px, 100cqh * .61), 315px); }
         }
+        @container daily-grid (min-width: 490px) and (max-height: 350px) {
+          .game { padding: 7px 10px; display: flex; flex-direction: column; }
+          .play { grid-template-columns: minmax(125px,36fr) minmax(292px,64fr); order: -1; align-items: start; }
+          [role="grid"] { width: min(100%, max(115px, 100cqh * .75)); position: sticky; top: 8px; }
+          .feedback { margin-bottom: 4px; }
+          .keyboard :global(button) { height: clamp(27px,16cqh,38px); }
+        }
         @media (prefers-reduced-motion: no-preference) {
           .play :global([role="gridcell"][data-state="filled"]) { animation: letter-in .14s ease-out; }
           .play :global([role="gridcell"]:is([data-state="correct"],[data-state="present"],[data-state="absent"])) { animation: reveal .25s ease-out; }

@@ -887,6 +887,13 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }
         @container memory (min-width: 560px) and (max-width: 939px) {
           .memory-board { grid-template-columns: minmax(254px,min(53cqw,max(255px,100cqh - 65px),540px)) minmax(230px,330px); justify-content: center; }
         }
+        @container memory (min-width: 460px) and (max-height: 335px) {
+          .memory-board, .memory-board:only-child { grid-template-columns: clamp(132px,100cqh - 56px,46cqw) minmax(205px,402px);
+            justify-content: center; align-items: start; }
+          .deck { position: sticky; top: 6px; }
+          .deck button { min-height: 0; min-width: 0; }
+          .settings { gap: 4px; }
+        }
         @container memory (min-width: 940px) {
           .memory-board:only-child { grid-template-columns: minmax(310px,min(54cqw,max(310px,100cqh - 65px),600px)) minmax(270px,360px); justify-content: center; }
         }
@@ -1053,6 +1060,9 @@ const Memory = ({ windowMeta } = {}) => {
           .tools button:nth-child(2) { color: #081931; background: #81daf7; }
           .tools button:hover { filter: brightness(1.18); }
           .guide { font-size: 13px; color: #b3cae1; margin: 10px 10px 16px; }
+          @container memory (min-width: 460px) and (max-height: 335px) {
+            .tools { margin: 5px auto; }
+          }
           @container memory (min-width: 940px) {
             .players[data-double] { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
           }

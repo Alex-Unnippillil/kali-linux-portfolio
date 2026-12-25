@@ -1463,6 +1463,7 @@ const Sokoban: React.FC<SokobanProps> = ({ getDailySeed, windowMeta }) => {
         </div>
       )}
       <style jsx>{`
+        :global(#application-content) > .warehouse { height: 100dvh; }
         .warehouse { container: warehouse / size; position: relative; color: #e9f5ff;
           background: radial-gradient(ellipse at 50% 25%,#1d4053,#0c1b2c 75%); }
         .layout { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 10px; }
@@ -1511,6 +1512,14 @@ const Sokoban: React.FC<SokobanProps> = ({ getDailySeed, windowMeta }) => {
         .dialog-layer .font-bold { color: #82efca; font-size: 21px; }
         @container warehouse (min-width: 660px) {
           .stage { height: clamp(172px,100cqh - 217px,590px); }
+        }
+        @container warehouse (min-width: 500px) and (max-height: 410px) {
+          .layout { display: grid; grid-template-columns: minmax(200px,51fr) minmax(230px,49fr);
+            align-content: start; align-items: start; padding: 6px; }
+          .layout > :not(.stage) { grid-column: 2; }
+          .stage { grid-area: 1 / 1 / 10 / 2; height: calc(100cqh - 12px); position: sticky; top: 6px; }
+          .tools, .stats { grid-column: 2; }
+          .tools select { max-width: 140px; }
         }
         @media (prefers-reduced-motion: reduce) {
           .stage [role=group] > div { animation: none; transition: none; }

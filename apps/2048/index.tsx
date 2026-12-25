@@ -1,19 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { logEvent } from '../../utils/analytics';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { getDailySeed } from '../../utils/dailySeed';
+import { boardsEqual, moveDown, moveLeft, moveRight, moveUp } from '../games/_2048/logic';
 
 const SIZE = 4;
+const directions = { ArrowLeft: moveLeft, ArrowRight: moveRight, ArrowUp: moveUp, ArrowDown: moveDown };
+type Direction = keyof typeof directions;
+type Frame = { board: number[][]; score: number; seed: number };
+type Replay = { date: string; moves: string[]; boardType: 'classic' | 'hex'; hard: boolean };
 
 // simple seeded PRNG
-const mulberry32 = (seed: number) => () => {
+const mulberry32 = (seed: number) => Object.assign(() => {
   let t = (seed += 0x6d2b79f5);
   t = Math.imul(t ^ (t >>> 15), t | 1);
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
+}, { snapshot: () => seed });
 
 // convert string seed to 32-bit number
 const hashSeed = (str: string): number => {
@@ -23,67 +28,6 @@ const hashSeed = (str: string): number => {
   }
   return h >>> 0;
 };
-
-const slideRowLeft = (row: number[]) => {
-  const arr = row.filter((n) => n !== 0);
-  const merges: number[] = [];
-  for (let i = 0; i < arr.length - 1; i += 1) {
-    if (arr[i] === arr[i + 1]) {
-      arr[i] *= 2;
-      arr[i + 1] = 0;
-      merges.push(i);
-    }
-  }
-  const newRow = arr.filter((n) => n !== 0);
-  while (newRow.length < SIZE) newRow.push(0);
-  return { row: newRow, merges };
-};
-
-const transpose = (board: number[][]) => board[0].map((_, c) => board.map((row) => row[c]));
-
-const moveBoard = (
-  board: number[][],
-  direction: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'
-) => {
-  const merges: string[] = [];
-  if (direction === 'ArrowLeft') {
-    const next = board.map((row, rIdx) => {
-      const { row: newRow, merges: rowMerges } = slideRowLeft(row);
-      rowMerges.forEach((colIdx) => merges.push(`${rIdx}-${colIdx}`));
-      return newRow;
-    });
-    return { board: next, merges };
-  }
-  if (direction === 'ArrowRight') {
-    const next = board.map((row, rIdx) => {
-      const reversed = [...row].reverse();
-      const { row: newRow, merges: rowMerges } = slideRowLeft(reversed);
-      rowMerges.forEach((colIdx) => merges.push(`${rIdx}-${SIZE - 1 - colIdx}`));
-      return [...newRow].reverse();
-    });
-    return { board: next, merges };
-  }
-  if (direction === 'ArrowUp') {
-    const transposed = transpose(board);
-    const moved = transposed.map((row, colIdx) => {
-      const { row: newRow, merges: rowMerges } = slideRowLeft(row);
-      rowMerges.forEach((rowIdx) => merges.push(`${rowIdx}-${colIdx}`));
-      return newRow;
-    });
-    return { board: transpose(moved), merges };
-  }
-  const transposed = transpose(board);
-  const moved = transposed.map((row, colIdx) => {
-    const reversed = [...row].reverse();
-    const { row: newRow, merges: rowMerges } = slideRowLeft(reversed);
-    rowMerges.forEach((rowIdx) => merges.push(`${SIZE - 1 - rowIdx}-${colIdx}`));
-    return [...newRow].reverse();
-  });
-  return { board: transpose(moved), merges };
-};
-
-const boardsEqual = (a: number[][], b: number[][]) =>
-  a.every((row, r) => row.every((cell, c) => cell === b[r][c]));
 
 const hasMoves = (board: number[][]) => {
   for (let r = 0; r < SIZE; r += 1) {
@@ -116,26 +60,27 @@ const addRandomTile = (b: number[][], rand: () => number): [number, number] | nu
 };
 
 const tileColors: Record<number, string> = {
-  2: 'bg-[color:color-mix(in_srgb,var(--kali-panel)_92%,var(--kali-control)_8%)] text-[var(--kali-text)]',
-  4: 'bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,var(--kali-control)_12%)] text-[var(--kali-text)]',
-  8: 'bg-[color:color-mix(in_srgb,var(--color-warning)_45%,var(--kali-panel))] text-[var(--kali-text)]',
-  16: 'bg-[color:color-mix(in_srgb,var(--color-warning)_55%,var(--kali-panel))] text-[var(--kali-text)]',
-  32: 'bg-[color:color-mix(in_srgb,var(--color-warning)_65%,var(--kali-panel))] text-[var(--kali-text)]',
-  64: 'bg-[color:color-mix(in_srgb,var(--color-warning)_75%,var(--kali-panel))] text-[var(--kali-text)]',
-  128: 'bg-[color:color-mix(in_srgb,var(--color-info)_55%,var(--kali-panel))] text-[var(--kali-text)]',
-  256: 'bg-[color:color-mix(in_srgb,var(--color-info)_65%,var(--kali-panel))] text-[var(--kali-text)]',
-  512: 'bg-[color:color-mix(in_srgb,var(--color-info)_75%,var(--kali-panel))] text-[var(--kali-text)]',
-  1024: 'bg-[color:color-mix(in_srgb,var(--game-color-success)_60%,var(--kali-panel))] text-[var(--kali-text)]',
-  2048: 'bg-[color:color-mix(in_srgb,var(--game-color-success)_72%,var(--kali-panel))] text-[var(--kali-text)]',
-  4096: 'bg-[color:color-mix(in_srgb,var(--color-control-accent)_75%,var(--kali-panel))] text-[var(--kali-text)]',
+  2: 'bg-amber-200 text-slate-950',
+  4: 'bg-amber-300 text-slate-950',
+  8: 'bg-orange-400 text-slate-950',
+  16: 'bg-rose-400 text-slate-950',
+  32: 'bg-rose-700 text-white',
+  64: 'bg-fuchsia-700 text-white',
+  128: 'bg-indigo-600 text-white',
+  256: 'bg-sky-600 text-white',
+  512: 'bg-cyan-300 text-slate-950',
+  1024: 'bg-teal-300 text-slate-950',
+  2048: 'bg-emerald-300 text-slate-950',
+  4096: 'bg-lime-200 text-slate-950',
 };
 
 const DB_NAME = '2048';
 const STORE_NAME = 'replays';
 
-const saveReplay = (replay: any) => {
-  if (typeof indexedDB === 'undefined') return;
+const saveReplay = (replay: Replay): Promise<void> => new Promise((resolve, reject) => {
   const req = indexedDB.open(DB_NAME, 1);
+  req.onerror = () => reject(req.error);
+  req.onblocked = () => reject(new Error('Replay database is in use'));
   req.onupgradeneeded = () => {
     const db = req.result;
     if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -144,10 +89,18 @@ const saveReplay = (replay: any) => {
   };
   req.onsuccess = () => {
     const db = req.result;
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).add(replay);
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore(STORE_NAME).add(replay);
+    } catch (error) {
+      reject(error);
+    } finally {
+      db.close();
+    }
   };
-};
+});
 
 const Page2048 = () => {
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -159,13 +112,17 @@ const Page2048 = () => {
   );
   const [hard, setHard] = useState(false);
   const [timer, setTimer] = useState(3);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [currentScore, setCurrentScore] = useState(0);
+  const [replayWarning, setReplayWarning] = useState(false);
+  const [ready, setReady] = useState(false);
+  const submitted = useRef(false);
+  const start = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [moves, setMoves] = useState<string[]>([]);
   const [highest, setHighest] = useState(0);
   const [boardType, setBoardType] = useState<'classic' | 'hex'>('classic');
   const [won, setWon] = useState(false);
   const [lost, setLost] = useState(false);
-  const [history, setHistory] = useState<number[][][]>([]);
+  const [history, setHistory] = useState<Frame[]>([]);
   const [mergeHighlights, setMergeHighlights] = useState<string[]>([]);
   const mergeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [spawnHighlight, setSpawnHighlight] = useState<string | null>(null);
@@ -174,7 +131,7 @@ const Page2048 = () => {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const seedStr = await getDailySeed('2048');
+      const seedStr = await getDailySeed('2048').catch(() => new Date().toISOString().slice(0,10));
       const seed = hashSeed(seedStr);
       const rand = mulberry32(seed);
       const b = Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
@@ -182,6 +139,8 @@ const Page2048 = () => {
       addRandomTile(b, rand);
       if (!mounted) return;
       setBoard(b);
+      setHighest(checkHighest(b));
+      setReady(true);
       rngRef.current = rand;
       seedRef.current = seed;
     })();
@@ -190,36 +149,28 @@ const Page2048 = () => {
     };
   }, []);
 
-  const resetTimer = useCallback(() => {
-    if (!hard) return;
-    setTimer(3);
-  }, [hard]);
-
   useEffect(() => {
-    if (!hard) return;
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimer((t) => {
-        if (t <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          setLost(true);
-          saveReplay({ date: new Date().toISOString(), moves, boardType, hard });
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
+    if (!ready || !hard || won || lost) return;
+    // Only a valid move, undo or restart gives a fresh three seconds.
+    const tick = setInterval(() => setTimer(t => Math.max(0, t - 1)), 1000);
+    const deadline = setTimeout(() => {
+      setTimer(0);
+      setLost(true);
+    }, 3000);
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      clearInterval(tick);
+      clearTimeout(deadline);
     };
-  }, [hard, moves, boardType]);
+  }, [hard, moves, ready, won, lost]);
 
   const handleMove = useCallback(
-    (dir: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => {
-      if (won || lost) return;
-      const { board: moved, merges } = moveBoard(board, dir);
-      if (!moved || boardsEqual(board, moved)) return;
-      setHistory((h) => [...h, board.map((row) => [...row])]);
+    (dir: Direction) => {
+      if (won || lost || !ready) return;
+      const { board: moved, merges, score } = directions[dir](board);
+      if (boardsEqual(board, moved)) return;
+      const previous = { board, score: currentScore, seed: rngRef.current.snapshot() };
+      setHistory(h => [...h, previous]);
+      setCurrentScore(currentScore + score);
       const spawn = addRandomTile(moved, rngRef.current);
       const newHighest = checkHighest(moved);
       if ((newHighest === 2048 || newHighest === 4096) && newHighest > highest) {
@@ -232,7 +183,7 @@ const Page2048 = () => {
         clearTimeout(mergeTimeoutRef.current);
         mergeTimeoutRef.current = null;
       }
-      setMergeHighlights(merges);
+      setMergeHighlights(merges.map(([r, c]) => r + '-' + c));
       mergeTimeoutRef.current = setTimeout(
         () => setMergeHighlights([]),
         prefersReducedMotion ? 600 : 350
@@ -248,38 +199,37 @@ const Page2048 = () => {
           prefersReducedMotion ? 600 : 350
         );
       }
-      resetTimer();
-      if (newHighest >= 2048) setWon(true);
+      setTimer(3);
+      if (newHighest === 2048 && highest < 2048) setWon(true);
       else if (!hasMoves(moved)) setLost(true);
     },
-    [board, won, lost, highest, boardType, resetTimer, prefersReducedMotion]
+    [board, won, lost, ready, highest, boardType, currentScore, prefersReducedMotion]
   );
 
+  const clearHighlights = useCallback(() => {
+    if (mergeTimeoutRef.current) clearTimeout(mergeTimeoutRef.current);
+    if (spawnTimeoutRef.current) clearTimeout(spawnTimeoutRef.current);
+    setMergeHighlights([]);
+    setSpawnHighlight(null);
+  }, []);
+
   const handleUndo = useCallback(() => {
-    setHistory((h) => {
-      if (!h.length) return h;
-      const prev = h[h.length - 1];
-      setBoard(prev.map((row) => [...row]));
-      setMoves((m) => m.slice(0, -1));
-      setHighest(checkHighest(prev));
-      setWon(false);
-      setLost(false);
-      if (mergeTimeoutRef.current) {
-        clearTimeout(mergeTimeoutRef.current);
-        mergeTimeoutRef.current = null;
-      }
-      setMergeHighlights([]);
-      if (spawnTimeoutRef.current) {
-        clearTimeout(spawnTimeoutRef.current);
-        spawnTimeoutRef.current = null;
-      }
-      setSpawnHighlight(null);
-      resetTimer();
-      return h.slice(0, -1);
-    });
-  }, [resetTimer]);
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    rngRef.current = mulberry32(previous.seed);
+    setBoard(previous.board);
+    setCurrentScore(previous.score);
+    setHistory(h => h.slice(0, -1));
+    setMoves(m => m.slice(0, -1));
+    setHighest(checkHighest(previous.board));
+    setWon(false);
+    setLost(false);
+    setTimer(3);
+    clearHighlights();
+  }, [history, clearHighlights]);
 
   const restart = useCallback(() => {
+    if (!ready) return;
     const rand = mulberry32(seedRef.current);
     rngRef.current = rand;
     const b = Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
@@ -290,24 +240,19 @@ const Page2048 = () => {
     setHistory([]);
     setWon(false);
     setLost(false);
-    setHighest(0);
-    if (mergeTimeoutRef.current) {
-      clearTimeout(mergeTimeoutRef.current);
-      mergeTimeoutRef.current = null;
-    }
-    setMergeHighlights([]);
-    if (spawnTimeoutRef.current) {
-      clearTimeout(spawnTimeoutRef.current);
-      spawnTimeoutRef.current = null;
-    }
-    setSpawnHighlight(null);
-    resetTimer();
-  }, [resetTimer]);
+    setHighest(checkHighest(b));
+    setCurrentScore(0);
+    setTimer(3);
+    clearHighlights();
+  }, [ready, clearHighlights]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-        handleMove(e.key as any);
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return;
+      if (e.target instanceof HTMLElement && e.target.closest('select, textarea, [contenteditable=true], input:not([type=checkbox])')) return;
+      if (Object.prototype.hasOwnProperty.call(directions, e.key)) {
+        e.preventDefault();
+        handleMove(e.key as Direction);
         return;
       }
       if (e.key === 'r' || e.key === 'R') {
@@ -326,7 +271,9 @@ const Page2048 = () => {
 
   const close = () => {
     if (typeof document !== 'undefined') {
-      document.getElementById('close-2048')?.click();
+      const button = document.getElementById('close-2048');
+      if (button) button.click();
+      else window.location.assign('/');
     }
   };
 
@@ -344,11 +291,6 @@ const Page2048 = () => {
       spawnTimeoutRef.current = null;
     },
     []
-  );
-
-  const currentScore = useMemo(
-    () => board.flat().reduce((sum, tile) => sum + tile, 0),
-    [board]
   );
 
   const renderTileStyles = (key: string, hasValue: boolean) => {
@@ -377,12 +319,17 @@ const Page2048 = () => {
       .join(' ');
   };
 
-  // Layout readability audit: split the header into a metrics stack and action tray, widened grid gaps,
-  // and promoted status banners into high-contrast cards using Tailwind spacing tokens (gap-3, px-3, py-2).
-
   useEffect(() => {
-    if (won || lost) {
-      saveReplay({ date: new Date().toISOString(), moves, boardType, hard });
+    if (!won && !lost) {
+      submitted.current = false;
+      setReplayWarning(false);
+      return;
+    }
+    if (submitted.current) return;
+    submitted.current = true;
+    void saveReplay({ date: new Date().toISOString(), moves, boardType, hard })
+      .catch(() => setReplayWarning(true));
+    if (process.env.NEXT_PUBLIC_STATIC_EXPORT !== 'true' && process.env.NEXT_PUBLIC_SUPABASE_URL) {
       fetch('/api/leaderboard/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -398,23 +345,23 @@ const Page2048 = () => {
   }, [won, lost, moves, boardType, hard, highest]);
 
   return (
-    <div className="h-full w-full overflow-auto bg-[var(--kali-bg)] text-[var(--kali-text)]">
-      <main className="mx-auto flex h-full max-w-3xl flex-col gap-6 p-6">
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="daily w-full overflow-auto">
+      <main>
+        <header>
           <div className="space-y-1">
             <h1 className="text-3xl font-semibold tracking-tight text-[var(--kali-text)]">2048</h1>
             <p className="text-sm text-[color:color-mix(in_srgb,var(--kali-text)_70%,transparent)]">
-              Merge tiles to hit 2048. Hard mode adds a countdown after each move.
+              Swipe or use arrow keys to merge equal tiles. Hard mode gives you three seconds per move.
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="stats flex gap-2">
             <div className="rounded-lg bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,transparent)] px-3 py-2 text-right">
               <div className="text-[0.65rem] uppercase tracking-[0.2em] text-[color:color-mix(in_srgb,var(--kali-text)_60%,transparent)]">Best Tile</div>
               <div className="text-lg font-semibold text-[var(--kali-text)]">{highest || 0}</div>
             </div>
             <div className="rounded-lg bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,transparent)] px-3 py-2 text-right">
               <div className="text-[0.65rem] uppercase tracking-[0.2em] text-[color:color-mix(in_srgb,var(--kali-text)_60%,transparent)]">Score</div>
-              <div className="text-lg font-semibold text-[var(--kali-text)]">{currentScore}</div>
+              <div className="text-lg font-semibold text-[var(--kali-text)]" data-testid="daily-score">{currentScore}</div>
             </div>
             <div className="rounded-lg bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,transparent)] px-3 py-2 text-right">
               <div className="text-[0.65rem] uppercase tracking-[0.2em] text-[color:color-mix(in_srgb,var(--kali-text)_60%,transparent)]">Moves</div>
@@ -437,6 +384,7 @@ const Page2048 = () => {
           </button>
           <button
             className="rounded-md bg-[color:color-mix(in_srgb,var(--kali-control)_24%,var(--kali-panel))] px-4 py-2 text-sm font-medium text-[var(--kali-text)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--kali-control)_32%,var(--kali-panel))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
+            disabled={!history.length}
             onClick={handleUndo}
           >
             Undo
@@ -445,7 +393,7 @@ const Page2048 = () => {
             <input
               type="checkbox"
               checked={hard}
-              onChange={(e) => setHard(e.target.checked)}
+              onChange={(e) => { setTimer(3); setHard(e.target.checked); }}
               className="h-4 w-4 rounded border-[color:color-mix(in_srgb,var(--kali-control)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_65%,transparent)] text-[color:var(--color-control-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
               id="hard-mode-toggle"
               aria-label="Enable hard mode"
@@ -457,7 +405,7 @@ const Page2048 = () => {
           <select
             className="rounded-md border border-[color:color-mix(in_srgb,var(--kali-control)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_85%,transparent)] px-3 py-2 text-sm font-medium text-[var(--kali-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
             value={boardType}
-            onChange={(e) => setBoardType(e.target.value as any)}
+            onChange={(e) => setBoardType(e.target.value === 'hex' ? 'hex' : 'classic')}
             aria-label="Tile notation"
           >
             <option value="classic">Classic</option>
@@ -472,7 +420,22 @@ const Page2048 = () => {
         </section>
         <section
           aria-label="2048 board"
-          className="mx-auto w-full max-w-lg rounded-2xl bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent)] p-3 shadow-inner"
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            start.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+          }}
+          onPointerCancel={() => { start.current = null; }}
+          onPointerUp={event => {
+            if (event.pointerId !== start.current?.pointerId) return;
+            const dx = event.clientX - start.current.x;
+            const dy = event.clientY - start.current.y;
+            start.current = null;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+            if (Math.abs(dx) > Math.abs(dy)) handleMove(dx > 0 ? 'ArrowRight' : 'ArrowLeft');
+            else handleMove(dy > 0 ? 'ArrowDown' : 'ArrowUp');
+          }}
+          className="board"
         >
           <div className="grid grid-cols-4 gap-3">
             {board.map((row, rIdx) =>
@@ -487,6 +450,7 @@ const Page2048 = () => {
                     }`}
                   >
                     <div
+                      data-value={cell}
                       className={`${tileClassName} ${
                         cell
                           ? tileColors[cell] ||
@@ -513,11 +477,46 @@ const Page2048 = () => {
             aria-live="polite"
           >
             {won
-              ? 'You win! Keep playing to chase a higher tile.'
+              ? 'You reached 2048!'
               : 'Game over. Restart to try the daily board again.'}
+            {won && hasMoves(board) && <button type="button" onClick={() => { setWon(false); setTimer(3); }}>Continue</button>}
+            {replayWarning && <p>Replay storage is unavailable on this device.</p>}
           </div>
         )}
       </main>
+      <style jsx>{`
+        .daily { height: 100dvh; container: daily / size; color: #ecf8ff;
+          background: radial-gradient(ellipse at 26% 0, #183350, #081526 76%); }
+        main { display: grid; gap: 14px; align-content: center; justify-content: center;
+          grid-template-columns: minmax(0,480px); min-height: 100%; padding: 12px; }
+        header p { font-size: 15px; color: #bdd3e8; }
+        .stats { margin-top: 14px; }
+        .stats > div { background: #102238; flex: 1; text-align: center; padding: 6px; }
+        .stats > div > div:first-child { letter-spacing: normal; color: #bed4e8; }
+        .stats > div > div:last-child { color: #a6f7de; }
+        .board { border-radius: 18px; padding: 9px; container-type: inline-size; touch-action: none; user-select: none;
+          width: 100%; background: #0b1b30; border: 1px solid #3c536b; box-shadow: 0 9px 28px #020c19; }
+        .board > div { gap: clamp(5px,2.6cqw,11px); }
+        .board > div > div { padding: 0; background: #19304a; }
+        .board [data-value] { font: 750 7cqw system-ui; border-radius: 15%; letter-spacing: -.04em;
+          box-shadow: inset 0 2px #ffffff40,inset 0 -4px #03152b24,0 2px 0 #020c19; }
+        .board [data-value="0"] { background: transparent; box-shadow: inset 0 3px 7px #07182a99; }
+        button, select, section > div.flex { background: #223c59; border: 1px solid #3a5979; border-radius: 9px;
+          color: #ecf8ff; padding: 7px 9px; font-size: 14px; flex: 1 0 auto; }
+        button:first-child, [role=status] button { background: #ffd775; color: #211706; font-weight: 600; }
+        button:enabled:hover { filter: brightness(1.15); }
+        button:disabled { opacity: .55; }
+        [role=status] { grid-row: 2; border-color: #45637f; background: #102238; color: #f1f6ff; }
+        [role=status] button { margin-left: 8px; }
+        @container daily (min-width: 632px) {
+          main { grid-template-columns: min(53cqw, max(200px,100cqh - 28px), 520px) minmax(230px,362px);
+            grid-template-rows: 1fr auto auto 1fr; gap: 0 18px; }
+          header { grid-area: 2/2; }
+          section:first-of-type { grid-area: 3/2; margin-top: 14px; }
+          .board { grid-area: 1/1/6/2; align-self: center; }
+          [role=status] { grid-area: 4/2; margin-top: 12px; align-self: start; }
+        }
+      `}</style>
     </div>
   );
 };

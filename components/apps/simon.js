@@ -924,6 +924,11 @@ const Simon = ({ windowMeta } = {}) => {
             .instrument { grid-template-columns: minmax(242px,min(53cqw,max(230px,100cqh - 42px),510px)) minmax(205px,320px); }
             .bezel { width: 100%; }
           }
+          @container simon (min-width: 440px) and (max-height: 300px) {
+            .instrument { grid-template-columns: clamp(132px,100cqh - 20px,46cqw) minmax(198px,355px); padding: 10px; align-items: start; }
+            .bezel { width: 100%; position: sticky; top: 10px; }
+            .actions button { min-height: 36px; padding-block: 4px; }
+          }
           @media (prefers-reduced-motion: reduce) {
             .pads button, .pads button:before { transition: none; }
           }

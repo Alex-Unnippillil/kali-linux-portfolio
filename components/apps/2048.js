@@ -952,6 +952,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   return (
     <GameLayout gameId="2048" score={frame.score} highScore={highScore} isFocused={isFocused}
       onOverlayChange={setOverlayOpen} recorder={recorder}>
+      <div className="tile-shell h-full">
       <GameShell
         game="2048"
         speedLabel="Demo speed"
@@ -1138,7 +1139,9 @@ const Game2048 = ({ windowMeta } = {}) => {
             </div>
           )}
         </div>
+      </GameShell>
         <style jsx>{`
+          .tile-shell { container: tiles / size; }
           .tile-game { background: radial-gradient(ellipse at 26% 0,#183350,#081526 76%); }
           .tile-board { border-radius: 19px; padding: 10px; background: #0b1b30; border: 1px solid #3c536b; }
           .tile-board [role=grid], .tile-board [role=row] { gap: clamp(4px,2.7cqw,10px); }
@@ -1161,11 +1164,24 @@ const Game2048 = ({ windowMeta } = {}) => {
           .metrics :global(.run-tools button:enabled:hover) { filter: brightness(1.18); }
           .metrics :global(.run-tools div) { grid-column: 1/-1; }
           .metrics :global(.run-tools div:empty) { display: none; }
+          @container tiles (min-width: 560px) and (max-height: 335px) {
+            .tile-shell :global(.game-shell) { display: grid; grid-template-columns: minmax(0,1fr) 139px; grid-template-rows: 100%; }
+            .tile-shell :global([aria-label="Game controls"]) { grid-area: 1/2; align-content: start; gap: 4px; padding: 5px; overflow: auto; }
+            .tile-shell :global([aria-label="Game controls"] label) { font-size: 12px; flex-wrap: wrap; }
+            .tile-shell :global(.game-shell > div:last-of-type) { grid-area: 1/1; overflow: auto; }
+            .tile-shell :global(.game-settings), .tile-shell :global(.game-shell > p) { grid-area: 1/1; z-index: 2; overflow: auto; background: #112237; }
+            .tile-game { padding: 5px; gap: 7px; }
+            .tile-game > .order-1 { flex: 0 0 clamp(154px,min(41cqw,100cqh - 12px),318px); position: sticky; top: 6px; }
+            .tile-board { padding: 5px; border-radius: 12px; }
+            .metrics { padding: 6px; }
+            .metrics > .grid { gap: 4px; }
+            .metrics :global(.run-tools button) { padding: 4px; }
+          }
           @media (prefers-reduced-motion: reduce) {
             .tile-game [role=gridcell], .tile-game .merge-ripple { animation: none; transition: none; }
           }
         `}</style>
-      </GameShell>
+      </div>
     </GameLayout>
   );
 };
