@@ -1,9 +1,14 @@
 import { test, expect, type Locator } from '@playwright/test';
+import { DEFAULT_DESKTOP_FOLDERS } from '../data/desktopFolders';
+import { utilityWorkflows } from './utility-workflows';
+import { gameWorkflows } from './game-workflows';
 
 const button = (frame: Locator, name: string | RegExp) =>
   frame.getByRole('button', { name, exact: typeof name === 'string' });
 
 const scenarios: Record<string, (frame: Locator) => Promise<void>> = {
+  ...gameWorkflows,
+  ...utilityWorkflows,
   'desktop-folder-workspace': async frame => {
     await button(frame, 'Notepad').click();
     await expect(frame.page().getByLabel('Note content')).toBeVisible();
@@ -234,6 +239,11 @@ for (const id of ['wireshark', 'metasploit', 'nmap-nse', 'hashcat', 'john']) {
     await expect(button(frame, 'About this tool')).toHaveAttribute('aria-expanded', 'false');
   };
 }
+
+test('each registered launch target has an interaction scenario', () => {
+  const targets = DEFAULT_DESKTOP_FOLDERS.flatMap(({ id, items }) => [id, ...items]);
+  expect(Object.keys(scenarios).sort()).toEqual(targets.sort());
+});
 
 for (const [id, interact] of Object.entries(scenarios)) {
   test(`desktop workflow for ${id}`, async ({ page }) => {
