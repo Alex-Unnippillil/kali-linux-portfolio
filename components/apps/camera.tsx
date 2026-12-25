@@ -110,6 +110,10 @@ const CameraApp = () => {
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const requestIdRef = useRef(0);
+  const mounted = useRef(true);
+  const galleryRevision = useRef(0);
+  const pixelBuffer = useRef<HTMLCanvasElement | null>(null);
+  const effectsStream = useRef<MediaStream | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -119,17 +123,19 @@ const CameraApp = () => {
   const sessionUrlRef = useRef<string[]>([]);
 
   const [status, setStatus] = useState<CameraStatus>('idle');
-  const [mode] = useState<CaptureMode>('photo');
+  const [mode, setMode] = useState<CaptureMode>('photo');
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDevice, setSelectedDevice] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
-  const [isPreviewMirrored] = useState(true);
-  const [mirrorSelfieCapture] = useState(false);
-  const timerOption: TimerOption = 0;
+  const [isPreviewMirrored, setPreviewMirrored] = useState(true);
+  const [mirrorSelfieCapture, setMirrorSelfieCapture] = useState(false);
+  const [timerOption, setTimerOption] = useState<TimerOption>(0);
   const [countdown, setCountdown] = useState(0);
   const [sessionCaptures, setSessionCaptures] = useState<CaptureItem[]>([]);
   const [savedCaptures, setSavedCaptures] = useState<CaptureItem[]>([]);
-  const audioEnabled = false;
-  const recordWithEffects = true;
+  const [audioEnabled, setAudioEnabled] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [effect, setEffect] = useState<EffectMode>('none');
@@ -151,17 +157,32 @@ const CameraApp = () => {
   }, []);
 
   const stopStream = useCallback(() => {
+    requestIdRef.current += 1;
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+    setCountdown(0);
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    effectsStream.current?.getVideoTracks().forEach((track) => track.stop());
+    effectsStream.current = null;
     stopTracks(streamRef.current);
     streamRef.current = null;
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    // Reset the backing canvas so the last live frame is gone when sharing stops.
+    if (previewCanvasRef.current) previewCanvasRef.current.width = 0;
     setStatus('idle');
   }, [stopTracks]);
 
   const loadDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
-    await navigator.mediaDevices.enumerateDevices();
+    try {
+      const available = await navigator.mediaDevices.enumerateDevices();
+      if (mounted.current) setDevices(available.filter(({ kind, deviceId }) => kind === 'videoinput' && deviceId));
+    } catch {
+      setLiveMessage('Camera selection is unavailable. Using the default source.');
+    }
   }, []);
 
   const loadPersistedFiles = useCallback(async () => {
@@ -169,32 +190,27 @@ const CameraApp = () => {
       setSavedCaptures([]);
       return;
     }
-    const dir = await getDir('Media/Camera', { create: true });
-    if (!dir) return;
-
-    persistedUrlRef.current.forEach((url) => URL.revokeObjectURL(url));
-    persistedUrlRef.current = [];
-
-    const handles = await listFiles(dir);
-    const files = await Promise.all(
-      handles.map(async (handle) => {
-        const file = await handle.getFile();
-        const url = URL.createObjectURL(file);
-        persistedUrlRef.current.push(url);
-        const isVideo = file.type.startsWith('video/') || /\.webm$/i.test(file.name);
-        return {
-          id: `persisted-${file.name}`,
-          name: file.name,
-          type: isVideo ? ('video' as const) : ('photo' as const),
-          url,
-          persisted: true,
-          createdAt: new Date(file.lastModified).toISOString(),
-        };
-      }),
-    );
-
-    files.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-    setSavedCaptures(files);
+    const revision = ++galleryRevision.current;
+    try {
+      const dir = await getDir('Media/Camera', { create: true });
+      if (!dir || !mounted.current) return;
+      const handles = await listFiles(dir);
+      const files = await Promise.all(handles.map((handle) => handle.getFile()));
+      if (!mounted.current || revision !== galleryRevision.current) return;
+      persistedUrlRef.current.forEach((url) => URL.revokeObjectURL(url));
+      const captures: CaptureItem[] = files.sort((a, b) => b.lastModified - a.lastModified).map((file) => ({
+        id: `persisted-${file.name}`,
+        name: file.name,
+        type: file.type.startsWith('video/') || /\.(webm|mp4)$/i.test(file.name) ? 'video' : 'photo',
+        url: URL.createObjectURL(file),
+        persisted: true,
+        createdAt: new Date(file.lastModified).toISOString(),
+      }));
+      persistedUrlRef.current = captures.map(({ url }) => url);
+      setSavedCaptures(captures);
+    } catch {
+      if (mounted.current) setError('Could not refresh the local camera gallery.');
+    }
   }, [getDir, listFiles, opfsSupported]);
 
   const applyTrackCapabilities = useCallback((activeStream: MediaStream | null) => {
@@ -257,17 +273,22 @@ const CameraApp = () => {
           await videoRef.current.play();
         }
 
+        if (requestId !== requestIdRef.current) return;
         applyTrackCapabilities(newStream);
+        setSelectedDevice(newStream.getVideoTracks()[0]?.getSettings().deviceId ?? '');
         await loadDevices();
+        if (requestId !== requestIdRef.current) return;
         setStatus('streaming');
         setLiveMessage('Camera is live.');
       } catch (err) {
+        if (requestId !== requestIdRef.current) return;
+        stopStream();
         const mapped = mapDomError(err);
         setStatus('error');
         setError(`${mapped.title} ${mapped.hint}`);
       }
     },
-    [applyTrackCapabilities, audioEnabled, hasMediaSupport, loadDevices, mode, stopTracks],
+    [applyTrackCapabilities, audioEnabled, hasMediaSupport, loadDevices, mode, stopStream, stopTracks],
   );
 
   const applyTrackSettings = useCallback(async () => {
@@ -318,9 +339,11 @@ const CameraApp = () => {
 
       if (effect === 'pixelate') {
         const pixel = 8;
-        const temp = captureCanvasRef.current || document.createElement('canvas');
-        temp.width = Math.max(1, Math.floor(width / pixel));
-        temp.height = Math.max(1, Math.floor(height / pixel));
+        const temp = pixelBuffer.current ??= document.createElement('canvas');
+        const w = Math.max(1, Math.floor(width / pixel));
+        const h = Math.max(1, Math.floor(height / pixel));
+        if (temp.width !== w) temp.width = w;
+        if (temp.height !== h) temp.height = h;
         const tctx = temp.getContext('2d');
         if (tctx) {
           tctx.drawImage(source, 0, 0, temp.width, temp.height);
@@ -356,7 +379,7 @@ const CameraApp = () => {
         }
         context.fillStyle = 'rgba(255,255,255,0.4)';
         context.font = '12px monospace';
-        context.fillText(new Date(now).toLocaleString(), 8, height - 12);
+        context.fillText(new Date().toLocaleString(), 8, height - 12);
       }
 
       if (effect === 'glitch' && now % 1200 < 200) {
@@ -391,6 +414,7 @@ const CameraApp = () => {
   );
 
   useEffect(() => {
+    if (status !== 'streaming') return;
     const loop = () => {
       if (status === 'streaming' && videoRef.current && previewCanvasRef.current) {
         const video = videoRef.current;
@@ -465,11 +489,17 @@ const CameraApp = () => {
   }, [drawEffectFrame, effect, hasImageCapture, mirrorSelfieCapture]);
 
   const completePhotoCapture = useCallback(async () => {
-    const blob = await capturePhotoBlob();
-    if (!blob) return;
+    const blob = await capturePhotoBlob().catch(() => null);
+    if (!mounted.current) return;
+    if (!blob) {
+      setError('Could not take a photo. Try starting the camera again.');
+      return;
+    }
     const stamp = formatDateStamp(new Date());
-    const name = `IMG_${stamp}.png`;
+    const ext = blob.type === 'image/jpeg' ? 'jpg' : 'png';
+    const name = `IMG_${stamp}_${String(Date.now() % 1000).padStart(3, '0')}.${ext}`;
     const persisted = await persistCapture(name, blob);
+    if (!mounted.current) return;
 
     if (!persisted) {
       const url = URL.createObjectURL(blob);
@@ -497,7 +527,7 @@ const CameraApp = () => {
   }, []);
 
   const handleCapturePhoto = useCallback(async () => {
-    if (status !== 'streaming') return;
+    if (status !== 'streaming' || timerRef.current) return;
     if (timerOption === 0) {
       await completePhotoCapture();
       return;
@@ -505,19 +535,17 @@ const CameraApp = () => {
 
     setCountdown(timerOption);
     setLiveMessage(`Capture in ${timerOption} seconds.`);
+    const deadline = Date.now() + timerOption * 1000;
     timerRef.current = setInterval(() => {
-      setCountdown((previous) => {
-        if (previous <= 1) {
-          if (timerRef.current) {
-            clearInterval(timerRef.current);
-            timerRef.current = null;
-          }
-          void completePhotoCapture();
-          return 0;
-        }
-        setLiveMessage(`Capture in ${previous - 1} seconds.`);
-        return previous - 1;
-      });
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setCountdown(remaining);
+      if (remaining === 0) {
+        if (timerRef.current) clearInterval(timerRef.current);
+        timerRef.current = null;
+        void completePhotoCapture();
+      } else {
+        setLiveMessage(`Capture in ${remaining} seconds.`);
+      }
     }, 1000);
   }, [completePhotoCapture, status, timerOption]);
 
@@ -536,19 +564,26 @@ const CameraApp = () => {
     if (!hasMediaRecorder || !streamRef.current || isRecording) return;
 
     let targetStream = streamRef.current;
-    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-      ? 'video/webm;codecs=vp9'
-      : 'video/webm';
-
-    if (recordWithEffects && previewCanvasRef.current) {
-      const effectStream = previewCanvasRef.current.captureStream(30);
-      if (audioEnabled) {
-        streamRef.current.getAudioTracks().forEach((track) => effectStream.addTrack(track));
+    let recorder: MediaRecorder;
+    try {
+      const mimeType = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(
+        (mime) => MediaRecorder.isTypeSupported?.(mime),
+      );
+      if (previewCanvasRef.current?.captureStream) {
+        const rendered = previewCanvasRef.current.captureStream(30);
+        effectsStream.current = rendered;
+        if (audioEnabled) {
+          streamRef.current.getAudioTracks().forEach((track) => rendered.addTrack(track));
+        }
+        targetStream = rendered;
       }
-      targetStream = effectStream;
+      recorder = new MediaRecorder(targetStream, mimeType ? { mimeType } : undefined);
+    } catch {
+      effectsStream.current?.getVideoTracks().forEach((track) => track.stop());
+      effectsStream.current = null;
+      setError('This browser cannot record the selected stream.');
+      return;
     }
-
-    const recorder = new MediaRecorder(targetStream, { mimeType });
     recorderChunksRef.current = [];
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data && event.data.size > 0) {
@@ -557,11 +592,16 @@ const CameraApp = () => {
     };
 
     recorder.onstop = () => {
+      effectsStream.current?.getVideoTracks().forEach((track) => track.stop());
+      effectsStream.current = null;
+      mediaRecorderRef.current = null;
+      if (!mounted.current) return;
       const blob = new Blob(recorderChunksRef.current, { type: recorder.mimeType || 'video/webm' });
-      const ext = recorder.mimeType.includes('webm') ? 'webm' : 'dat';
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
       const stamp = formatDateStamp(new Date());
-      const name = `VID_${stamp}.${ext}`;
+      const name = `VID_${stamp}_${String(Date.now() % 1000).padStart(3, '0')}.${ext}`;
       void persistCapture(name, blob).then((persisted) => {
+        if (!mounted.current) return;
         if (persisted) {
           setLiveMessage('Recording saved to Files > Media/Camera.');
           return;
@@ -581,12 +621,19 @@ const CameraApp = () => {
       setIsPaused(false);
     };
 
-    recorder.start();
+    try {
+      recorder.start();
+    } catch {
+      effectsStream.current?.getVideoTracks().forEach((track) => track.stop());
+      effectsStream.current = null;
+      setError('Could not start recording. Check camera access and try again.');
+      return;
+    }
     mediaRecorderRef.current = recorder;
     setIsRecording(true);
     setIsPaused(false);
     setLiveMessage('Recording started.');
-  }, [addSessionCapture, audioEnabled, hasMediaRecorder, isRecording, persistCapture, recordWithEffects]);
+  }, [addSessionCapture, audioEnabled, hasMediaRecorder, isRecording, persistCapture]);
 
   const togglePause = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -605,19 +652,22 @@ const CameraApp = () => {
   }, []);
 
   const startCameraFromAction = useCallback(async () => {
-    await startStream();
-  }, [startStream]);
+    await startStream(selectedDevice);
+  }, [startStream, selectedDevice]);
 
   const handleDelete = useCallback(
     async (capture: CaptureItem) => {
-      URL.revokeObjectURL(capture.url);
       if (!capture.persisted) {
+        URL.revokeObjectURL(capture.url);
+        sessionUrlRef.current = sessionUrlRef.current.filter((url) => url !== capture.url);
         setSessionCaptures((prev) => prev.filter((item) => item.id !== capture.id));
         return;
       }
       const dir = await getDir('Media/Camera', { create: true });
-      if (!dir) return;
-      await deleteFile(capture.name, dir);
+      if (!dir || !(await deleteFile(capture.name, dir))) {
+        setError('Could not delete this capture. Try again from Files.');
+        return;
+      }
       await loadPersistedFiles();
     },
     [deleteFile, getDir, loadPersistedFiles],
@@ -632,14 +682,8 @@ const CameraApp = () => {
       void loadDevices();
     };
 
-    if (navigator.mediaDevices) {
-      navigator.mediaDevices.ondevicechange = onDeviceChange;
-    }
     navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
     return () => {
-      if (navigator.mediaDevices && navigator.mediaDevices.ondevicechange === onDeviceChange) {
-        navigator.mediaDevices.ondevicechange = null;
-      }
       navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
     };
   }, [loadDevices]);
@@ -683,48 +727,37 @@ const CameraApp = () => {
   }, [loadDevices]);
 
   useEffect(() => {
-    const sessionUrls = sessionUrlRef.current;
-    const persistedUrls = persistedUrlRef.current;
+    mounted.current = true;
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      stopRecording();
+      mounted.current = false;
+      galleryRevision.current += 1;
       stopStream();
-      [...sessionUrls, ...persistedUrls].forEach((url) => URL.revokeObjectURL(url));
+      [...sessionUrlRef.current, ...persistedUrlRef.current].forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [stopRecording, stopStream]);
+  }, [stopStream]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (countdown > 0) {
-          cancelCountdown();
-          return;
-        }
-        if (isRecording) {
-          stopRecording();
-          return;
-        }
-        if (status === 'streaming') {
-          stopStream();
-        }
-        return;
-      }
-
-      if (event.key === ' ' && mode === 'photo' && status === 'streaming') {
-        event.preventDefault();
-        void handleCapturePhoto();
-      }
-
-      if (event.key.toLowerCase() === 'r' && mode === 'video' && status === 'streaming') {
-        event.preventDefault();
-        if (isRecording) stopRecording();
-        else startRecording();
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cancelCountdown, countdown, handleCapturePhoto, isRecording, mode, startRecording, status, stopRecording, stopStream]);
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
+    if (event.key === 'Escape') {
+      if (countdown > 0) cancelCountdown();
+      else if (isRecording) stopRecording();
+      else if (status === 'streaming') stopStream();
+      else return;
+      event.stopPropagation();
+      return;
+    }
+    if ((event.target as HTMLElement).closest('input, select, textarea, [contenteditable]')) return;
+    if (event.key === ' ' && mode === 'photo' && status === 'streaming'
+      && !(event.target as HTMLElement).closest('button, a')) {
+      event.preventDefault();
+      void handleCapturePhoto();
+    }
+    if (event.key.toLowerCase() === 'r' && mode === 'video' && status === 'streaming') {
+      event.preventDefault();
+      if (isRecording) stopRecording();
+      else startRecording();
+    }
+  };
 
   const allCaptures = useMemo(() => [...sessionCaptures, ...savedCaptures], [savedCaptures, sessionCaptures]);
 
@@ -737,21 +770,21 @@ const CameraApp = () => {
   const canPause = !!mediaRecorderRef.current && typeof mediaRecorderRef.current.pause === 'function';
 
   return (
-    <div className="flex h-full w-full flex-col bg-[#11141a] text-slate-100">
+    <div className="flex h-full w-full flex-col overflow-auto bg-[#11141a] text-slate-100" onKeyDown={onKeyDown}>
       <div className="sr-only" aria-live="polite">
         {liveMessage} {countdown > 0 ? `Countdown ${countdown}` : ''}
       </div>
 
-      <div className="mx-auto flex h-full w-full max-w-6xl flex-1 flex-col overflow-hidden p-3">
-        <section className="mx-auto flex h-full w-full max-w-5xl flex-1 overflow-hidden rounded-xl border border-black/20 bg-[#d2d6d6]">
+      <div className="mx-auto flex h-full w-full max-w-6xl flex-1 flex-col p-2">
+        <section className="mx-auto flex h-full w-full max-w-5xl flex-1 rounded-xl border border-black/20 bg-[#d2d6d6]">
           <div className="flex h-full w-full flex-col">
-            <div className="flex items-center justify-between border-b border-black/10 bg-[#e6e8e8] px-3 py-2 text-sm">
+            <div className="flex flex-wrap gap-2 items-center justify-between border-b border-black/10 bg-[#e6e8e8] px-3 py-2 text-sm">
               <div className="flex items-center gap-2">
                 <button
                   aria-label="Start camera"
                   className="rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-black disabled:opacity-60"
                   onClick={() => void startCameraFromAction()}
-                  disabled={status === 'loading'}
+                  disabled={status === 'loading' || status === 'streaming' || !hasMediaSupport}
                 >
                   Start Camera
                 </button>
@@ -760,15 +793,74 @@ const CameraApp = () => {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-slate-900">
+                {hasMediaRecorder && (['photo', 'video'] as const).map((choice) => (
+                  <button key={choice} disabled={isRecording || countdown > 0 || status === 'loading'}
+                    aria-pressed={mode === choice}
+                    className="rounded px-2 py-1.5 aria-pressed:bg-slate-800 aria-pressed:text-white disabled:opacity-50"
+                    onClick={() => {
+                      if (mode === choice) return;
+                      if (audioEnabled) stopStream();
+                      setMode(choice);
+                    }}>
+                    {choice === 'photo' ? 'Photo' : 'Video'}
+                  </button>
+                ))}
+                <button className="rounded bg-white px-2 py-1.5" aria-expanded={optionsOpen}
+                  onClick={() => setOptionsOpen((open) => !open)}>Options</button>
                 {status === 'streaming' && <span className="rounded-full bg-emerald-400 px-2 py-0.5 text-xs font-semibold text-black">Live</span>}
               </div>
             </div>
 
-            <div className="relative flex-1 overflow-hidden bg-[#cfd4d4] p-2">
+            {optionsOpen && (
+              <div className="flex flex-wrap items-center gap-3 bg-slate-100 p-3 text-sm text-slate-900">
+                {mode === 'photo' ? (
+                  <>
+                    <label>Timer <select aria-label="Timer" className="rounded bg-white p-1" value={timerOption}
+                      disabled={countdown > 0} onChange={(e) => setTimerOption(Number(e.target.value) as TimerOption)}>
+                      <option value="0">Off</option><option value="3">3 seconds</option><option value="10">10 seconds</option>
+                    </select></label>
+                    <label><input aria-label="Mirror photo" type="checkbox" checked={mirrorSelfieCapture} onChange={(e) => setMirrorSelfieCapture(e.target.checked)} /> Mirror photo</label>
+                  </>
+                ) : (
+                  <label><input aria-label="Microphone" type="checkbox" disabled={isRecording || status === 'loading'}
+                    checked={audioEnabled} onChange={(e) => {
+                      stopStream();
+                      setAudioEnabled(e.target.checked);
+                    }} /> Microphone (restart camera after changing)</label>
+                )}
+                <label><input aria-label="Mirror preview" type="checkbox" checked={isPreviewMirrored} onChange={(e) => setPreviewMirrored(e.target.checked)} /> Mirror preview</label>
+                <label><input aria-label="Grid" type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> Grid</label>
+                {devices.length > 1 && (
+                  <select aria-label="Camera source" className="max-w-full rounded bg-white p-1" value={selectedDevice}
+                    disabled={isRecording || status === 'loading' || countdown > 0}
+                    onChange={(e) => {
+                      setSelectedDevice(e.target.value);
+                      if (status === 'streaming') void startStream(e.target.value);
+                    }}>
+                    {devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}
+                  </select>
+                )}
+                {status === 'streaming' && trackCaps.torch && (
+                  <label><input aria-label="Torch" type="checkbox" checked={torch} onChange={(e) => setTorch(e.target.checked)} /> Torch</label>
+                )}
+                {status === 'streaming' && trackCaps.zoom && zoom !== null && (
+                  <label>Zoom <input aria-label="Zoom" type="range" {...trackCaps.zoom} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
+                )}
+              </div>
+            )}
+            {!hasMediaSupport && <p role="status" className="bg-amber-50 p-2 text-amber-900">Camera access is unavailable in this browser.</p>}
+            <div className="relative min-h-40 flex-1 overflow-hidden bg-[#cfd4d4] p-2">
               <div className="relative h-full w-full overflow-hidden rounded-lg border border-black/25 bg-black">
                 <video ref={videoRef} playsInline autoPlay muted aria-label="Camera source feed" className="hidden" />
-                <canvas ref={previewCanvasRef} aria-label="Camera preview" className="h-full w-full object-cover" />
+                <canvas ref={previewCanvasRef} aria-label="Camera preview" tabIndex={0} className="h-full w-full object-contain" />
+                {status !== 'streaming' && <p className="absolute inset-0 grid place-items-center p-2 text-center text-sm text-slate-300">
+                  {status === 'loading' ? 'Waiting for camera permission…' : 'Camera off'}
+                </p>}
+                {showGrid && status === 'streaming' && <div aria-hidden className="pointer-events-none absolute inset-0">
+                  <div className="absolute inset-y-0 inset-x-1/3 border-x border-white/60" />
+                  <div className="absolute inset-x-0 inset-y-1/3 border-y border-white/60" />
+                </div>}
                 {countdown > 0 && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/45">
                     <span className="text-6xl font-bold text-white">{countdown}</span>
@@ -788,30 +880,34 @@ const CameraApp = () => {
             )}
             {videoUnavailableMessage && <div className="border-t border-yellow-500/60 bg-yellow-50 px-4 py-2 text-xs text-yellow-900">{videoUnavailableMessage}</div>}
 
-            <div className="grid gap-2 border-t border-black/10 bg-[#bec7be] px-2 py-2 lg:grid-cols-[minmax(300px,1fr)_92px_250px] lg:items-stretch">
-              <aside className="order-2 rounded-md border border-black/10 bg-[#c7ceca] p-2 lg:order-1 lg:h-24 lg:overflow-hidden">
+            <div className="flex flex-wrap gap-2 border-t border-black/10 bg-[#bec7be] p-2">
+              <aside className="order-3 min-w-0 flex-[1_1_14rem] rounded-md border border-black/10 bg-[#c7ceca] p-2">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">Recent shots</p>
                   <button className="rounded border border-black/15 bg-[#e6e8e8] px-2 py-1 text-[11px] text-slate-700 hover:bg-white" onClick={openInFiles}>
                     Open Files
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-5">
+                <div className="flex gap-2 overflow-x-auto">
                   {allCaptures.length === 0 && <p className="col-span-full text-xs text-slate-600">No captures yet.</p>}
-                  {allCaptures.slice(0, 10).map((item) => (
-                    <div key={item.id} className="group relative h-12 overflow-hidden rounded border border-black/25 bg-black/70">
+                  {allCaptures.map((item) => (
+                    <div key={item.id} className="relative h-16 w-24 shrink-0 overflow-hidden rounded border border-black/25 bg-black/70">
                       {item.type === 'photo' ? (
                         <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
                       ) : (
                         <video src={item.url} aria-label={item.name} className="h-full w-full object-cover" />
                       )}
                       <a
-                        className="absolute inset-x-0 bottom-0 bg-black/60 px-1 py-0.5 text-center text-[10px] text-white opacity-0 transition group-hover:opacity-100"
+                        className="absolute bottom-0 left-0 bg-black/85 px-1 py-1 text-xs text-white"
                         href={item.url}
                         download={item.name}
                       >
                         Save
                       </a>
+                      <button className="absolute bottom-0 right-0 bg-red-900 px-1 py-1 text-xs text-white"
+                        aria-label={`Delete ${item.name}`} onClick={() => {
+                          if (window.confirm(`Delete ${item.name}?`)) void handleDelete(item);
+                        }}>Delete</button>
                     </div>
                   ))}
                 </div>
@@ -822,7 +918,7 @@ const CameraApp = () => {
                   <button
                     className="h-16 w-16 rounded-full border-4 border-red-200 bg-red-500 text-sm font-semibold text-white shadow"
                     onClick={() => void handleCapturePhoto()}
-                    disabled={status !== 'streaming'}
+                    disabled={status !== 'streaming' || countdown > 0}
                   >
                     Shoot
                   </button>
@@ -830,6 +926,7 @@ const CameraApp = () => {
                   <div className="flex items-center gap-2">
                     <button
                       className="rounded-full bg-red-500 px-5 py-2 font-semibold text-white disabled:opacity-50"
+                      aria-label={isRecording ? 'Stop recording' : 'Record'}
                       onClick={isRecording ? stopRecording : startRecording}
                       disabled={status !== 'streaming' || !hasMediaRecorder}
                     >
@@ -842,11 +939,11 @@ const CameraApp = () => {
                 )}
               </div>
 
-              <div className="order-3 rounded-md border border-black/15 bg-[#c7ceca] p-2 text-sm lg:h-24">
+              <div className="order-2 min-w-0 flex-[1_1_12rem] rounded-md border border-black/15 bg-[#c7ceca] p-2 text-sm">
                 <div className="rounded bg-[#e6e8e8] px-2 py-1 text-right font-semibold text-slate-700">Effects</div>
                 <div className="mt-2 grid gap-1 text-slate-700">
                   <label className="flex flex-col gap-1">
-                    <select className="rounded border border-black/15 bg-white px-2 py-1.5" value={effect} onChange={(event) => setEffect(event.target.value as EffectMode)}>
+                    <select aria-label="Effects" className="rounded border border-black/15 bg-white px-2 py-1.5" value={effect} onChange={(event) => setEffect(event.target.value as EffectMode)}>
                       {EFFECT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
@@ -856,59 +953,7 @@ const CameraApp = () => {
                     <span className="text-xs text-slate-500">{EFFECT_DETAILS[effect]}</span>
                   </label>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-5">
-                  {allCaptures.length === 0 && <p className="col-span-full text-xs text-slate-600">No captures yet.</p>}
-                  {allCaptures.slice(0, 10).map((item) => (
-                    <div key={item.id} className="group relative h-12 overflow-hidden rounded border border-black/20 bg-black/70">
-                      {item.type === 'photo' ? (
-                        <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
-                      ) : (
-                        <video src={item.url} aria-label={item.name} className="h-full w-full object-cover" />
-                      )}
-                      <a
-                        className="absolute inset-x-0 bottom-0 bg-black/60 px-1 py-0.5 text-center text-[10px] text-white opacity-0 transition group-hover:opacity-100"
-                        href={item.url}
-                        download={item.name}
-                      >
-                        Save
-                      </a>
-                    </div>
-                  ))}
-                </div>
               </div>
-
-              <div className="order-1 flex items-center justify-center rounded-lg border border-black/10 bg-white/25 p-1.5 lg:order-2 lg:max-h-28">
-                {mode === 'photo' ? (
-                  <button
-                    className="h-16 w-16 rounded-full border-4 border-red-200 bg-red-500 text-sm font-semibold text-white shadow"
-                    onClick={() => void handleCapturePhoto()}
-                    disabled={status !== 'streaming'}
-                  >
-                    Shoot
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      className="rounded-full bg-red-500 px-5 py-2 font-semibold text-white disabled:opacity-50"
-                      onClick={isRecording ? stopRecording : startRecording}
-                      disabled={status !== 'streaming' || !hasMediaRecorder}
-                    >
-                      {isRecording ? 'Stop' : 'Record'}
-                    </button>
-                    <button className="rounded-full bg-slate-100 px-4 py-2 text-slate-700 disabled:opacity-50" disabled={!isRecording || !canPause} onClick={togglePause}>
-                      {isPaused ? 'Resume' : 'Pause'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {allCaptures.slice(6).map((item) => (
-                <a key={item.id} className="rounded bg-black/10 px-2 py-1 text-xs text-slate-700 hover:bg-black/20" href={item.url} download={item.name}>
-                  Download {item.name}
-                </a>
-              ))}
             </div>
           </div>
         </section>

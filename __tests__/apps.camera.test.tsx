@@ -137,11 +137,58 @@ describe('Camera app', () => {
     expect(screen.getByText('Live')).toBeInTheDocument();
   });
 
+  it('does not animate while idle and releases a camera granted after close', async () => {
+    let grant!: (value: MediaStream) => void;
+    getUserMedia.mockReturnValueOnce(new Promise(resolve => { grant = resolve; }));
+    const { unmount } = render(<CameraApp />);
+    expect(window.requestAnimationFrame).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    unmount();
+    const stop = jest.fn();
+    await act(async () => grant({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers one shutter and preserves full photo dimensions when pixelating', async () => {
+    const { container } = render(<CameraApp />);
+    await startCamera();
+    const shutter = screen.getByRole('button', { name: 'Shoot' });
+    fireEvent.change(screen.getByLabelText('Effects'), { target: { value: 'pixelate' } });
+    const capture = jest.spyOn(HTMLCanvasElement.prototype, 'toBlob');
+    await act(async () => { fireEvent.click(shutter); });
+    expect(capture.mock.instances.at(-1)).toHaveProperty('width', 1280);
+    expect(container.querySelectorAll('select')).toHaveLength(1);
+  });
+
+  it('scopes keyboard input and records video with pause and resume', async () => {
+    render(<><CameraApp /><input aria-label="Other app" /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Video' }));
+    await startCamera();
+    fireEvent.keyDown(screen.getByLabelText('Other app'), { key: 'r' });
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop recording' })); });
+    expect(mockedUseOPFS().writeFile).toHaveBeenCalledWith(expect.stringMatching(/^VID_.*\.webm$/), expect.any(Blob), expect.anything());
+  });
+
+  it('cancels an optional countdown when the camera stops', async () => {
+    render(<CameraApp />);
+    await startCamera();
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    fireEvent.change(screen.getByLabelText('Timer'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Shoot' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop camera' }));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
   it('Stop stops tracks', async () => {
     render(<CameraApp />);
     await startCamera();
 
     fireEvent.click(screen.getByRole('button', { name: /stop camera/i }));
+    expect(screen.getByLabelText('Camera preview')).toHaveProperty('width', 0);
     expect(trackStop).toHaveBeenCalled();
   });
 
@@ -176,12 +223,12 @@ describe('Camera app', () => {
     expect(screen.getByText('Effects')).toBeInTheDocument();
   });
 
-  it('Video mode is disabled with a clear message if MediaRecorder is missing', () => {
+  it('Video mode is disabled with a clear message if MediaRecorder is missing', async () => {
     Object.defineProperty(window, 'MediaRecorder', { value: undefined, configurable: true });
 
     render(<CameraApp />);
 
-    expect(screen.getByText(/video mode is unavailable/i)).toBeInTheDocument();
+    expect(await screen.findByText(/video mode is unavailable/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('Capture mode')).not.toBeInTheDocument();
     expect(screen.queryByText('Camera source')).not.toBeInTheDocument();
   });
