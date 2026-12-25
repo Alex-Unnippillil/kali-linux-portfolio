@@ -398,13 +398,23 @@ export function createFlappyRenderer(width: number, height: number): FlappyRende
         : (Math.sin(statePipeGlowPhase(frame, pipe.x)) + 1) / 2;
       const bevel = ctx.createLinearGradient(pipe.x, 0, pipe.x + PIPE_WIDTH, 0);
       bevel.addColorStop(0, `rgba(255,255,255,${0.2 + glowStrength * 0.1})`);
+      bevel.addColorStop(0.19, 'rgba(255,255,255,0.52)');
+      bevel.addColorStop(0.33, 'rgba(255,255,255,0.07)');
+      bevel.addColorStop(0.82, 'rgba(0,25,42,0.38)');
       bevel.addColorStop(1, `rgba(0,0,0,${0.4 - glowStrength * 0.1})`);
       ctx.fillStyle = bevel;
       ctx.fillRect(pipe.x, 0, PIPE_WIDTH, top);
       ctx.fillRect(pipe.x, bottom, PIPE_WIDTH, height - bottom);
-      ctx.fillStyle = pipeColor;
-      ctx.fillRect(pipe.x, top - 2, PIPE_WIDTH, 2);
-      ctx.fillRect(pipe.x, bottom, PIPE_WIDTH, 2);
+      for (const edge of [top - 9, bottom]) {
+        ctx.fillStyle = '#103023';
+        ctx.fillRect(pipe.x, edge, PIPE_WIDTH, 9);
+        ctx.fillStyle = pipeColor;
+        ctx.fillRect(pipe.x + 1, edge + 1, PIPE_WIDTH - 2, 7);
+        ctx.fillStyle = bevel;
+        ctx.fillRect(pipe.x + 1, edge + 1, PIPE_WIDTH - 2, 7);
+        ctx.fillStyle = '#ffffff7d';
+        ctx.fillRect(pipe.x + 2, edge + 1, PIPE_WIDTH - 4, 1.5);
+      }
       if (options.showHitbox) {
         ctx.strokeStyle = 'red';
         ctx.strokeRect(pipe.x, 0, PIPE_WIDTH, top);
@@ -430,6 +440,7 @@ export function createFlappyRenderer(width: number, height: number): FlappyRende
     },
     update(reducedMotion: boolean) {
       renderState.frame += 1;
+      if (!reducedMotion) renderState.skyFrame += 1;
       updateWind(reducedMotion);
       updateClouds(reducedMotion);
       updateSkyline(reducedMotion, renderState.skylineBack);
@@ -441,20 +452,26 @@ export function createFlappyRenderer(width: number, height: number): FlappyRende
     render(ctx, state, options) {
       const cycle = 20 * 60;
       renderState.skyProgress =
-        (Math.sin((renderState.skyFrame / cycle) * Math.PI * 2) + 1) / 2;
+        (1 - Math.cos((renderState.skyFrame / cycle) * Math.PI * 2)) / 2;
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, mixColor([135, 206, 235], [24, 32, 72], renderState.skyProgress));
+      grad.addColorStop(0, mixColor([48, 168, 235], [24, 32, 72], renderState.skyProgress));
       grad.addColorStop(
         1,
-        mixColor([135, 206, 235], [16, 22, 48], renderState.skyProgress),
+        mixColor([255, 232, 176], [16, 22, 48], renderState.skyProgress),
       );
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
       drawStarfield(ctx);
-      renderState.skyFrame += 1;
 
-      drawSkylineLayer(ctx, renderState.skylineBack, '#18324a', 0.6);
-      drawSkylineLayer(ctx, renderState.skylineFront, '#234c63', 0.85);
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      ctx.fillStyle = '#fff1ac';
+      ctx.beginPath();
+      ctx.arc(width * 0.79, height * 0.23, 21, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.restore();
+      drawSkylineLayer(ctx, renderState.skylineBack, '#3899b8', 0.64);
+      drawSkylineLayer(ctx, renderState.skylineFront, '#166c7a', 0.85);
       for (const cloud of renderState.cloudsBack) drawCloud(ctx, cloud);
       for (const cloud of renderState.cloudsFront) drawCloud(ctx, cloud);
       drawGround(ctx);
@@ -474,17 +491,18 @@ export function createFlappyRenderer(width: number, height: number): FlappyRende
       }
 
       const frames = options.birdFrames[options.birdSkinIndex % options.birdFrames.length] || [];
-      const frameIndex = frames.length ? Math.floor(state.frame / 6) % frames.length : 0;
+      const wing = options.reducedMotion ? 1 : [0, 1, 2, 1][Math.floor(renderState.frame / 4) % 4];
+      const frameIndex = frames.length ? wing % frames.length : 0;
       const img = frames[frameIndex];
       const readyBob =
         state.status === 'ready'
-          ? Math.sin(renderState.frame / 12) * (options.reducedMotion ? 0.5 : 2)
+          ? Math.sin(renderState.frame / 12) * (options.reducedMotion ? 0 : 2)
           : 0;
       ctx.save();
       ctx.translate(state.bird.x, state.bird.y + readyBob);
       ctx.rotate(state.status === 'ready' ? 0 : state.birdAngle);
-      if (img && img.complete) {
-        ctx.drawImage(img, -12, -10, 24, 20);
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.drawImage(img, -14, -11.5, 28, 23);
       } else {
         ctx.fillStyle = 'yellow';
         ctx.beginPath();

@@ -8,13 +8,15 @@ export const GRAVITY_VARIANTS = [
   { name: 'Hard', value: 0.6 },
 ] as const;
 
-const BASE_GAP = 80;
+const BASE_GAP = 100;
 const PRACTICE_GAP = 120;
 const MIN_GAP = 60;
 const BASE_PIPE_INTERVAL = 100;
 const MIN_PIPE_INTERVAL = 60;
 const PIPE_SPEED = 2;
-const JUMP_VELOCITY = -7;
+// Control the height of the arc separately from how long the player has
+// to react. A fixed impulse previously sent Easy almost half a field upward.
+const FLAP_HEIGHT = [32, 37, 40] as const;
 const CRASH_DURATION = 18;
 
 export interface FlappySettings {
@@ -148,7 +150,10 @@ export function createFlappyEngine({
 
   const addPipe = () => {
     const gap = state.gap;
-    const topBase = rand() * (height - gap - 40) + 20;
+    const previous = state.pipes[state.pipes.length - 1];
+    const center = previous ? (previous.baseTop + previous.baseBottom) / 2 : height / 2;
+    const rise = previous ? 68 : 32;
+    const topBase = clamp(center + (rand() * 2 - 1) * rise - gap / 2, 20, height - gap - 20);
     const amplitude = settings.reducedMotion ? 0 : rand() * 6 + 4;
     const phase = rand() * Math.PI * 2;
     state.pipes.push({
@@ -182,6 +187,7 @@ export function createFlappyEngine({
     state.pipes = [];
     flapFrames = [];
     positions = [];
+    replayFlaps = null;
     replayIndex = 0;
   };
 
@@ -192,8 +198,10 @@ export function createFlappyEngine({
   };
 
   const flap = (record = true) => {
-    state.bird.vy = JUMP_VELOCITY;
-    if (record) flapFrames.push(state.frame);
+    if (state.status !== 'running' || (record && replayFlaps)) return;
+    const rise = FLAP_HEIGHT[settings.gravityVariant] ?? FLAP_HEIGHT[1];
+    state.bird.vy = -Math.sqrt(2 * state.gravity * rise) - state.gravity / 2;
+    if (record && flapFrames[flapFrames.length - 1] !== state.frame) flapFrames.push(state.frame);
   };
 
   const applySettings = (next: Partial<FlappySettings>) => {
@@ -236,8 +244,8 @@ export function createFlappyEngine({
 
     if (state.status !== 'running') return null;
 
-    state.frame += 1;
-    state.pipeGlowPhase += settings.reducedMotion ? 0 : 0.05;
+    // Flaps arrive between simulation ticks, including before tick one.
+    // Consume them against the same frame number the recorder observed.
 
     if (
       replayFlaps &&
@@ -247,6 +255,9 @@ export function createFlappyEngine({
       flap(false);
       replayIndex += 1;
     }
+
+    state.frame += 1;
+    state.pipeGlowPhase += settings.reducedMotion ? 0 : 0.05;
 
     if (state.frame >= state.nextPipeFrame) {
       state.gap = settings.practiceMode

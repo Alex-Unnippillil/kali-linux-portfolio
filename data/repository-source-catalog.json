@@ -791,6 +791,7 @@
     "components/apps/firefox/index.tsx",
     "components/apps/firefox/simulations.tsx",
     "components/apps/flappy-bird.js",
+    "components/apps/flappy-bird.module.css",
     "components/apps/fps-game.js",
     "components/apps/frogger/engine.ts",
     "components/apps/frogger/index.tsx",

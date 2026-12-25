@@ -23,16 +23,20 @@ describe('FlappyBird', () => {
 
   it('starts the game with alternate skins', async () => {
     render(<FlappyBird />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.change(screen.getByLabelText('Bird Skin'), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText('Pipe Skin'), { target: { value: '1' } });
+    fireEvent.click(screen.getByText('Close settings'));
     fireEvent.click(screen.getByText('Start'));
     expect(await screen.findByText('Get Ready')).toBeInTheDocument();
     fireEvent.keyDown(window, { key: ' ', code: 'Space' });
     expect(await screen.findByText('Score: 0')).toBeInTheDocument();
   });
 
-  it('shows settings controls in the menu overlay', () => {
+  it('keeps the field clear and shows every option from Settings', () => {
     render(<FlappyBird />);
+    expect(screen.queryByLabelText('Difficulty')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByLabelText('Difficulty')).toBeInTheDocument();
     expect(screen.getByLabelText('Practice mode')).toBeInTheDocument();
     expect(screen.getByLabelText('Ghost run')).toBeInTheDocument();
@@ -41,6 +45,7 @@ describe('FlappyBird', () => {
 
   it('persists sound effects toggle in localStorage', () => {
     render(<FlappyBird />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const sfxToggle = screen.getByLabelText('Sound effects');
     fireEvent.click(sfxToggle);
     expect(window.localStorage.getItem('flappy-sfx-enabled')).toBe('0');

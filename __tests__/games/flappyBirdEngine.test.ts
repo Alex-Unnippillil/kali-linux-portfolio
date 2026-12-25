@@ -71,3 +71,34 @@ describe('flappy bird engine', () => {
     );
   });
 });
+
+test('replays a first-tick flap and later input on the exact original ticks', () => {
+  const game = createFlappyEngine({ settings: { gravityVariant: 1, practiceMode: false, reducedMotion: true } });
+  game.start(78);
+  const trajectory = [];
+  for (let step = 0; step < 43; step += 1) {
+    if (step === 0 || step === 28) game.flap();
+    game.step();
+    trajectory.push(game.state.bird.y);
+  }
+  game.start(78);
+  game.setReplay([0, 28]);
+  for (const y of trajectory) {
+    game.step();
+    expect(game.state.bird.y).toBeCloseTo(y);
+  }
+});
+
+test.each([0, 1, 2])('a single flap has a controllable arc on difficulty %d', gravityVariant => {
+  const game = createFlappyEngine({ settings: { gravityVariant, practiceMode: false, reducedMotion: true } });
+  game.start(12);
+  const start = game.state.bird.y;
+  game.flap();
+  let high = start;
+  for (let step = 0; step < 32; step += 1) {
+    game.step();
+    high = Math.min(game.state.bird.y, high);
+  }
+  expect(start - high).toBeGreaterThan(25);
+  expect(start - high).toBeLessThan(48);
+});

@@ -5,7 +5,7 @@ import useInputMapping from './Games/common/input-remap/useInputMapping';
 import useCanvasResize from '../../hooks/useCanvasResize';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import useIsTouchDevice from '../../hooks/useIsTouchDevice';
-import useAssetLoader from '../../hooks/useAssetLoader';
+import styles from './flappy-bird.module.css';
 import useGameAudio from '../../hooks/useGameAudio';
 import {
   BIRD_SKINS,
@@ -94,7 +94,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
   const [ghostRun, setGhostRun] = useState(null);
   const [milestoneMessage, setMilestoneMessage] = useState(null);
   const renderOptionsRef = useRef(null);
-  const isTestEnv = process.env.NODE_ENV === 'test';
+  const replaying = useRef(false);
 
   const [mapping, setKey] = useInputMapping('flappy-bird', {
     flap: 'Space',
@@ -102,26 +102,15 @@ const FlappyBird = ({ windowMeta } = {}) => {
   });
   const { playTone } = useGameAudio();
 
-  const { loading: assetsLoading, error: assetsError } = useAssetLoader({
-    images: BIRD_ANIMATION_FRAMES.flat(),
-  });
-
-  const [birdFrames, setBirdFrames] = useState(() =>
-    BIRD_ANIMATION_FRAMES.map(() => []),
+  // Paint immediately with the canvas fallback. A failed cosmetic image
+  // must never prevent the first input or leave a game stuck on loading.
+  const [birdFrames] = useState(() =>
+    BIRD_ANIMATION_FRAMES.map(frames => typeof Image === 'undefined' ? [] : frames.map(src => {
+      const image = new Image();
+      image.src = src;
+      return image;
+    })),
   );
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setBirdFrames(
-      BIRD_ANIMATION_FRAMES.map((frames) =>
-        frames.map((src) => {
-          const img = new Image();
-          img.src = src;
-          return img;
-        }),
-      ),
-    );
-  }, []);
 
   const isPaused = layoutPaused || focusPaused;
 
@@ -254,6 +243,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     readySeedRef.current = seed;
     engineRef.current.reset(seed);
     engineRef.current.setReplay(null);
+    replaying.current = false;
     lastRunRef.current = null;
     setScore(0);
     setScoreFlash(false);
@@ -273,6 +263,8 @@ const FlappyBird = ({ windowMeta } = {}) => {
     const seed = readySeedRef.current ?? Date.now();
     readySeedRef.current = null;
     engineRef.current.start(seed);
+    engineRef.current.flap();
+    replaying.current = false;
     setGameState('running');
     frameAccumulatorRef.current = 0;
     rendererRef.current?.reset(engineRef.current.state.seed, settingsRef.current.reducedMotion);
@@ -285,12 +277,17 @@ const FlappyBird = ({ windowMeta } = {}) => {
   }, [enterReady]);
 
   const returnToMenu = useCallback(() => {
-    setGameState('menu');
+    setGameState('skins');
   }, []);
 
   const handleGameOver = useCallback(
     (runData) => {
       setGameState('gameover');
+      if (replaying.current) {
+        replaying.current = false;
+        announce('Replay complete.');
+        return;
+      }
       lastRunRef.current = runData;
       if (runData.score > 0) {
         const gravityName = GRAVITY_VARIANTS[settingsRef.current.gravityVariant]?.name;
@@ -315,6 +312,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
   const startReplay = useCallback(() => {
     const lastRun = lastRunRef.current;
     if (!lastRun || !engineRef.current) return;
+    replaying.current = true;
     engineRef.current.start(lastRun.seed);
     engineRef.current.setReplay(lastRun.flaps || []);
     setScore(0);
@@ -350,7 +348,6 @@ const FlappyBird = ({ windowMeta } = {}) => {
     );
   }, []);
 
-  const assetsBlocked = !isTestEnv && (assetsLoading || assetsError);
 
   const playFlappySfx = useCallback(
     (kind) => {
@@ -409,12 +406,9 @@ const FlappyBird = ({ windowMeta } = {}) => {
   );
 
   const handleFlapAction = useCallback(() => {
-    if (!isWindowFocused || assetsBlocked || isPaused) return;
-    if (gameState === 'menu') {
-      enterReady();
-      return;
-    }
-    if (gameState === 'ready') {
+    if (!isWindowFocused || isPaused) return;
+    if (gameState === 'skins' || replaying.current) return;
+    if (gameState === 'menu' || gameState === 'ready') {
       startGame();
       return;
     }
@@ -424,7 +418,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     }
     engineRef.current?.flap();
     playFlappySfx('flap');
-  }, [assetsBlocked, enterReady, gameState, isPaused, isWindowFocused, playFlappySfx, startGame]);
+  }, [enterReady, gameState, isPaused, isWindowFocused, playFlappySfx, startGame]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -470,10 +464,10 @@ const FlappyBird = ({ windowMeta } = {}) => {
   }, [isWindowFocused]);
 
   useEffect(() => {
-    if (!isWindowFocused || assetsBlocked || isPaused) return;
+    if (!isWindowFocused || isPaused) return;
     let raf;
     const loop = () => {
-      if (isWindowFocused && !assetsBlocked) {
+      if (isWindowFocused) {
         const pad = pollTwinStick();
         const up = pad.moveY < -0.6;
         const fire = pad.fire;
@@ -488,7 +482,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [assetsBlocked, handleFlapAction, isWindowFocused, isPaused]);
+  }, [handleFlapAction, isWindowFocused, isPaused]);
 
   const stepFrame = useCallback(
     (delta) => {
@@ -547,8 +541,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
   const shouldRunLoop =
     gameState === 'running' &&
     isWindowFocused &&
-    !isPaused &&
-    !assetsBlocked;
+    !isPaused;
 
   useEffect(() => {
     if (gameState !== 'running') return;
@@ -566,8 +559,8 @@ const FlappyBird = ({ windowMeta } = {}) => {
   }, [gameState, shouldRunLoop, stepFrame]);
 
   useEffect(() => {
-    if (gameState === 'running') return;
-    if (!isWindowFocused || isPaused || assetsBlocked) return;
+    if (gameState === 'running' || gameState === 'gameover' || settings.reducedMotion) return;
+    if (!isWindowFocused || isPaused) return;
     const renderer = rendererRef.current;
     const ctx = ctxRef.current;
     const renderOptions = renderOptionsRef.current;
@@ -586,7 +579,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [assetsBlocked, gameState, isPaused, isWindowFocused]);
+  }, [gameState, isPaused, isWindowFocused, settings.reducedMotion]);
 
   useEffect(() => {
     if (gameState !== 'running' || shouldRunLoop) return;
@@ -619,8 +612,79 @@ const FlappyBird = ({ windowMeta } = {}) => {
     if (scoreFlashTimeoutRef.current) clearTimeout(scoreFlashTimeoutRef.current);
   }, []);
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const paint = () => {
+      if (rendererRef.current && ctxRef.current && renderOptionsRef.current && engineRef.current) {
+        rendererRef.current.render(ctxRef.current, engineRef.current.state, renderOptionsRef.current);
+      }
+    };
+    paint();
+    if (!canvas) return;
+    const frames = birdFrames.flat();
+    frames.forEach(image => image.addEventListener('load', paint));
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(paint);
+    observer?.observe(canvas);
+    return () => {
+      frames.forEach(image => image.removeEventListener('load', paint));
+      observer?.disconnect();
+    };
+  }, [canvasRef, birdFrames, birdSkin, pipeSkinIndex, gameState, settings, isPaused]);
+
   const settingsPanel = (
     <div className="space-y-4 text-sm text-slate-100">
+      <label className="flex flex-col text-sm">
+        <span className="text-xs uppercase tracking-widest text-white/60">Bird Skin</span>
+        <select
+          className="mt-1 rounded border border-white/20 bg-white/90 px-3 py-2 text-black"
+          value={birdSkin}
+          onChange={(e) => setBirdSkin(parseInt(e.target.value, 10))}
+          aria-label="Bird Skin"
+        >
+          {BIRD_SKINS.map((name, i) => (
+            <option key={name} value={i}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col text-sm">
+        <span className="text-xs uppercase tracking-widest text-white/60">Pipe Skin</span>
+        <select
+          className="mt-1 rounded border border-white/20 bg-white/90 px-3 py-2 text-black"
+          value={pipeSkinIndex}
+          onChange={(e) => setPipeSkinIndex(parseInt(e.target.value, 10))}
+          aria-label="Pipe Skin"
+        >
+          {PIPE_SKINS.map((_, i) => (
+            <option key={i} value={i}>
+              {`Skin ${i + 1}`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <details>
+        <summary className="cursor-pointer">High scores</summary>
+
+        <p className="text-sm text-white/70">
+          Best overall:{' '}
+          <span className="font-semibold text-white">{bestOverall}</span>
+        </p>
+        <ul className="mt-3 space-y-1 text-sm">
+          {leaderboard.length ? (
+            leaderboard.map(({ id, score: entryScore }) => (
+              <li key={id} className="flex items-center justify-between rounded bg-black/30 px-3 py-1">
+                <span className="font-semibold uppercase tracking-wide text-white/80">Run</span>
+                <span>{entryScore}</span>
+              </li>
+            ))
+          ) : (
+            <li className="rounded bg-black/30 px-3 py-2 text-white/60">
+              No runs recorded yet.
+            </li>
+          )}
+        </ul>
+      </details>
       <div className="space-y-2">
         <label className="flex flex-col text-sm">
           <span className="text-xs uppercase tracking-widest text-white/60">Difficulty</span>
@@ -786,7 +850,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
       settingsPanel={settingsPanel}
       isFocused={isWindowFocused}
     >
-      <div className="relative flex items-center justify-center h-full w-full">
+      <div className={styles.field}>
         {milestoneMessage && (
           <div className="pointer-events-none absolute left-1/2 top-8 z-30 -translate-x-1/2 rounded-full bg-white/20 px-4 py-2 text-sm font-semibold uppercase tracking-widest text-yellow-200 shadow-lg backdrop-blur transition-opacity duration-300">
             {milestoneMessage}
@@ -809,178 +873,58 @@ const FlappyBird = ({ windowMeta } = {}) => {
           tabIndex={0}
           onPointerDown={(event) => {
             if (event.cancelable) event.preventDefault();
-            handleFlapAction();
+            if (event.button === 0) handleFlapAction();
           }}
         />
 
-        {gameState === 'menu' && (
-          <div className="absolute inset-0 z-40 flex flex-col items-center overflow-auto space-y-6 bg-black/80 p-6 text-white">
-            <div className="grid w-full max-w-4xl gap-6 md:grid-cols-2">
-              <div className="space-y-4 text-left">
-                <label className="flex flex-col text-sm">
-                  <span className="text-xs uppercase tracking-widest text-white/60">Bird Skin</span>
-                  <select
-                    className="mt-1 rounded border border-white/20 bg-white/90 px-3 py-2 text-black"
-                    value={birdSkin}
-                    onChange={(e) => setBirdSkin(parseInt(e.target.value, 10))}
-                    aria-label="Bird Skin"
-                  >
-                    {BIRD_SKINS.map((name, i) => (
-                      <option key={name} value={i}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col text-sm">
-                  <span className="text-xs uppercase tracking-widest text-white/60">Pipe Skin</span>
-                  <select
-                    className="mt-1 rounded border border-white/20 bg-white/90 px-3 py-2 text-black"
-                    value={pipeSkinIndex}
-                    onChange={(e) => setPipeSkinIndex(parseInt(e.target.value, 10))}
-                    aria-label="Pipe Skin"
-                  >
-                    {PIPE_SKINS.map((_, i) => (
-                      <option key={i} value={i}>
-                        {`Skin ${i + 1}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {settingsPanel}
-                <div className="rounded-lg bg-white/10 p-4 text-xs uppercase tracking-widest text-white/70">
-                  <p className="text-white">Controls</p>
-                  <p className="mt-2 text-[11px] text-white/70">
-                    {isTouch ? 'Tap the play area to flap.' : 'Space or click to flap.'}
-                  </p>
-                  <p className="mt-1 text-[11px] text-white/60">
-                    Gamepad: press A / primary button or push up to flap.
-                  </p>
-                  <p className="mt-2 text-[11px] text-white/60">
-                    Use the settings button to remap keys.
-                  </p>
-                </div>
-              </div>
-              <div className="rounded-lg bg-white/10 p-4 backdrop-blur">
-                <h3 className="text-lg font-semibold">High Scores</h3>
-                <p className="text-sm text-white/70">
-                  Best overall:{' '}
-                  <span className="font-semibold text-white">{bestOverall}</span>
-                </p>
-                <ul className="mt-3 space-y-1 text-sm">
-                  {leaderboard.length ? (
-                    leaderboard.map(({ id, score: entryScore }) => (
-                      <li key={id} className="flex items-center justify-between rounded bg-black/30 px-3 py-1">
-                        <span className="font-semibold uppercase tracking-wide text-white/80">Run</span>
-                        <span>{entryScore}</span>
-                      </li>
-                    ))
-                  ) : (
-                    <li className="rounded bg-black/30 px-3 py-2 text-white/60">
-                      No runs recorded yet.
-                    </li>
-                  )}
-                </ul>
-              </div>
-            </div>
-            {assetsLoading && (
-              <p className="text-xs uppercase tracking-widest text-white/60">Loading assets…</p>
-            )}
-            {assetsError && (
-              <p className="text-xs uppercase tracking-widest text-red-200">
-                Some assets failed to load. Try refreshing.
-              </p>
-            )}
-            <button
-              type="button"
-              className="w-40 rounded-full bg-sky-500 px-6 py-3 text-sm font-semibold uppercase tracking-widest text-white shadow-lg transition hover:bg-sky-400 focus:outline-none focus:ring-4 focus:ring-sky-300"
-              onClick={enterReady}
-              disabled={!isTestEnv && assetsLoading}
-            >
-              Start
+        {(gameState === 'menu' || gameState === 'ready') && (
+          <div className={styles.hint}>
+            {gameState === 'menu' ? (
+              <button type="button" className={styles.start} onClick={enterReady}>Start</button>
+            ) : <strong>Get Ready</strong>}
+            <span>{isTouch ? 'Tap to flap' : 'Click or press Space to flap'}</span>
+          </div>
+        )}
+        {gameState !== 'skins' && gameState !== 'gameover' && (
+          <>
+            <div className={styles.badge}>{settings.practiceMode ? 'Practice' : 'Best flight'} · {bestScore}</div>
+            <button type="button" className={styles.flap} aria-label="Flap"
+              onPointerDown={event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                handleFlapAction();
+              }}
+              onClick={event => { if (event.detail === 0) handleFlapAction(); }}>
+              Flap
             </button>
-          </div>
+          </>
         )}
-
-        {gameState === 'ready' && (
-          <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/40 p-6 text-white">
-            <div className="flex max-w-md flex-col items-center gap-4 text-center">
-              <div className="text-4xl font-bold uppercase tracking-[0.3em] drop-shadow-lg">
-                Get Ready
-              </div>
-              <div className="rounded-lg bg-white/10 px-6 py-4 text-sm uppercase tracking-widest text-white/80 shadow-lg backdrop-blur">
-                {isTouch ? 'Tap to flap' : 'Press Space or click to flap'}
-              </div>
-              <div className="text-xs uppercase tracking-widest text-white/70">
-                Gamepad: Press A or push up
-              </div>
+        {gameState === 'skins' && (
+          <div className={styles.shade}>
+            <div className={styles.results}>
+              <button type="button" onClick={enterReady} className={styles.start}>Play Again</button>
+              {settingsPanel}
             </div>
           </div>
         )}
-
         {gameState === 'gameover' && (
-          <div className="absolute inset-0 z-40 flex flex-col items-center overflow-auto space-y-6 bg-black/75 p-6 text-white">
-            <div className="w-full max-w-md rounded-xl bg-white/10 p-6 text-center shadow-xl backdrop-blur">
-              <h3 className="text-3xl font-semibold uppercase tracking-widest">Game Over</h3>
-              <div className="mt-6 rounded-lg bg-black/40 p-4 text-left text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="uppercase tracking-widest text-white/70">Score</span>
-                  <span className="text-2xl font-bold text-white">{score}</span>
-                </div>
-                <div className="mt-2 flex items-center justify-between">
-                  <span className="uppercase tracking-widest text-white/60">Best</span>
-                  <span className="text-lg font-semibold text-white/90">{bestScore}</span>
-                </div>
-                <div className="mt-2 flex items-center justify-between">
-                  <span className="uppercase tracking-widest text-white/40">Global</span>
-                  <span className="text-sm text-white/70">{bestOverall}</span>
-                </div>
-                {medal && (
-                  <div className="mt-4 flex items-center gap-3">
-                    <span
-                      className={`h-10 w-10 rounded-full bg-gradient-to-br ${medal.color} shadow-inner`}
-                      aria-hidden="true"
-                    />
-                    <span className="text-xs uppercase tracking-widest text-white/70">
-                      {medal.label} Medal
-                    </span>
-                  </div>
-                )}
+          <div className={styles.shade}>
+            <div className={styles.results}>
+              <h3>Game Over</h3>
+              <div className={styles.scores}>
+                <span>Score<strong>{score}</strong></span>
+                <span>Best<strong>{bestScore}</strong></span>
+                <span>Overall<strong>{bestOverall}</strong></span>
               </div>
-              {lastRunRef.current && (
-                <p className="mt-4 text-xs text-white/60">
-                  Press R to replay your last run.
-                </p>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                className="rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold uppercase tracking-widest text-white shadow hover:bg-sky-400 focus:outline-none focus:ring-4 focus:ring-sky-300"
-                onClick={enterReady}
-              >
-                Play Again
-              </button>
-              {lastRunRef.current && (
-                <button
-                  type="button"
-                  className="rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold uppercase tracking-widest text-white shadow hover:bg-emerald-400 focus:outline-none focus:ring-4 focus:ring-emerald-300"
-                  onClick={startReplay}
-                >
-                  Replay Last
-                </button>
-              )}
-              <button
-                type="button"
-                className="rounded-full bg-white/20 px-5 py-2 text-sm font-semibold uppercase tracking-widest text-white hover:bg-white/30 focus:outline-none focus:ring-4 focus:ring-white/40"
-                onClick={returnToMenu}
-              >
-                Change Skins
-              </button>
+              {medal && <p><span className={`inline-block mr-2 h-3 w-3 rounded-full bg-gradient-to-br ${medal.color}`} />{medal.label} Medal</p>}
+              <button type="button" onClick={enterReady} className={styles.start}>Play Again</button>
+              <div className={styles.links}>
+                {lastRunRef.current && <button type="button" title="R" onClick={startReplay}>Replay Last</button>}
+                <button type="button" onClick={returnToMenu}>Change Skins</button>
+              </div>
             </div>
           </div>
         )}
-
         <div ref={liveRef} className="sr-only" aria-live="polite" />
       </div>
     </GameLayout>
