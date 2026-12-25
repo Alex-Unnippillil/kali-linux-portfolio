@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ErrorBoundary from '../components/core/ErrorBoundary';
 
 
@@ -58,5 +58,24 @@ describe('ErrorBoundary', () => {
     });
 
     expect(screen.getByText('All good')).toBeInTheDocument();
+  });
+
+  it('isolates window failures and preserves sibling state until an explicit retry', () => {
+    const desktop = (fail: boolean) => (
+      <>
+        <ErrorBoundary windowTitle="Example">
+          <ProblemChild shouldThrow={fail} />
+        </ErrorBoundary>
+        <input aria-label="Draft" />
+      </>
+    );
+    const { rerender } = render(desktop(false));
+    fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'unsaved' } });
+    rerender(desktop(true));
+    rerender(desktop(false));
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to load Example');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('All good')).toBeInTheDocument();
+    expect(screen.getByLabelText('Draft')).toHaveValue('unsaved');
   });
 });

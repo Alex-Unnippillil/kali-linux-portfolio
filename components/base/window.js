@@ -4,6 +4,7 @@ import React, { Component, useCallback, useEffect, useRef, useState } from 'reac
 import Draggable from 'react-draggable';
 import { isCompactWindowViewport, compactWindowBounds } from '../../utils/compactWindow';
 import Settings from '../apps/settings';
+import ErrorBoundary from '../core/ErrorBoundary';
 import { logPageView } from '../../utils/analytics';
 import { SnapOverlayContext } from '../desktop/SnapOverlay';
 import {
@@ -2283,6 +2284,7 @@ export class Window extends Component {
                                 />
                             )}
                         />
+                        <ErrorBoundary windowTitle={this.props.title || this.id}>
                         {(this.id === "settings"
                             ? <Settings />
                             : <WindowMainScreen screen={this.props.screen} title={this.props.title}
@@ -2290,6 +2292,7 @@ export class Window extends Component {
                                 openApp={this.props.openApp}
                                 context={this.props.context}
                                 windowMeta={{ windowId: this.props.id, isFocused: this.props.isFocused, isMinimized: this.props.minimized }} />)}
+                        </ErrorBoundary>
                     </div>
                 </Draggable >
             </>

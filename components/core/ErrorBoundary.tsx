@@ -3,6 +3,7 @@ import { createLogger } from '../../lib/logger';
 
 interface Props {
   children: ReactNode;
+  windowTitle?: string;
 }
 
 interface State {
@@ -26,13 +27,26 @@ class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidUpdate(prevProps: Props) {
-    if (this.state.hasError && prevProps.children !== this.props.children) {
+    // Desktop focus and geometry changes recreate children. Wait for an
+    // explicit retry there to avoid repeatedly mounting a crashing app.
+    if (!this.props.windowTitle && this.state.hasError && prevProps.children !== this.props.children) {
       this.setState({ hasError: false });
     }
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.props.windowTitle) {
+        return (
+          <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-gray-900 p-5 text-center text-gray-100">
+            <h2 className="text-lg font-semibold">Unable to load {this.props.windowTitle}</h2>
+            <p className="text-sm text-gray-300">You can reopen this app here. Your other windows are still available.</p>
+            <button type="button" className="rounded bg-blue-700 px-4 py-2 text-white hover:bg-blue-600 focus-visible:ring-2" onClick={() => this.setState({ hasError: false })}>
+              Try again
+            </button>
+          </div>
+        );
+      }
       return (
         <div role="alert" className="p-4 text-center">
           <h1 className="text-xl font-bold">Something went wrong.</h1>
