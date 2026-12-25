@@ -13,8 +13,8 @@ const Calculator = dynamic(() => import('../../apps/calculator'), {
 
 export default function CalculatorApp() {
   return (
-    <div className="h-full w-full overflow-y-auto">
-      <HelpPanel appId="calculator" />
+    <div className="relative h-full w-full overflow-y-auto">
+      <HelpPanel appId="calculator" embedded />
       <Calculator />
     </div>
   );

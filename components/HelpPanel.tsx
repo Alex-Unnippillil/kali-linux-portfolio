@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
@@ -11,13 +11,15 @@ interface HelpPanelProps {
 }
 
 export default function HelpPanel({ appId, docPath, embedded = false }: HelpPanelProps) {
+  const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [html, setHtml] = useState("<p>Loading...</p>");
 
   useEffect(() => {
     if (!open) return;
     const path = docPath || `/docs/apps/${appId}.md`;
-    fetch(path)
+    const controller = new AbortController();
+    fetch(path, { signal: controller.signal })
       .then((res) => (res.ok ? res.text() : ""))
       .then((md) => {
         if (!md) {
@@ -27,11 +29,14 @@ export default function HelpPanel({ appId, docPath, embedded = false }: HelpPane
         const rendered = DOMPurify.sanitize(marked.parse(md) as string);
         setHtml(rendered);
       })
-      .catch(() => setHtml("<p>No help available.</p>"));
+      .catch(() => { if (!controller.signal.aborted) setHtml("<p>No help available.</p>"); });
+    return () => controller.abort();
   }, [open, appId, docPath]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      const frame = button.current?.closest('[data-window-state]');
+      if (frame && !frame.contains(e.target as Node)) return;
       const target = e.target as HTMLElement;
       const isInput =
         target.tagName === "INPUT" ||
@@ -50,6 +55,8 @@ export default function HelpPanel({ appId, docPath, embedded = false }: HelpPane
   useEffect(() => {
     if (!open) return;
     const onEscape = (event: KeyboardEvent) => {
+      const frame = button.current?.closest('[data-window-state]');
+      if (frame && !frame.contains(event.target as Node)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         setOpen(false);
@@ -75,6 +82,7 @@ export default function HelpPanel({ appId, docPath, embedded = false }: HelpPane
     <>
       <button
         type="button"
+        ref={button}
         aria-label="Help"
         aria-expanded={open}
         onClick={toggle}
@@ -91,6 +99,7 @@ export default function HelpPanel({ appId, docPath, embedded = false }: HelpPane
             className={panelClassName}
             onClick={(e) => e.stopPropagation()}
           >
+            <button type="button" className="mb-3 rounded bg-slate-800 px-3 py-2 text-white" onClick={() => { setOpen(false); button.current?.focus(); }}>Close help</button>
             <div dangerouslySetInnerHTML={{ __html: html }} />
           </div>
         </div>
