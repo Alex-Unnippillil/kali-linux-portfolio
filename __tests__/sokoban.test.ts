@@ -1,4 +1,4 @@
-import { defaultLevels } from '../apps/sokoban/levels';
+import { defaultLevels, LEVEL_PACKS } from '../apps/sokoban/levels';
 import {
   loadLevel,
   move,
@@ -12,6 +12,37 @@ import {
 } from '../apps/sokoban/engine';
 
 describe('sokoban engine', () => {
+  test('all built-in routes lead to a win using legal moves', () => {
+    for (const pack of LEVEL_PACKS) {
+      for (const level of pack.levels) {
+        const initial = loadLevel(level);
+        const route = findSolution(initial);
+        expect({ level, solvable: Boolean(route?.length) }).toEqual({ level, solvable: true });
+        const end = route!.reduce(move, initial);
+        expect(isSolved(end)).toBe(true);
+        expect(end.moves).toBe(route!.length);
+        expect(findMinPushes(initial)).toBeLessThanOrEqual(end.pushes);
+      }
+    }
+  });
+
+  test('open maps keep both the player and the solver inside the board', () => {
+    const open = loadLevel(['@$.']);
+    expect(move(open, 'ArrowLeft')).toBe(open);
+    expect(move(open, 'ArrowDown')).toBe(open);
+    expect(findSolution(open)).toEqual(['ArrowRight']);
+    const trapped = loadLevel(['$@.']);
+    expect(findMinPushes(trapped)).toBeNull();
+    expect(findHint(trapped)).toBeNull();
+    expect(findSolution(trapped)).toBeNull();
+  });
+
+  test('a multi-step push along a wall toward a goal is safe', () => {
+    const level = loadLevel(['#######', '#@$  .#', '#######']);
+    expect(wouldDeadlock(level, 'ArrowRight')).toBe(false);
+    expect(findMinPushes(level)).toBe(3);
+  });
+
   test('simple level solvable', () => {
     const state = loadLevel(defaultLevels[0]);
     const moved = move(state, 'ArrowRight');

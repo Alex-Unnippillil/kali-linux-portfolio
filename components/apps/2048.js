@@ -249,8 +249,10 @@ const validateBoard = (b) =>
   Array.isArray(b) &&
   b.length === SIZE &&
   b.every(
-    (row) => Array.isArray(row) && row.length === SIZE && row.every((n) => typeof n === 'number'),
-  );
+    (row) => Array.isArray(row) && row.length === SIZE && row.every(
+      n => n === 0 || (Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n))),
+    ),
+  ) && b.some(row => row.some(Boolean));
 
 const Game2048 = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
@@ -302,6 +304,8 @@ const Game2048 = ({ windowMeta } = {}) => {
   const [shareFeedback, setShareFeedback] = useState('');
   const initializedDay = useRef(null);
   const moveLock = useRef(false);
+  const revision = useRef(0);
+  const lastMoveAt = useRef(0);
   const disposeConfetti = useRef(null);
   const [fallbackAI, setFallbackAI] = useState(false);
   const workerRef = useRef(null);
@@ -407,7 +411,8 @@ const Game2048 = ({ windowMeta } = {}) => {
       workerRef.current = worker;
       worker.onerror = () => setFallbackAI(true);
       worker.onmessage = (e) => {
-        const { type, move, scores } = e.data;
+        const { type, move, scores, revision: response } = e.data;
+        if (response !== revision.current) return;
         if (type === 'hint') setHint(move);
         else if (type === 'score') setMoveScores(scores);
       };
@@ -460,9 +465,11 @@ const Game2048 = ({ windowMeta } = {}) => {
       return;
     }
     if (!workerRef.current) return;
-    workerRef.current.postMessage({ type: 'hint', board });
-    if (coach) workerRef.current.postMessage({ type: 'score', board });
-    else setMoveScores(null);
+    revision.current += 1;
+    setHint(null);
+    setMoveScores(null);
+    workerRef.current.postMessage({ type: 'hint', board, revision: revision.current });
+    if (coach) workerRef.current.postMessage({ type: 'score', board, revision: revision.current });
   }, [board, coach, fallbackAI]);
 
   useEffect(() => {
@@ -509,13 +516,14 @@ const Game2048 = ({ windowMeta } = {}) => {
         return;
       }
       moveLock.current = true;
+      lastMoveAt.current = performance.now();
       // Snapshot the pre-move state. Watching a replay must never change a saved run.
       record({ board, score, moves, combo, highestTile });
       const rngBefore = serializeRng();
       const added = addRandomTile(moved, hardMode, hardMode ? 2 : 1);
       setHistory((h) => [
         ...h.slice(1 - UNDO_LIMIT),
-        { board, score, moves, rng: rngBefore },
+        { board, score, moves, combo, milestoneValue, rng: rngBefore },
       ]);
       setRngState(serializeRng());
       setAnimCells(new Set(added));
@@ -597,23 +605,21 @@ const Game2048 = ({ windowMeta } = {}) => {
     targetRef: boardRef,
   });
 
+  const animating = animCells.size > 0 || mergeCells.size > 0;
   useEffect(() => {
-    if (!demo || !hint || suspended || lost || won) return;
+    // A fast demo can request the next move while a merge still holds the
+    // input lock. Schedule only when the board is ready so the run continues.
+    if (!demo || !hint || suspended || lost || won || animating) return;
     const dirMap = {
       ArrowLeft: { x: -1, y: 0 },
       ArrowRight: { x: 1, y: 0 },
       ArrowUp: { x: 0, y: -1 },
       ArrowDown: { x: 0, y: 1 },
     };
-    const id = setTimeout(() => {
-      if (!hint) {
-        setDemo(false);
-        return;
-      }
-      handleDirection(dirMap[hint]);
-    }, 400 / demoSpeed);
+    const remaining = 400 / demoSpeed - (performance.now() - lastMoveAt.current);
+    const id = setTimeout(() => handleDirection(dirMap[hint]), Math.max(0, remaining));
     return () => clearTimeout(id);
-  }, [demo, demoSpeed, hint, handleDirection, suspended, lost, won]);
+  }, [demo, demoSpeed, hint, handleDirection, suspended, lost, won, animating]);
 
   const reset = useCallback(() => {
     if (suspended) return;
@@ -668,6 +674,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   const undo = useCallback(() => {
     if (suspended || !history.length || undosLeft === 0) return;
     clear();
+    disposeConfetti.current?.();
     setDemo(false);
     const prev = history[history.length - 1];
     deserializeRng(prev.rng);
@@ -682,8 +689,8 @@ const Game2048 = ({ windowMeta } = {}) => {
     setHistory((h) => h.slice(0, -1));
     setUndosLeft((u) => u - 1);
     setGlowCells(new Set());
-    setMilestoneValue((value) => Math.min(value, Math.max(...prev.board.flat())));
-    setCombo(0);
+    setMilestoneValue(prev.milestoneValue);
+    setCombo(prev.combo);
     setPaused(false);
   }, [
     history,
@@ -799,7 +806,7 @@ const Game2048 = ({ windowMeta } = {}) => {
     if (lost) return 'No more moves left. Reset to chase a new high score.';
     if (paused) return 'Game paused.';
     if (demo) return 'Autoplay demo is exploring moves.';
-    return 'Combine matching tiles to climb the power ladder.';
+    return 'Slide equal tiles together to reach 2048.';
   }, [won, lost, paused, demo, replaying]);
   const colors = SKINS[skin] || tileColors;
   const tileBaseClasses =
@@ -809,10 +816,10 @@ const Game2048 = ({ windowMeta } = {}) => {
   const boardContainerClass =
     'relative aspect-square w-full max-w-[clamp(14rem,100cqh_-_1rem,28rem)] overflow-hidden [container-type:inline-size] rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
   const instructionsCopy =
-    'Use arrow keys, swipe gestures, or a connected gamepad to slide tiles. Press U to undo and R to reset.';
+    'Arrows, swipe or gamepad · U to undo · R to reset';
 
   const controls = (
-    <div className="flex w-full flex-wrap items-center gap-2 rounded-2xl border border-white/5 bg-slate-900/60 p-3 text-sm text-slate-100 shadow-[0_25px_50px_rgba(2,6,23,0.55)] backdrop-blur">
+    <div className="run-tools">
       <button
         type="button"
         onClick={reset}
@@ -841,7 +848,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       </button>
       <button
         type="button"
-        disabled={suspended || won || lost || !hint}
+        disabled={suspended || won || lost || (!hint && !demo)}
         onClick={() => setDemo((d) => !d)}
         aria-label={demo ? 'Stop autoplay demo' : 'Start autoplay demo'}
         className={`rounded-xl px-4 py-2 font-semibold shadow-[0_12px_24px_rgba(15,23,42,0.45)] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
@@ -852,11 +859,7 @@ const Game2048 = ({ windowMeta } = {}) => {
       >
         {demo ? 'Stop demo' : 'Play demo'}
       </button>
-      <div className="flex items-center gap-2 rounded-xl border border-white/5 bg-slate-800/60 px-3 py-1 text-xs uppercase tracking-wide text-slate-300 md:ml-auto">
-        <span>Hint</span>
-        <span className="text-base font-semibold text-slate-100">{hintLabel}</span>
-      </div>
-      <div className="min-h-[1.5rem] text-xs font-semibold text-cyan-200" aria-live="polite">
+      <div className="text-xs font-semibold text-cyan-200" aria-live="polite">
         {shareFeedback}
       </div>
     </div>
@@ -964,14 +967,13 @@ const Game2048 = ({ windowMeta } = {}) => {
           setSkin(values.skin);
           return true;
         }}
-        controls={controls}
         settings={settingsPanel}
         onPause={() => setPaused(true)}
         onResume={() => setPaused(false)}
         isFocused={isFocused && !overlayOpen && !replaying}
       >
-        <div className="flex flex-wrap items-start justify-center gap-3 p-2 text-slate-100">
-          <div className={`${infoCardClass} order-2 min-w-0 max-w-md flex-[1_1_15rem] space-y-3`} aria-live="polite" aria-atomic="true">
+        <div className="tile-game flex flex-wrap items-start justify-center gap-3 p-2 text-slate-100">
+          <div className={`${infoCardClass} metrics order-2 min-w-0 max-w-md flex-[1_1_15rem] space-y-3`} aria-live="polite" aria-atomic="true">
             <div className="grid grid-cols-2 gap-2 text-sm">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Score</p>
@@ -1009,7 +1011,8 @@ const Game2048 = ({ windowMeta } = {}) => {
               </div>
             </div>
             <p className="sr-only">Moves: {frame.moves}</p>
-            <p className="text-xs uppercase tracking-wide text-slate-500">Daily record: tile {best}</p>
+            {controls}
+            <p className="text-xs uppercase tracking-wide text-slate-300">Daily record: tile {best}</p>
             <p
               className={`text-sm font-medium ${
                 won
@@ -1025,7 +1028,7 @@ const Game2048 = ({ windowMeta } = {}) => {
             </p>
           </div>
           <div className="order-1 flex min-w-0 max-w-md flex-[1_1_20rem] flex-col items-center gap-3">
-            <div className={boardContainerClass} ref={boardRef}>
+            <div className={`tile-board ${boardContainerClass}`} ref={boardRef}>
               <div ref={celebrationRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10" />
               <div
                 className="grid aspect-square w-full grid-rows-4 gap-2 sm:gap-3"
@@ -1054,6 +1057,7 @@ const Game2048 = ({ windowMeta } = {}) => {
                             }
                             className={classes}
                             data-value={cell}
+                            data-digits={String(cell).length}
                           >
                             {highContrast && cell !== 0 && (
                               <span
@@ -1134,6 +1138,33 @@ const Game2048 = ({ windowMeta } = {}) => {
             </div>
           )}
         </div>
+        <style jsx>{`
+          .tile-game { background: radial-gradient(ellipse at 26% 0,#183350,#081526 76%); }
+          .tile-board { border-radius: 19px; padding: 10px; background: #0b1b30; border: 1px solid #3c536b; }
+          .tile-board [role=grid], .tile-board [role=row] { gap: clamp(4px,2.7cqw,10px); }
+          .tile-board [role=gridcell] {
+            border-radius: 16%; font: 750 clamp(16px,9cqw,38px) system-ui; letter-spacing: -.04em;
+            border-color: #ffffff29; box-shadow: inset 0 2px #ffffff40,inset 0 -4px #03152b24,0 2px 0 #020c19;
+          }
+          .tile-board [data-digits="3"] { font-size: 8cqw; }
+          .tile-board [data-digits="4"] { font-size: 6.6cqw; }
+          .tile-board [data-digits="5"], .tile-board [data-digits="6"] { font-size: 5.4cqw; }
+          .tile-board [data-value="0"] { background: #19304a; border-color: #253e5d; box-shadow: inset 0 2px 5px #020a1766; }
+          .metrics { padding: 11px; background: #0e2036; border-color: #284461; }
+          .metrics > .grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px 4px; }
+          .metrics > .grid p:first-child { font-size: 10px; color: #abc7de; letter-spacing: 0; }
+          .metrics > .grid p:last-child { font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
+          .metrics :global(.run-tools) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+          .metrics :global(.run-tools button) { border: 1px solid #3a5573; padding: 7px 4px; border-radius: 9px;
+            font-size: 14px; background: #243f5d; box-shadow: 0 2px 0 #030c18; color: white; }
+          .metrics :global(.run-tools button:nth-child(2)) { background: #ffd775; color: #211706; }
+          .metrics :global(.run-tools button:enabled:hover) { filter: brightness(1.18); }
+          .metrics :global(.run-tools div) { grid-column: 1/-1; }
+          .metrics :global(.run-tools div:empty) { display: none; }
+          @media (prefers-reduced-motion: reduce) {
+            .tile-game [role=gridcell], .tile-game .merge-ripple { animation: none; transition: none; }
+          }
+        `}</style>
       </GameShell>
     </GameLayout>
   );

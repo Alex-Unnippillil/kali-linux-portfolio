@@ -54,7 +54,7 @@ export function loadLevel(lines: string[]): State {
       }
     });
   });
-  const width = Math.max(...lines.map((l) => l.length));
+  const width = lines.reduce((max, line) => Math.max(max, line.length), 0);
   const height = lines.length;
   const state: State = {
     width,
@@ -93,20 +93,43 @@ export type DirectionKey = keyof typeof DIRS;
 
 export const directionKeys = Object.keys(DIRS) as DirectionKey[];
 
+function isWall(state: State, pos: Position): boolean {
+  return pos.x < 0 || pos.y < 0 || pos.x >= state.width || pos.y >= state.height || state.walls.has(key(pos));
+}
+
 function isWallOrBox(state: State, pos: Position): boolean {
-  const k = key(pos);
-  if (pos.x < 0 || pos.y < 0 || pos.x >= state.width || pos.y >= state.height) return true;
-  return state.walls.has(k) || state.boxes.has(k);
+  return isWall(state, pos) || state.boxes.has(key(pos));
+}
+
+// Walk pushes backwards from each dock, ignoring other crates. To push from
+// B to A, the worker must also fit on the cell behind B. A cell that cannot
+// reach any dock even in this empty warehouse is a permanent dead square.
+const reachableDocks = new WeakMap<Set<string>, Set<string>>();
+function canReachDock(state: State, position: Position): boolean {
+  let live = reachableDocks.get(state.walls);
+  if (!live) {
+    live = new Set(state.targets);
+    const queue = [...state.targets].map((target) => {
+      const [x, y] = target.split(',').map(Number);
+      return { x, y };
+    });
+    for (let index = 0; index < queue.length; index++) {
+      const cell = queue[index];
+      for (const delta of Object.values(DIRS)) {
+        const box = { x: cell.x - delta.x, y: cell.y - delta.y };
+        const worker = { x: box.x - delta.x, y: box.y - delta.y };
+        if (live.has(key(box)) || isWall(state, box) || isWall(state, worker)) continue;
+        queue.push(box);
+        live.add(key(box));
+      }
+    }
+    reachableDocks.set(state.walls, live);
+  }
+  return live.has(key(position));
 }
 
 export function isDeadlockPosition(state: State, pos: Position): boolean {
-  const k = key(pos);
-  if (state.targets.has(k)) return false;
-  const up = isWallOrBox(state, { x: pos.x, y: pos.y - 1 });
-  const down = isWallOrBox(state, { x: pos.x, y: pos.y + 1 });
-  const left = isWallOrBox(state, { x: pos.x - 1, y: pos.y });
-  const right = isWallOrBox(state, { x: pos.x + 1, y: pos.y });
-  return (up && left) || (up && right) || (down && left) || (down && right);
+  return isDeadlockWith(state, state.boxes, pos);
 }
 
 function computeDeadlocks(state: State): Set<string> {
@@ -124,7 +147,7 @@ export function move(state: State, dirKey: DirectionKey): State {
   if (!dir) return state;
   const next: Position = { x: state.player.x + dir.x, y: state.player.y + dir.y };
   const nextKey = key(next);
-  if (state.walls.has(nextKey)) return state;
+  if (isWall(state, next)) return state;
   const result = {
     ...state,
     player: { ...state.player },
@@ -207,7 +230,7 @@ export function reachable(state: State): Set<string> {
 }
 
 export function isSolved(state: State): boolean {
-  let solved = true;
+  let solved = state.boxes.size > 0;
   state.boxes.forEach((b) => {
     if (!state.targets.has(b)) {
       solved = false;
@@ -216,56 +239,6 @@ export function isSolved(state: State): boolean {
   return solved;
 }
 
-
-function isEdgeDeadlock(state: State, boxes: Set<string>, pos: Position): boolean {
-  const k = key(pos);
-  if (state.targets.has(k)) return false;
-  const left = isWallOrBoxWith(state, boxes, { x: pos.x - 1, y: pos.y });
-  const right = isWallOrBoxWith(state, boxes, { x: pos.x + 1, y: pos.y });
-  if (left || right) {
-    let hasTarget = false;
-    for (let x = pos.x; x >= 0; x--) {
-      const kk = `${x},${pos.y}`;
-      if (state.walls.has(kk)) break;
-      if (state.targets.has(kk)) {
-        hasTarget = true;
-        break;
-      }
-    }
-    for (let x = pos.x; x < state.width; x++) {
-      const kk = `${x},${pos.y}`;
-      if (state.walls.has(kk)) break;
-      if (state.targets.has(kk)) {
-        hasTarget = true;
-        break;
-      }
-    }
-    if (!hasTarget) return true;
-  }
-  const up = isWallOrBoxWith(state, boxes, { x: pos.x, y: pos.y - 1 });
-  const down = isWallOrBoxWith(state, boxes, { x: pos.x, y: pos.y + 1 });
-  if (up || down) {
-    let hasTarget = false;
-    for (let y = pos.y; y >= 0; y--) {
-      const kk = `${pos.x},${y}`;
-      if (state.walls.has(kk)) break;
-      if (state.targets.has(kk)) {
-        hasTarget = true;
-        break;
-      }
-    }
-    for (let y = pos.y; y < state.height; y++) {
-      const kk = `${pos.x},${y}`;
-      if (state.walls.has(kk)) break;
-      if (state.targets.has(kk)) {
-        hasTarget = true;
-        break;
-      }
-    }
-    if (!hasTarget) return true;
-  }
-  return false;
-}
 
 export function wouldDeadlock(state: State, dirKey: DirectionKey): boolean {
   const dir = DIRS[dirKey];
@@ -279,28 +252,20 @@ export function wouldDeadlock(state: State, dirKey: DirectionKey): boolean {
   const newBoxes = new Set(state.boxes);
   newBoxes.delete(nextKey);
   newBoxes.add(beyondKey);
-  return (
-    isDeadlockWith(state, newBoxes, beyond) ||
-    isEdgeDeadlock(state, newBoxes, beyond)
-  );
-}
-
-// -- Solver utilities -------------------------------------------------------
-
-function isWallOrBoxWith(state: State, boxes: Set<string>, pos: Position): boolean {
-  const k = key(pos);
-  if (pos.x < 0 || pos.y < 0 || pos.x >= state.width || pos.y >= state.height) return true;
-  return state.walls.has(k) || boxes.has(k);
+  return isDeadlockWith(state, newBoxes, beyond);
 }
 
 function isDeadlockWith(state: State, boxes: Set<string>, pos: Position): boolean {
-  const k = key(pos);
-  if (state.targets.has(k)) return false;
-  const up = isWallOrBoxWith(state, boxes, { x: pos.x, y: pos.y - 1 });
-  const down = isWallOrBoxWith(state, boxes, { x: pos.x, y: pos.y + 1 });
-  const left = isWallOrBoxWith(state, boxes, { x: pos.x - 1, y: pos.y });
-  const right = isWallOrBoxWith(state, boxes, { x: pos.x + 1, y: pos.y });
-  return (up && left) || (up && right) || (down && left) || (down && right);
+  if (state.targets.has(key(pos))) return false;
+  if (!canReachDock(state, pos)) return true;
+  // Adjacent movable crates alone do not imply a corner. A solid 2×2 block
+  // made of walls and crates, however, cannot be pulled apart by pushing.
+  const solid = (point: Position) => isWall(state, point) || boxes.has(key(point));
+  return [-1, 1].some(dx => [-1, 1].some(dy =>
+    solid({ x: pos.x + dx, y: pos.y }) &&
+    solid({ x: pos.x, y: pos.y + dy }) &&
+    solid({ x: pos.x + dx, y: pos.y + dy })
+  ));
 }
 
 const serialize = (player: Position, boxes: Set<string>) => {
@@ -309,120 +274,69 @@ const serialize = (player: Position, boxes: Set<string>) => {
 };
 
 export function findHint(state: State): DirectionKey | null {
-  const startBoxes = new Set(state.boxes);
-  const startKey = serialize(state.player, startBoxes);
-  const visited = new Set<string>([startKey]);
-  const q: { player: Position; boxes: Set<string>; path: DirectionKey[] }[] = [
-    { player: { ...state.player }, boxes: startBoxes, path: [] },
-  ];
+  return findSolution(state)?.[0] ?? null;
+}
 
-  while (q.length) {
-    const cur = q.shift()!;
-    let solved = true;
-    cur.boxes.forEach((b) => {
-      if (!state.targets.has(b)) solved = false;
-    });
-    if (solved) return cur.path[0] ?? null;
+type SearchNode = {
+  player: Position;
+  boxes: Set<string>;
+  parent?: SearchNode;
+  direction?: DirectionKey;
+  cost: number;
+};
 
-    for (const dirKey of directionKeys) {
-      const dir = DIRS[dirKey];
-      const nextPlayer = { x: cur.player.x + dir.x, y: cur.player.y + dir.y };
-      const nextKey = key(nextPlayer);
-      if (state.walls.has(nextKey)) continue;
-      const newBoxes = new Set(cur.boxes);
-      if (newBoxes.has(nextKey)) {
-        const beyond = { x: nextPlayer.x + dir.x, y: nextPlayer.y + dir.y };
-        const beyondKey = key(beyond);
-        if (state.walls.has(beyondKey) || newBoxes.has(beyondKey)) continue;
-        newBoxes.delete(nextKey);
-        newBoxes.add(beyondKey);
-        if (isDeadlockWith(state, newBoxes, beyond)) continue;
+// Ordinary breadth-first search minimizes moves. For minimum pushes walking
+// has zero cost, so expand each walking region before the next push frontier.
+function search(state: State, minimizePushes: boolean): SearchNode | null {
+  if (!state.boxes.size || state.boxes.size > state.targets.size) return null;
+  const first = { player: state.player, boxes: state.boxes, cost: 0 };
+  const best = new Map([[serialize(first.player, first.boxes), 0]]);
+  let frontier: SearchNode[] = [first];
+  while (frontier.length) {
+    const next: SearchNode[] = [];
+    for (let i = 0; i < frontier.length; i++) {
+      const current = frontier[i];
+      if ([...current.boxes].every(box => state.targets.has(box))) return current;
+      // Large custom maps can otherwise keep the UI thread busy indefinitely.
+      if (best.size > 25000) return null;
+      for (const direction of directionKeys) {
+        const delta = DIRS[direction];
+        const player = { x: current.player.x + delta.x, y: current.player.y + delta.y };
+        if (isWall(state, player)) continue;
+        let boxes = current.boxes;
+        const pushing = boxes.has(key(player));
+        if (pushing) {
+          const beyond = { x: player.x + delta.x, y: player.y + delta.y };
+          if (isWall(state, beyond) || boxes.has(key(beyond))) continue;
+          boxes = new Set(boxes);
+          boxes.delete(key(player));
+          boxes.add(key(beyond));
+          if (isDeadlockWith(state, boxes, beyond)) continue;
+        }
+        const step = pushing || !minimizePushes ? 1 : 0;
+        const cost = current.cost + step;
+        const id = serialize(player, boxes);
+        if ((best.get(id) ?? Infinity) <= cost) continue;
+        best.set(id, cost);
+        (step ? next : frontier).push({ player, boxes, cost, parent: current, direction });
       }
-      const ser = serialize(nextPlayer, newBoxes);
-      if (visited.has(ser)) continue;
-      visited.add(ser);
-      q.push({ player: nextPlayer, boxes: newBoxes, path: [...cur.path, dirKey] });
     }
+    frontier = next;
   }
   return null;
 }
 
 export function findSolution(state: State): DirectionKey[] | null {
-  const startBoxes = new Set(state.boxes);
-  const startKey = serialize(state.player, startBoxes);
-  const visited = new Set<string>([startKey]);
-  const q: { player: Position; boxes: Set<string>; path: DirectionKey[] }[] = [
-    { player: { ...state.player }, boxes: startBoxes, path: [] },
-  ];
-
-  while (q.length) {
-    const cur = q.shift()!;
-    let solved = true;
-    cur.boxes.forEach((b) => {
-      if (!state.targets.has(b)) solved = false;
-    });
-    if (solved) return cur.path;
-
-    for (const dirKey of directionKeys) {
-      const dir = DIRS[dirKey];
-      const nextPlayer = { x: cur.player.x + dir.x, y: cur.player.y + dir.y };
-      const nextKey = key(nextPlayer);
-      if (state.walls.has(nextKey)) continue;
-      const newBoxes = new Set(cur.boxes);
-      if (newBoxes.has(nextKey)) {
-        const beyond = { x: nextPlayer.x + dir.x, y: nextPlayer.y + dir.y };
-        const beyondKey = key(beyond);
-        if (state.walls.has(beyondKey) || newBoxes.has(beyondKey)) continue;
-        newBoxes.delete(nextKey);
-        newBoxes.add(beyondKey);
-        if (isDeadlockWith(state, newBoxes, beyond)) continue;
-      }
-      const ser = serialize(nextPlayer, newBoxes);
-      if (visited.has(ser)) continue;
-      visited.add(ser);
-      q.push({ player: nextPlayer, boxes: newBoxes, path: [...cur.path, dirKey] });
-    }
+  let node = search(state, false);
+  if (!node) return null;
+  const path: DirectionKey[] = [];
+  while (node?.direction) {
+    path.push(node.direction);
+    node = node.parent ?? null;
   }
-  return null;
+  return path.reverse();
 }
 
 export function findMinPushes(state: State): number | null {
-  const startBoxes = new Set(state.boxes);
-  const startKey = serialize(state.player, startBoxes);
-  const visited = new Map<string, number>([[startKey, 0]]);
-  const q: { player: Position; boxes: Set<string>; pushes: number; moves: number }[] = [
-    { player: { ...state.player }, boxes: startBoxes, pushes: 0, moves: 0 },
-  ];
-  while (q.length) {
-    q.sort((a, b) => a.pushes - b.pushes || a.moves - b.moves);
-    const cur = q.shift()!;
-    let solved = true;
-    cur.boxes.forEach((b) => {
-      if (!state.targets.has(b)) solved = false;
-    });
-    if (solved) return cur.pushes;
-    for (const dirKey of directionKeys) {
-      const dir = DIRS[dirKey];
-      const nextPlayer = { x: cur.player.x + dir.x, y: cur.player.y + dir.y };
-      const nextKey = key(nextPlayer);
-      if (state.walls.has(nextKey)) continue;
-      const newBoxes = new Set(cur.boxes);
-      let pushes = cur.pushes;
-      if (newBoxes.has(nextKey)) {
-        const beyond = { x: nextPlayer.x + dir.x, y: nextPlayer.y + dir.y };
-        const beyondKey = key(beyond);
-        if (state.walls.has(beyondKey) || newBoxes.has(beyondKey)) continue;
-        newBoxes.delete(nextKey);
-        newBoxes.add(beyondKey);
-        if (isDeadlockWith(state, newBoxes, beyond)) continue;
-        pushes += 1;
-      }
-      const ser = serialize(nextPlayer, newBoxes);
-      const best = visited.get(ser);
-      if (best !== undefined && best <= pushes) continue;
-      visited.set(ser, pushes);
-      q.push({ player: nextPlayer, boxes: newBoxes, pushes, moves: cur.moves + 1 });
-    }
-  }
-  return null;
+  return search(state, true)?.cost ?? null;
 }

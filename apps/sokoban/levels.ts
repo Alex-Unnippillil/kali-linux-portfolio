@@ -10,10 +10,30 @@ const RAW_TUTORIAL = `
 #@$.#
 #####
 
-; Two box level
+; Walk, then push
 ######
 #@ $.#
 ######
+
+; Turn the corner
+######
+#  . #
+#  $ #
+# @  #
+######
+
+; Long haul
+########
+#  $  .#
+# @    #
+########
+
+; Two docks
+#######
+# . . #
+# $ $ #
+#  @  #
+#######
 ` as const;
 
 const RAW_CLASSIC = `
@@ -30,6 +50,21 @@ const RAW_CLASSIC = `
 # $#$ #
 # .@  #
 #######
+
+; Back to back
+########
+# .  . #
+#  $$  #
+#  @   #
+#      #
+########
+
+; Staggered delivery
+########
+# . #  #
+# $  $ #
+#   @ .#
+########
 ` as const;
 
 export function parseLevels(data: string): string[][] {

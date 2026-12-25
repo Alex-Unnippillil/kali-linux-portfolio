@@ -193,7 +193,7 @@ const Simon = ({ windowMeta } = {}) => {
   const timersRef = useRef([]);
   const inputTimerRef = useRef(null);
   const roundRef = useRef(gameState.roundId);
-  const lastPointerDownRef = useRef(0);
+  const flashTimer = useRef(null);
 
   useEffect(() => {
     roundRef.current = gameState.roundId;
@@ -231,32 +231,30 @@ const Simon = ({ windowMeta } = {}) => {
   const clearTimers = useCallback(() => {
     timersRef.current.forEach((id) => clearTimeout(id));
     timersRef.current = [];
+    clearTimeout(flashTimer.current);
     if (inputTimerRef.current) {
       clearTimeout(inputTimerRef.current);
       inputTimerRef.current = null;
     }
   }, []);
 
-  useEffect(() => () => clearTimers(), [clearTimers]);
+  useEffect(() => () => {
+    clearTimers();
+    errorSound.current?.unload();
+    errorSound.current = null;
+  }, [clearTimers]);
 
   useEffect(() => {
     if (!paused) return;
     clearTimers();
     setActivePad(null);
-    try {
-      const ctx = getAudioContext();
-      if (ctx && ctx.state !== "suspended") {
-        ctx.suspend?.();
-      }
-    } catch {
-      // ignore
-    }
+    setErrorFlash(false);
   }, [paused, clearTimers]);
 
   const ensureAudioReady = useCallback(() => {
     try {
       const ctx = getAudioContext();
-      ctx?.resume?.();
+      ctx?.resume?.()?.catch(() => setAudioError("Sound unavailable. Follow the lights."));
       setAudioError(null);
       return ctx;
     } catch {
@@ -268,12 +266,11 @@ const Simon = ({ windowMeta } = {}) => {
   }, []);
 
   const flashPad = useCallback((idx, durationSeconds) => {
+    // A dark gap makes consecutive presses of the same pad distinct. An
+    // older timeout must never switch off a newer light.
+    clearTimeout(flashTimer.current);
     setActivePad(idx);
-    const handle = setTimeout(
-      () => setActivePad(null),
-      Math.max(durationSeconds, 0) * 1000,
-    );
-    timersRef.current.push(handle);
+    flashTimer.current = setTimeout(() => setActivePad(null), durationSeconds * 690);
   }, []);
 
   const updateHighScores = useCallback(
@@ -305,7 +302,7 @@ const Simon = ({ windowMeta } = {}) => {
 
   useEffect(() => {
     if (paused) return;
-    let timer;
+    let timer, replayTimer;
 
     if (
       (gameState.phase === "strike" || gameState.phase === "gameover") &&
@@ -322,12 +319,13 @@ const Simon = ({ windowMeta } = {}) => {
     }
 
     if (gameState.phase === "strike" && activeOptions.playMode === "normal") {
-      const replayTimer = setTimeout(() => dispatch({ type: "REPLAY" }), 600);
+      replayTimer = setTimeout(() => dispatch({ type: "REPLAY" }), 600);
       timersRef.current.push(replayTimer);
     }
 
     return () => {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
+      clearTimeout(replayTimer);
     };
   }, [
     activeOptions.playMode,
@@ -353,84 +351,35 @@ const Simon = ({ windowMeta } = {}) => {
     setAudioError(null);
 
     const duration = stepSeconds(activeOptions, gameState.sequence.length);
-    const ramp = 0.97;
-
+    // Keep long rounds playable. The shortest beat is still 200 ms.
+    const ramp = Math.max(.97, (.2 / duration) ** (1 / Math.max(1, gameState.sequence.length - 1)));
+    const times = createToneSchedule(gameState.sequence.length + 1, .18, duration, ramp);
     const ctx = ensureAudioReady();
 
-    if (ctx) {
-      const start = ctx.currentTime + 0.1;
-      const schedule = createToneSchedule(
-        gameState.sequence.length,
-        start,
-        duration,
-        ramp,
-      );
-
-      let currentDuration = duration;
-      let lastDuration = duration;
-
-      schedule.forEach((time, i) => {
-        const idx = gameState.sequence[i];
-        const stepDuration = currentDuration;
-        lastDuration = stepDuration;
-
-        try {
-          playColorTone(idx, time, stepDuration);
-        } catch {
-          setAudioError(
-            "Audio playback failed. Visual-only playback will be used.",
-          );
-        }
-
-        const delay = Math.max((time - ctx.currentTime) * 1000, 0);
-        const handle = setTimeout(() => {
-          if (roundRef.current !== gameState.roundId) return;
-          flashPad(idx, stepDuration);
-        }, delay);
-
-        timersRef.current.push(handle);
-        currentDuration *= ramp;
-      });
-
-      const finalDelay =
-        (schedule[schedule.length - 1] -
-          ctx.currentTime +
-          Math.max(lastDuration, 0)) *
-          1000 +
-        80;
-
-      const completion = setTimeout(() => {
-        if (roundRef.current !== gameState.roundId) return;
-        dispatch({ type: "PLAYBACK_DONE" });
-      }, Math.max(finalDelay, 0));
-
-      timersRef.current.push(completion);
-      return;
-    }
-
-    let currentDuration = duration;
-    let tMs = 120;
-
-    for (let i = 0; i < gameState.sequence.length; i += 1) {
-      const idx = gameState.sequence[i];
-      const stepDuration = currentDuration;
-
+    gameState.sequence.forEach((idx, i) => {
       const handle = setTimeout(() => {
         if (roundRef.current !== gameState.roundId) return;
-        flashPad(idx, stepDuration);
-      }, tMs);
-
+        const step = times[i + 1] - times[i];
+        flashPad(idx, step);
+        if (ctx) {
+          // Queue just this cue. Pausing or restarting cancels all later notes
+          // without suspending the audio context used by other games.
+          try {
+            playColorTone(idx, ctx.currentTime + .002, step * .72);
+          } catch {
+            setAudioError("Sound unavailable. Follow the lights.");
+          }
+        }
+      }, times[i] * 1000);
       timersRef.current.push(handle);
-      tMs += Math.max(stepDuration, 0) * 1000;
-      currentDuration *= ramp;
-    }
+    });
 
     const completion = setTimeout(() => {
       if (roundRef.current !== gameState.roundId) return;
       dispatch({ type: "PLAYBACK_DONE" });
-    }, tMs + 80);
-
+    }, times[times.length - 1] * 1000 + 80);
     timersRef.current.push(completion);
+    return clearTimers;
   }, [
     activeOptions,
     clearTimers,
@@ -505,15 +454,16 @@ const Simon = ({ windowMeta } = {}) => {
   const handlePadPointerDown = useCallback(
     (idx) => (event) => {
       event.preventDefault();
-      lastPointerDownRef.current = Date.now();
+      if (event.button !== 0 || event.isPrimary === false) return;
       pressPad(idx);
     },
     [pressPad],
   );
 
   const handlePadClick = useCallback(
-    (idx) => () => {
-      if (Date.now() - lastPointerDownRef.current < 300) return;
+    (idx) => (event) => {
+      // Pointer presses are handled at contact, including long presses.
+      if (event.detail !== 0) return;
       pressPad(idx);
     },
     [pressPad],
@@ -523,7 +473,7 @@ const Simon = ({ windowMeta } = {}) => {
     (idx) => (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        pressPad(idx);
+        if (!event.repeat) pressPad(idx);
       }
     },
     [pressPad],
@@ -533,6 +483,7 @@ const Simon = ({ windowMeta } = {}) => {
     commitScoreIfNeeded();
     clearTimers();
     setActivePad(null);
+    setErrorFlash(false);
     setAudioError(null);
 
     const nextOptions = pendingOptions;
@@ -553,6 +504,7 @@ const Simon = ({ windowMeta } = {}) => {
     commitScoreIfNeeded();
     clearTimers();
     setActivePad(null);
+    setErrorFlash(false);
     setAudioError(null);
     dispatch({ type: "RESET" });
     setActiveOptions(pendingOptions);
@@ -653,8 +605,8 @@ const Simon = ({ windowMeta } = {}) => {
 
   const status = useMemo(() => {
     if (paused) return "Paused";
-    if (gameState.phase === "idle") return "Press Start";
-    if (gameState.phase === "playback") return "Listen...";
+    if (gameState.phase === "idle") return "Repeat the pattern";
+    if (gameState.phase === "playback") return "Watch the lights…";
     if (gameState.phase === "input") return "Your turn";
     if (gameState.phase === "strike") {
       return gameState.lastError === "timeout"
@@ -828,12 +780,11 @@ const Simon = ({ windowMeta } = {}) => {
       highScore={scores[0] ?? 0}
       settingsPanel={settingsPanel}
     >
-      <div className={errorFlash ? "buzz" : ""}>
-        <div className="mx-auto w-fit">
-          <div className="grid grid-cols-2 gap-[6px] p-2 rounded-full bg-slate-950/30 border border-slate-700/70 shadow-inner">
+      <div className="simon h-full w-full overflow-auto">
+        <div className="instrument">
+        <div className="bezel">
+          <div className="pads">
             {pads.map((pad, idx) => {
-              const showLabel =
-                activeOptions.mode === "colorblind" || audioOnly;
               const labelText =
                 activeOptions.mode === "colorblind"
                   ? pad.label.toUpperCase()
@@ -843,6 +794,8 @@ const Simon = ({ windowMeta } = {}) => {
                 <button
                   key={pad.id}
                   className={padClass(pad, idx)}
+                  data-lit={activePad === idx || errorFlash || undefined}
+                  data-error={errorFlash || undefined}
                   style={
                     striped && !audioOnly
                       ? { backgroundImage: pad.pattern }
@@ -863,20 +816,28 @@ const Simon = ({ windowMeta } = {}) => {
                   }
                   disabled={!canPress}
                 >
-                  {showLabel ? (
-                    <span className="font-semibold tracking-wide drop-shadow-sm">
-                      {labelText}
-                    </span>
-                  ) : null}
+                  <span aria-hidden="true" className="pad-key">{labelText}</span>
                 </button>
               );
             })}
           </div>
+          <div className="counter" aria-hidden="true">
+            <small>Round</small>
+            <strong>{gameState.sequence.length || 1}</strong>
+          </div>
         </div>
 
-        <div className="mt-4 flex flex-col items-center gap-3 text-center">
+        <div className="info text-center">
+        <div className="flex flex-col items-center gap-3">
           <div className="text-sm text-slate-200/90" aria-live="polite" role="status">
             {status}
+          </div>
+          <div className="cue">
+            {gameState.phase === 'input'
+              ? `Pad ${gameState.inputIndex + 1} of ${gameState.sequence.length}`
+              : gameState.phase === 'gameover'
+                ? `Score · ${gameState.score}`
+                : 'Tap the pads in the same order.'}
           </div>
 
           {audioError ? (
@@ -885,7 +846,7 @@ const Simon = ({ windowMeta } = {}) => {
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-2 justify-center">
+          <div className="actions flex flex-wrap gap-2 justify-center">
             <button
               type="button"
               className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
@@ -905,11 +866,11 @@ const Simon = ({ windowMeta } = {}) => {
           </div>
 
           <div className="text-xs text-slate-300/80">
-            Keyboard: 1-4 or Q-W-A-S. N starts a new game. R resets.
+            Use 1–4 or Q W A S · N to start · R to reset
           </div>
         </div>
 
-        <div className="mt-6 text-center">
+        <div className="scores text-center">
           <div className="mb-2 text-sm text-white/80">
             Leaderboard (this mode)
           </div>
@@ -923,6 +884,50 @@ const Simon = ({ windowMeta } = {}) => {
             <div className="text-sm text-white/60">No scores yet.</div>
           )}
         </div>
+        </div>
+        </div>
+        <style jsx>{`
+          .simon { container: simon / size; color: #f0f7ff; background: radial-gradient(ellipse at 20% 0,#1a3350,#0a1526 70%); }
+          .instrument { display: grid; grid-template-columns: minmax(0,1fr); justify-content: center; place-items: center; gap: 16px; min-height: 100%; padding: 15px; }
+          .bezel { width: min(100%,max(220px,56cqh),440px); aspect-ratio: 1; position: relative; container-type: inline-size; }
+          .pads { width: 100%; height: 100%; padding: 4%; gap: 2.4%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: 1fr 1fr;
+            background: linear-gradient(140deg,#304764 0,#0d1829 48%,#1c2c40); box-shadow: inset 0 2px 0 #6985a1,0 5px 0 #050910,0 8px 22px #020815a1; border-radius: 50%; }
+          .pads button {
+            width: 100%; height: 100%; opacity: 1; touch-action: manipulation;
+            background-image: linear-gradient(150deg,#ffffff45,transparent 50%,#00000029);
+            box-shadow: inset 0 2px 1px #ffffff50, inset 0 -6px 4px #00000030, 0 3px 1px #03091db3;
+            transition: filter .1s linear, transform .11s ease;
+          }
+          .pads button:disabled { cursor: default; }
+          .pads button:enabled:hover { filter: brightness(1.14); }
+          .pads button:enabled:active { transform: scale(.97); }
+          .pads button[data-lit] { filter: brightness(1.5); outline: 3px solid #fff; outline-offset: -4px; }
+          .pads button[data-error] { outline-color: #ff9e91; }
+          .pads button:focus-visible { outline: 3px dashed white; outline-offset: -8px; }
+          .pads .ring-8 { border: 4px solid #c4e8ff; }
+          .pad-key { display: grid; place-items: center; border-radius: 24px; min-width: 11cqw; min-height: 11cqw;
+            padding: 0 2cqw; background: #07162da6; font: 700 5.7cqw system-ui; color: white; }
+          .counter { display: grid; place-content: center; position: absolute; inset: 34%; border-radius: 50%;
+            color: #f2f8ff; text-align: center; background: radial-gradient(circle at 40% 0,#1d3451,#08111f 80%);
+            border: 1.6cqw solid #0d192c; box-shadow: inset 0 1px #ffffff40,0 3px 8px #0008; pointer-events: none; }
+          .counter small { font-size: 3.4cqw; line-height: 1; color: #a5c7e9; }
+          .counter strong { font: 700 10cqw/1.1 system-ui; }
+          .info { width: min(100%,340px); }
+          .info [role=status] { font-size: clamp(20px,4cqw,28px); font-weight: 700; line-height: 1.15; }
+          .cue { font-size: 15px; color: #c4ddf5; }
+          .actions button { border-radius: 9px; border: 1px solid #385876; background: #243e5b; min-width: 95px; min-height: 44px; font-weight: 600; }
+          .actions button:first-child { color: #071e20; background: #7eedcc; }
+          .actions button:enabled:hover { filter: brightness(1.1); }
+          .scores { border-top: 1px solid #ffffff22; padding-top: 12px; margin-top: 14px; }
+          .scores ol { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+          @container simon (min-width: 520px) {
+            .instrument { grid-template-columns: minmax(242px,min(53cqw,max(230px,100cqh - 42px),510px)) minmax(205px,320px); }
+            .bezel { width: 100%; }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .pads button, .pads button:before { transition: none; }
+          }
+        `}</style>
       </div>
     </GameLayout>
   );

@@ -160,6 +160,24 @@ test('tracks moves and allows multiple undos', async () => {
   expect(JSON.parse(localStorage.getItem('2048-board')!)).toEqual(initial);
 });
 
+test('undo restores the previous combo and tile arrangement', async () => {
+  window.localStorage.setItem('2048-board', JSON.stringify([
+    [2, 2, 0, 0], [4, 4, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0],
+  ]));
+  const { getByTestId, getByRole } = render(<Game2048 />);
+  await act(async () => { jest.advanceTimersByTime(500); });
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(getByTestId('combo-meter')).toHaveTextContent('Combo1');
+  const saved = localStorage.getItem('2048-board');
+  fireEvent.keyDown(window, { key: 'ArrowDown' });
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(getByTestId('combo-meter')).toHaveTextContent('Combo0');
+  fireEvent.click(getByRole('button', { name: 'Undo last move' }));
+  expect(getByTestId('combo-meter')).toHaveTextContent('Combo1');
+  expect(localStorage.getItem('2048-board')).toBe(saved);
+});
+
 test('skin selection changes tile class', async () => {
   window.localStorage.setItem('2048-board', JSON.stringify([
     [2, 0, 0, 0],

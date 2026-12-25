@@ -28,6 +28,7 @@ import {
   useCandyCrushStats,
 } from './candy-crush-logic';
 import usePersistentState from '../../hooks/usePersistentState';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { getAudioContext } from '../../utils/audio';
 
 const MOVES_PER_LEVEL = 24;
@@ -78,9 +79,9 @@ const GEM_LIBRARY = {
   },
   ion: {
     label: 'Ion Spark',
-    base: '#22d3ee',
-    mid: '#0ea5e9',
-    glow: '#a5f3fc',
+    base: '#52f6ac',
+    mid: '#0aa37b',
+    glow: '#c1ffdb',
     shadow: '#083344',
     highlight: '#ecfeff',
     accent: '#67e8f9',
@@ -114,106 +115,54 @@ const fallbackGem = {
 
 const getGem = (id) => GEM_LIBRARY[id] ?? fallbackGem;
 
-const GemSprite = ({ cell, gem, streak, colorblindMode }) => {
-  const gradientId = useMemo(() => `gem-gradient-${cell.id}`, [cell.id]);
-  const glowId = useMemo(() => `gem-glow-${cell.id}`, [cell.id]);
-  const patternId = useMemo(() => `gem-pattern-${cell.id}`, [cell.id]);
-  const shimmerDelay = useMemo(() => (parseInt(cell.id.replace(/\D/g, ''), 10) % 5) * 0.15, [cell.id]);
-  const shimmerStrength = streak >= 3 ? 1 : 0;
-
-  return (
-    <motion.svg
-      viewBox="0 0 100 100"
-      width="100%"
-      height="100%"
-      aria-hidden
-      initial={{ scale: 0.85, opacity: 0 }}
-      animate={{
-        scale: 1,
-        opacity: 1,
-        filter: [
-          'drop-shadow(0px 0px 0px rgba(255,255,255,0.25))',
-          `drop-shadow(0px 0px ${6 + shimmerStrength * 6}px ${gem.glow}66)`,
-        ],
-      }}
-      transition={{ duration: 0.35, ease: 'easeOut' }}
-      className="overflow-visible"
-    >
-      <defs>
-        <radialGradient id={gradientId} cx="30%" cy="30%" r="80%">
-          <stop offset="0%" stopColor={gem.highlight} />
-          <stop offset="35%" stopColor={gem.base} />
-          <stop offset="75%" stopColor={gem.mid} />
-          <stop offset="100%" stopColor={gem.shadow} />
-        </radialGradient>
-        <linearGradient id={glowId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={`${gem.accent}aa`} />
-          <stop offset="100%" stopColor={`${gem.highlight}55`} />
-        </linearGradient>
-        {colorblindMode && (
-          <pattern
-            id={patternId}
-            width="6"
-            height="6"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <rect x="0" y="0" width="6" height="6" fill="transparent" />
-            <rect x="0" y="0" width="3" height="6" fill={gem.pattern} opacity="0.4" />
-          </pattern>
-        )}
-      </defs>
-      <motion.polygon
-        points="50,6 92,32 92,68 50,94 8,68 8,32"
-        fill={`url(#${gradientId})`}
-        stroke={gem.glow}
-        strokeWidth="2"
-        animate={{
-          rotate: [0, shimmerStrength ? 0.8 : 0, 0],
-        }}
-        transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut', delay: shimmerDelay }}
-      />
-      <motion.polygon
-        points="50,16 82,36 82,64 50,84 18,64 18,36"
-        fill={`url(#${glowId})`}
-        opacity={0.65}
-        animate={{ opacity: [0.35, 0.75, 0.35] }}
-        transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut', delay: shimmerDelay / 2 }}
-      />
-      {colorblindMode && (
-        <polygon points="50,6 92,32 92,68 50,94 8,68 8,32" fill={`url(#${patternId})`} opacity="0.65" />
-      )}
-      <motion.circle
-        cx="34"
-        cy="30"
-        r="14"
-        fill={gem.highlight}
-        opacity={0.5}
-        animate={{
-          opacity: [0.25, 0.65, 0.25],
-          x: [-4, 0, -4],
-          y: [-4, 0, -4],
-        }}
-        transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut', delay: shimmerDelay }}
-      />
-      <motion.text
-        x="50"
-        y="58"
-        fill={colorblindMode ? gem.highlight : `${gem.highlight}cc`}
-        fontSize="26"
-        fontWeight="700"
-        textAnchor="middle"
-        dominantBaseline="middle"
-        animate={{ opacity: [0.4, 0.8, 0.4] }}
-        transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut', delay: shimmerDelay }}
-      >
-        {gem.symbol}
-      </motion.text>
-    </motion.svg>
-  );
+// Separate silhouettes stay recognizable without relying on hue.
+const gemCuts = {
+  aurora: 'M50 4 94 44 50 96 6 44Z',
+  solstice: 'M50 5 92 29 92 71 50 95 8 71 8 29Z',
+  abyss: 'M24 8H76L92 24V76L76 92H24L8 76V24Z',
+  ion: 'M44 9Q50 0 56 9L94 79Q98 90 87 90H13Q2 90 6 79Z',
+  pulse: 'M50 4 66 31 97 38 75 62 79 93 50 79 21 93 25 62 3 38 34 31Z',
 };
 
-const CandyCrush = () => {
+const GemSprite = React.memo(function GemSprite({ cell, gem, colorblindMode }) {
+  const id = React.useId();
+  const cut = gemCuts[cell.gem] || gemCuts.aurora;
+  return (
+    <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
+      <defs>
+        <linearGradient id={`cut-${id}`} x1="0%" y1="0%" x2="50%" y2="100%">
+          <stop offset="0%" stopColor={gem.glow} />
+          <stop offset="35%" stopColor={gem.base} />
+          <stop offset="88%" stopColor={gem.mid} />
+          <stop offset="100%" stopColor={gem.shadow} />
+        </linearGradient>
+        <clipPath id={`edge-${id}`}><path d={cut} /></clipPath>
+      </defs>
+      <path d={cut} fill={`url(#cut-${id})`} stroke={gem.glow} strokeWidth="2.4" strokeLinejoin="round" />
+      <g clipPath={`url(#edge-${id})`}>
+        <path d="M0 0H50L32 34 0 52ZM70 33 104 21V62Z" fill={gem.highlight} opacity=".44" />
+        <path d="M0 51 34 64 51 102H0ZM70 34 102 65V96L66 67Z" fill={gem.shadow} opacity=".43" />
+        <path d="M34 64 66 67 52 99Z" fill={gem.highlight} opacity=".31" />
+        <path d="M32 34 48 22 70 33 66 66 34 64Z" fill={gem.glow} opacity=".26" />
+        <path d="M24 34 47 19 65 24 39 28Z" fill="#fff" opacity=".8" />
+      </g>
+      {colorblindMode && (
+        <>
+          <circle cx="50" cy="52" r="24" fill={gem.pattern} />
+          <text x="50" y="53" fontSize="29" fontWeight="bold" fill="white" textAnchor="middle" dominantBaseline="middle">
+            {gem.symbol}
+          </text>
+        </>
+      )}
+    </svg>
+  );
+});
+
+const CandyCrush = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
+  const reducedMotion = usePrefersReducedMotion();
+  const swipe = useRef(null);
+  const skipClick = useRef(false);
   const rngRef = useRef(() => Math.random());
   const [board, setBoard] = useState(() => createPlayableBoard(BOARD_WIDTH, GEM_IDS, rngRef.current));
   const [score, setScore] = useState(0);
@@ -482,7 +431,7 @@ const CandyCrush = () => {
     setStreak((prev) => prev + 1);
   }, [playMatchSound, queueBurst]);
 
-  const isInteractionDisabled = paused || levelComplete || levelFailed || showEndScreen;
+  const isInteractionDisabled = !isFocused || paused || levelComplete || levelFailed || showEndScreen;
 
   const clearHint = useCallback(() => {
     if (typeof window !== 'undefined' && hintTimeout.current) {
@@ -548,6 +497,30 @@ const CandyCrush = () => {
     },
     [attemptSwap, clearHint, isInteractionDisabled, selected],
   );
+
+  const startSwipe = (event, index) => {
+    skipClick.current = false;
+    if (isInteractionDisabled || !event.isPrimary || event.pointerType === 'mouse') return;
+    swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, index };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const endSwipe = (event) => {
+    const start = swipe.current;
+    if (!start || start.id !== event.pointerId || isInteractionDisabled) return;
+    swipe.current = null;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const threshold = Math.max(8, event.currentTarget.clientWidth * .35);
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold) return;
+    skipClick.current = true;
+    const delta = Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : Math.sign(dy) * BOARD_WIDTH;
+    const target = start.index + delta;
+    if (target < 0 || target >= board.length || !isAdjacent(start.index, target, BOARD_WIDTH)) return;
+    clearHint();
+    setActiveIndex(target);
+    attemptSwap(start.index, target);
+  };
 
   const handleDragStart = useCallback(
     (index, event) => {
@@ -813,7 +786,8 @@ const CandyCrush = () => {
         : 'border-cyan-500/60 bg-cyan-500/10 text-cyan-100 shadow-[0_0_18px_rgba(14,165,233,0.35)]';
 
   return (
-    <div className="relative h-full overflow-auto flex flex-col gap-3 rounded-3xl border border-cyan-500/10 [&_.game-overlay]:static [&_.game-overlay]:flex-wrap [&_.game-overlay]:self-end [&_.game-overlay]:justify-center bg-gradient-to-br from-slate-950 via-slate-950/85 to-slate-900/90 p-3 text-sm text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.45)] backdrop-blur-xl sm:text-base">
+    <div className="prism relative h-full w-full overflow-hidden">
+      <div className="scroll-area relative h-full overflow-auto flex flex-col gap-3 rounded-3xl border border-cyan-500/10 [&_.game-overlay]:static [&_.game-overlay]:flex-wrap [&_.game-overlay]:self-end [&_.game-overlay]:justify-center bg-gradient-to-br from-slate-950 via-slate-950/85 to-slate-900/90 p-3 text-sm text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.45)] backdrop-blur-xl sm:text-base">
       <Overlay
         onPause={handlePause}
         onResume={handleResume}
@@ -822,15 +796,15 @@ const CandyCrush = () => {
         onToggleSound={handleToggleSound}
         onReset={handleRetryLevel}
       />
-      <div className="flex flex-wrap gap-4 items-start justify-center">
-        <div className="order-2 flex min-w-0 flex-[1_1_18rem] max-w-lg flex-col gap-4">
-          <div className="flex flex-wrap gap-3 items-center justify-between">
+      <div className="play-area">
+        <div className="panel order-2 flex min-w-0 max-w-lg flex-col">
+          <div className="title flex flex-wrap items-center justify-between">
             <div>
               <h2 className="text-lg font-semibold uppercase tracking-[0.35em] text-cyan-200 sm:text-xl">
                 Kali Crush
               </h2>
               <p className="text-xs text-cyan-300/70 sm:text-sm">
-                Match neon gems to keep the breach streak alive.
+                Match three or more gems in a row.
               </p>
             </div>
             <span
@@ -839,7 +813,7 @@ const CandyCrush = () => {
               {statusLabel}
             </span>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="stats">
             {stats.map((item) => (
               <div
                 key={item.label}
@@ -852,7 +826,7 @@ const CandyCrush = () => {
               </div>
             ))}
           </div>
-          <div className="rounded-2xl border border-cyan-500/15 bg-slate-950/60 px-4 py-4 shadow-[0_8px_28px_rgba(8,145,178,0.2)] backdrop-blur">
+          <div className="feed rounded-2xl border border-cyan-500/15 bg-slate-950/60 px-4 py-4 shadow-[0_8px_28px_rgba(8,145,178,0.2)] backdrop-blur">
             <div className="text-[0.65rem] font-semibold uppercase tracking-[0.35em] text-cyan-400/80">Mission Feed</div>
             <p className="mt-2 text-sm leading-snug text-cyan-100" aria-live="polite" aria-atomic="true">
               {message}
@@ -897,13 +871,13 @@ const CandyCrush = () => {
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="actions">
             <button
               type="button"
               onClick={handleReset}
               className="group relative overflow-hidden rounded-lg border border-cyan-500/30 bg-slate-950/70 px-4 py-2 font-semibold text-cyan-100 shadow-[0_0_18px_rgba(8,47,73,0.45)] transition hover:border-cyan-300/60 hover:text-white hover:shadow-[0_0_24px_rgba(14,165,233,0.3)] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
             >
-              Reset Grid
+              Reset to Level 1
             </button>
             <button
               type="button"
@@ -974,7 +948,7 @@ const CandyCrush = () => {
             </button>
           </div>
         </div>
-        <div className="order-1 flex min-w-0 flex-[1_1_20rem] max-w-[30rem] flex-col items-center gap-4">
+        <div className="field order-1 flex min-w-0 flex-col items-center">
           <div className="relative w-full rounded-3xl border border-cyan-500/20 bg-slate-950/60 p-2 shadow-[0_0_40px_rgba(8,145,178,0.35)] backdrop-blur-lg">
             <LayoutGroup>
               <div className="relative">
@@ -1000,7 +974,11 @@ const CandyCrush = () => {
                         }}
                         key={cell.id}
                         type="button"
-                        layout
+                        layout={!reducedMotion}
+                        data-hint={hinted || undefined}
+                        onPointerDown={(event) => startSwipe(event, index)}
+                        onPointerUp={endSwipe}
+                        onPointerCancel={() => { swipe.current = null; }}
                         aria-pressed={selected === index}
                         tabIndex={isActive ? 0 : -1}
                         draggable={!isDisabled}
@@ -1013,7 +991,8 @@ const CandyCrush = () => {
                           handleDrop(index);
                         }}
                         onDragEnd={handleDragEnd}
-                        onClick={() => {
+                        onClick={(event) => {
+                          if (skipClick.current && event.detail > 0) return;
                           setActiveIndex(index);
                           handleCellClick(index);
                         }}
@@ -1029,7 +1008,7 @@ const CandyCrush = () => {
                               : 'hover:shadow-[0_0_14px_rgba(56,189,248,0.35)]'
                           }`}
                       >
-                        <GemSprite cell={cell} gem={gem} streak={streak} colorblindMode={colorblindMode} />
+                        <GemSprite cell={cell} gem={gem} colorblindMode={colorblindMode} />
                       </motion.button>
                     );
                   })}
@@ -1085,9 +1064,10 @@ const CandyCrush = () => {
             swap. Press Escape to clear selection. Press H for a hint, P to pause, M to mute, and R to restart the level.
           </p>
           <p className="text-xs text-cyan-300/70">
-            Drag or click adjacent gems to swap. Keyboard: arrows, Enter, Esc, H hint, P pause, M mute, R restart.
+            Swap neighbors by swiping, tapping twice, or using arrows and Enter.
           </p>
         </div>
+      </div>
       </div>
       <AnimatePresence>
         {showEndScreen && (
@@ -1095,8 +1075,9 @@ const CandyCrush = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center rounded-3xl bg-slate-950/85 backdrop-blur-xl"
+            className="pointer-events-auto absolute inset-0 z-20 flex items-start justify-center overflow-y-auto p-2 rounded-3xl bg-slate-950/85 backdrop-blur-xl"
             role="dialog"
+            aria-label={levelComplete ? "Level complete" : "Out of moves"}
             aria-modal="true"
           >
             <motion.div
@@ -1104,15 +1085,15 @@ const CandyCrush = () => {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.92, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 160, damping: 18 }}
-              className="w-full max-w-md rounded-3xl border border-cyan-500/30 bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 p-6 text-center text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.55)]"
+              className="my-auto w-full max-w-md rounded-3xl border border-cyan-500/30 bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 p-6 text-center text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.55)]"
             >
               <h3 className="text-xl font-semibold uppercase tracking-[0.35em] text-cyan-200">
                 {levelComplete ? 'Level Secured' : 'Mission Failed'}
               </h3>
               <p className="mt-3 text-sm text-cyan-200/80">
                 {levelComplete
-                  ? 'Your breach streak paid off. Advance to the next objective?'
-                  : 'The defense grid held. Recharge boosters and strike again.'}
+                  ? `${score} points in ${moves} moves. Ready for level ${level + 1}?`
+                  : `${score} of ${targetScore} points. Try again with fresh boosters.`}
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 {levelComplete ? (
@@ -1144,6 +1125,58 @@ const CandyCrush = () => {
           </motion.div>
         )}
       </AnimatePresence>
+      <style jsx>{`
+        .prism { container: prism / size; background: #0c1a2d; }
+        .scroll-area { gap: 9px; padding: 10px; border-radius: 0; background: radial-gradient(ellipse at 28% 0,#1a3856,#091427 78%); }
+        .scroll-area :global(.game-overlay) { padding: 4px 6px; border-radius: 10px; background: #14263b; gap: 5px; }
+        .scroll-area :global(.game-overlay button) { padding: 5px 12px; border-radius: 7px; font-size: 13px; }
+        .play-area { display: grid; justify-content: center; justify-items: center; align-items: start; grid-template-columns: minmax(0,460px); gap: 10px; }
+        .panel { width: 100%; gap: 8px; }
+        .title { gap: 4px; }
+        .title h2 { letter-spacing: .14em; font-size: 17px; line-height: 1.2; color: #a4eeff; }
+        .title p { font-size: 13px; color: #bed6ee; }
+        .title span { padding: 4px 7px; font-size: 10px; letter-spacing: .09em; box-shadow: none; }
+        .stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; }
+        .stats > div { padding: 5px 2px; background: #12273e; border-radius: 7px; box-shadow: none; text-align: center; }
+        .stats > div > div:first-child { letter-spacing: normal; text-transform: none; font-size: 12px; color: #abcde2; white-space: nowrap; }
+        .stats > div > div:last-child { font-size: 17px; line-height: 1.2; font-weight: 600; margin: 2px 0 0; }
+        .stats > div:nth-child(2), .stats > div:nth-child(5) { border-color: #397e92; background: #183d53; }
+        .stats > div:nth-child(2) > div:last-child, .stats > div:nth-child(5) > div:last-child { color: #91fae3; }
+        .feed { display: contents; }
+        .feed > div:first-child { display: none; }
+        .feed > p, .feed > div:last-child { margin: 0; color: #bad5ec; font-size: 12px; letter-spacing: 0; text-transform: none; }
+        .feed > p[aria-live] { color: #ffde9c; font-size: 14px; }
+        .feed > p:not([aria-live]), .feed > div:last-child { order: 2; }
+        .feed > div:last-child { display: flex; gap: 12px; }
+        .feed > div:last-child > div { flex: 1; margin: 0; }
+        .feed > div:last-child > div > div:first-child { letter-spacing: 0; font-size: 11px; color: #acd4ed; }
+        .actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
+        .actions button { background: #203d5a; border: 1px solid #385779; box-shadow: 0 2px #0b1528; padding: 6px 4px; width: 100%; height: 100%;
+          font-size: 13px; color: #e6f4ff; border-radius: 8px; min-height: 34px; }
+        .actions button:disabled { opacity: .55; }
+        .actions button:enabled:hover { filter: brightness(1.2); }
+        .actions > button:nth-child(2) { background: #80e4e2; color: #09273b; font-weight: 700; }
+        .actions > button:last-child { grid-column: 1/-1; }
+        .actions button[aria-pressed=true] { background: #155253; }
+        .field { width: 100%; gap: 8px; }
+        .field > div { padding: 6px; border-radius: 13px; background: #071527; border-color: #345673; box-shadow: 0 6px 22px #04102066; }
+        .field > p:last-child { font-size: 13px; color: #bdd4ed; text-align: center; }
+        [role=group] { gap: 3px; touch-action: none; }
+        [role=group] :global(button) { padding: 2px; background: #152b45; border: 1px solid #203e5b; border-radius: 16%; touch-action: none; }
+        [role=group] :global(button[data-hint]) { outline: 2px solid #ffdf79; background: #604b19; z-index: 1; }
+        [role=group] :global(button[aria-pressed=true]) { outline: 2px solid #82efff; background: #215b73; z-index: 1; }
+        [role=group] :global(button:focus-visible) { outline: 2px solid white; outline-offset: 1px; }
+        @container prism (min-width: 545px) {
+          .play-area { grid-template-columns: minmax(240px,min(53cqw,max(240px,100cqh - 95px),540px)) minmax(252px,350px); }
+          .field { position: sticky; top: 0; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          [role=group] :global(button svg) { animation: settle .23s ease-out; }
+          [role=group] :global(button[data-hint] svg) { animation: highlight .45s ease-in-out alternate 3; }
+          @keyframes settle { from { transform: translateY(-22%) scale(.85); opacity: .6; } }
+          @keyframes highlight { to { transform: scale(.8); } }
+        }
+      `}</style>
     </div>
   );
 };
