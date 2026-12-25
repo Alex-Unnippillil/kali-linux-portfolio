@@ -12,7 +12,7 @@ const undoBtn = root.querySelector('#undo-note');
 let disposed = false;
 let undoNote = null;
 const cleanups = [];
-const deletedIds = new Set();
+let legacyBackup = null;
 const report = (message) => { if (!disposed && status) status.textContent = message; };
 
 const DEFAULT_NOTE_COLOR_TOKEN = '--sticky-note-surface';
@@ -185,29 +185,47 @@ function getDB() {
 
 let notes = [];
 const pendingSaves = new Set();
-function saveNotes() {
-  const pending = persistNotes();
+// Only write changed records. A second window can have an older copy of
+// every other note. Retain failed changes for the next transaction.
+const changes = new Map();
+function saveNotes(note, remove = false) {
+  if (note) changes.set(note.id, remove ? null : { ...note });
+  else for (const item of notes) changes.set(item.id, { ...item });
+  report('Saving…');
+  const pending = persistNotes(new Map(changes));
   pendingSaves.add(pending);
   void pending.finally(() => pendingSaves.delete(pending));
   return pending;
 }
 
-async function persistNotes() {
+async function persistNotes(snapshot) {
   try {
     const dbp = getDB();
     if (!dbp) { report('Storage unavailable. Keep this window open to retain your notes.'); return; }
-    const snapshot = notes.map((note) => ({ ...note }));
-    const removals = [...deletedIds];
     const db = await dbp;
     const tx = db.transaction(STORE_NAME, 'readwrite');
-    for (const id of removals) await tx.store.delete(id);
-    for (const note of snapshot) {
-      normalizeNote(note);
-      await tx.store.put(note);
+    try {
+      for (const [id, note] of snapshot) {
+        if (note === null) await tx.store.delete(id);
+        else await tx.store.put(note);
+      }
+      await tx.done;
+    } catch (error) {
+      // A synchronous put failure can leave the transaction open.
+      try { tx.abort(); } catch { /* Already aborted by IndexedDB. */ }
+      await tx.done.catch(() => {});
+      throw error;
     }
-    await tx.done;
-    removals.forEach((id) => deletedIds.delete(id));
-    report('Saved on this device');
+    for (const [id, note] of snapshot) {
+      if (changes.get(id) === note) changes.delete(id);
+    }
+    if (legacyBackup !== null) {
+      if (localStorage.getItem('stickyNotes') === legacyBackup) {
+        localStorage.removeItem('stickyNotes');
+      }
+      legacyBackup = null;
+    }
+    if (!changes.size) report('Saved on this device');
   } catch (err) {
     report('Could not save. Keep this window open and copy important notes.');
     console.error('Failed to save notes', err);
@@ -247,7 +265,7 @@ function createNoteElement(note) {
     }
     const applied = applyNoteColorToElement(note, el);
     colorInput.value = applied.background;
-    void saveNotes();
+    void saveNotes(note);
   });
 
   const deleteBtn = document.createElement('button');
@@ -257,10 +275,9 @@ function createNoteElement(note) {
   deleteBtn.addEventListener('click', () => {
     undoNote = { ...note };
     if (undoBtn) undoBtn.hidden = false;
-    deletedIds.add(note.id);
     notes = notes.filter((n) => n.id !== note.id);
     el.remove();
-    void saveNotes();
+    void saveNotes(note, true);
   });
 
   controls.appendChild(colorInput);
@@ -273,13 +290,14 @@ function createNoteElement(note) {
   textarea.value = note.content;
   textarea.addEventListener('input', (e) => {
     note.content = e.target.value;
-    void saveNotes();
+    void saveNotes(note);
   });
   el.appendChild(textarea);
   el.addEventListener('mouseup', () => {
+    if (el.offsetWidth === note.width && el.offsetHeight === note.height) return;
     note.width = el.offsetWidth;
     note.height = el.offsetHeight;
-    saveNotes();
+    void saveNotes(note);
   });
 
   enableDrag(el, note);
@@ -300,7 +318,7 @@ function addNote(content = '') {
   };
   notes.push(note);
   createNoteElement(note);
-  void saveNotes();
+  void saveNotes(note);
 }
 
 function enableDrag(el, note) {
@@ -322,7 +340,7 @@ function enableDrag(el, note) {
   function onMouseUp() {
     document.removeEventListener('mousemove', onMouseMove);
     document.removeEventListener('mouseup', onMouseUp);
-    void saveNotes();
+    void saveNotes(note);
   }
   el.addEventListener('mousedown', onMouseDown);
   cleanups.push(() => {
@@ -340,7 +358,6 @@ async function init() {
 
     if (disposed) return;
     let migrated = false;
-    let shouldClearLegacy = false;
     notes = notes.map((note) => {
       if (!note) return note;
       if (normalizeNote(note)) {
@@ -350,29 +367,25 @@ async function init() {
     });
 
     if (notes.length === 0) {
-      const legacyNotes = JSON.parse(
-        localStorage.getItem('stickyNotes') || '[]',
-      );
+      const raw = localStorage.getItem('stickyNotes');
+      const legacyNotes = JSON.parse(raw || '[]');
       if (legacyNotes.length) {
         notes = legacyNotes.map((legacyNote) => {
           normalizeNote(legacyNote);
           return legacyNote;
         });
         migrated = true;
-        shouldClearLegacy = true;
+        legacyBackup = raw;
       }
     }
 
     if (migrated) {
       await saveNotes();
-    }
-
-    if (shouldClearLegacy) {
-      localStorage.removeItem('stickyNotes');
+    } else {
+      report(notes.length ? 'Saved on this device' : 'Add your first note. Notes stay on this device.');
     }
 
     notes.forEach(createNoteElement);
-    report(notes.length ? 'Saved on this device' : 'Add your first note. Notes stay on this device.');
 
     const params = new URLSearchParams(location.search);
     const sharedText = params.get('text');
@@ -400,12 +413,11 @@ async function init() {
 const onAdd = () => addNote('');
 const onUndo = () => {
   if (!undoNote) return;
-  deletedIds.delete(undoNote.id);
   notes.push(undoNote);
   createNoteElement(undoNote);
+  void saveNotes(undoNote);
   undoNote = null;
   if (undoBtn) undoBtn.hidden = true;
-  void saveNotes();
 };
 if (isBrowser && addNoteBtn) {
   // Do not allow a click to race the initial database read.
