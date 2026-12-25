@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import usePersistentState from '../../hooks/usePersistentState';
 import useCanvasResize from '../../hooks/useCanvasResize';
+import { readGamepads } from '../../utils/gamepad';
 import { PieceGenerator } from '../../games/tetris/logic';
 import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
@@ -41,12 +42,17 @@ const adjustColor = (hex, amount) => {
   return `rgb(${clamp(r)}, ${clamp(g)}, ${clamp(b)})`;
 };
 
-const createPiece = (type) => ({
-  shape: TETROMINOS[type].shape.map((r) => r.slice()),
-  color: TETROMINOS[type].color,
-  type,
-  rotation: 0,
-});
+// Wall kick offsets assume a fixed rotation center. Keep empty rows around
+// each piece so rotating a 3x2 shape doesn't move its pivot on every turn.
+const createPiece = (type) => {
+  const { shape: source, color } = TETROMINOS[type];
+  const shape = source.map((row) => row.slice());
+  if (type === 'I') shape.unshift(Array(4).fill(0));
+  while (shape.length < shape[0].length) shape.push(Array(shape[0].length).fill(0));
+  return { shape, color, type, rotation: 0 };
+};
+
+const spawnPosition = (piece) => ({ x: Math.floor((WIDTH - piece.shape.length) / 2), y: 0 });
 
 const clampNumber = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -214,10 +220,13 @@ const canMove = (board, shape, x, y) => {
 };
 
 const merge = (board, shape, x, y, type) => {
+  if (!canMove(board, shape, x, y)) return null;
   const newBoard = board.map((row) => row.slice());
   for (let r = 0; r < shape.length; r += 1) {
     for (let c = 0; c < shape[r].length; c += 1) {
-      if (shape[r][c]) newBoard[y + r][x + c] = type;
+      if (!shape[r][c]) continue;
+      if (y + r < 0) return null;
+      newBoard[y + r][x + c] = type;
     }
   }
   return newBoard;
@@ -242,23 +251,32 @@ const Tetris = ({ windowMeta } = {}) => {
   const canvasRef = useCanvasResize(WIDTH * CELL_SIZE, HEIGHT * CELL_SIZE);
   const boardContainerRef = useRef(null);
   const settingsRef = useRef(null);
-  const generatorRef = useRef(new PieceGenerator());
+  const generatorRef = useRef(null);
+  if (!generatorRef.current) generatorRef.current = new PieceGenerator();
+  const previousBag = useRef(true);
   const [useBag, setUseBag] = usePersistentState(
     'tetris-use-bag',
     true,
     (value) => typeof value === 'boolean',
   );
   useEffect(() => {
-    generatorRef.current.setMode(useBag ? 'seven-bag' : 'true-random');
+    if (previousBag.current !== useBag) {
+      previousBag.current = useBag;
+      generatorRef.current.setMode(useBag ? 'seven-bag' : 'true-random');
+    }
   }, [useBag]);
   const getPiece = useCallback(
     () => createPiece(generatorRef.current.next()),
     []
   );
   const [board, setBoard] = useState(createBoard);
-  const [piece, setPiece] = useState(getPiece);
-  const [pos, setPos] = useState({ x: Math.floor(WIDTH/2) - 2, y: 0 });
-  const [next, setNext] = useState(() => [getPiece(), getPiece(), getPiece()]);
+  const opening = useRef(null);
+  // State initializers can be invoked more than once in React Strict Mode.
+  // Consume the first four entries of the same bag exactly once.
+  if (!opening.current) opening.current = [getPiece(), getPiece(), getPiece(), getPiece()];
+  const [piece, setPiece] = useState(opening.current[0]);
+  const [pos, setPos] = useState(() => spawnPosition(piece));
+  const [next, setNext] = useState(() => opening.current.slice(1));
   const [hold, setHold] = useState(null);
   const [canHold, setCanHold] = useState(true);
   const [score, setScore] = useState(0);
@@ -291,7 +309,7 @@ const Tetris = ({ windowMeta } = {}) => {
   );
   const [tSpin, setTSpin] = useState('');
   const [mode, setMode] = useState('marathon');
-  const sprintStartRef = useRef(null);
+  const elapsedSprint = useRef(0);
   const [sprintTime, setSprintTime] = useState(0);
   const [bestTime, setBestTime] = usePersistentState(
     'tetris-best-time',
@@ -313,7 +331,27 @@ const Tetris = ({ windowMeta } = {}) => {
   const [gameOver, setGameOver] = useState(false);
   const [bindingCapture, setBindingCapture] = useState(null);
 
-  const isInputLocked = paused || !!clearAnimation || gameOver || showSettings;
+  const suspended = !isFocused || paused || gameOver || showSettings || finishTime !== null;
+  const isInputLocked = suspended || !!clearAnimation;
+  const effects = useRef(new Set());
+  const later = useCallback((callback, delay) => {
+    const id = setTimeout(() => {
+      effects.current.delete(cancel);
+      callback();
+    }, delay);
+    const cancel = () => clearTimeout(id);
+    effects.current.add(cancel);
+    return cancel;
+  }, []);
+  const clearEffects = useCallback(() => {
+    effects.current.forEach((cancel) => cancel());
+    effects.current.clear();
+  }, []);
+  useEffect(() => clearEffects, [clearEffects]);
+
+  useEffect(() => {
+    if (score > highScore) setHighScore(score);
+  }, [score, highScore, setHighScore]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -327,7 +365,7 @@ const Tetris = ({ windowMeta } = {}) => {
     if (reducedMotion.current) return;
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     const confettiContainer = document.createElement('div');
-    confettiContainer.style.position = 'fixed';
+    confettiContainer.style.position = 'absolute';
     confettiContainer.style.top = '0';
     confettiContainer.style.left = '0';
     confettiContainer.style.width = '100%';
@@ -335,7 +373,7 @@ const Tetris = ({ windowMeta } = {}) => {
     confettiContainer.style.pointerEvents = 'none';
     confettiContainer.style.overflow = 'hidden';
     confettiContainer.style.zIndex = '9999';
-    document.body.appendChild(confettiContainer);
+    boardContainerRef.current?.appendChild(confettiContainer);
 
     const duration = 2600;
     const maxDelay = 180;
@@ -359,7 +397,7 @@ const Tetris = ({ windowMeta } = {}) => {
       piecesWithDelay.push(confetto);
     }
 
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       piecesWithDelay.forEach((element) => {
         const drift = (Math.random() - 0.5) * window.innerWidth * 0.6;
         const rotation = Math.random() * 720;
@@ -368,17 +406,20 @@ const Tetris = ({ windowMeta } = {}) => {
       });
     });
 
-    setTimeout(() => {
+    const remove = () => {
+      cancelAnimationFrame(frame);
       confettiContainer.remove();
-    }, duration + maxDelay + 200);
-  }, []);
+      effects.current.delete(remove);
+    };
+    effects.current.add(remove);
+    later(remove, duration + maxDelay + 200);
+  }, [later]);
 
   const softDropRef = useRef(false);
   const lockRef = useRef(null);
   const lastRotateRef = useRef(false);
   const dropCounter = useRef(0);
-  const lastTime = useRef(0);
-  const animationRef = useRef(null);
+  const frameAction = useRef(null);
   const dasTimer = useRef({ left: null, right: null });
   const arrTimer = useRef({ left: null, right: null });
   const arrTimeRef = useRef({ left: 0, right: 0 });
@@ -419,32 +460,36 @@ const Tetris = ({ windowMeta } = {}) => {
     });
   }, [setArr, setDas]);
 
+  const releaseHeld = useCallback(() => {
+    keyHeld.current.left = false;
+    keyHeld.current.right = false;
+    softDropRef.current = false;
+    ['left', 'right'].forEach((dir) => {
+      clearTimeout(dasTimer.current[dir]);
+      dasTimer.current[dir] = null;
+      cancelAnimationFrame(arrTimer.current[dir]);
+      arrTimer.current[dir] = null;
+      arrTimeRef.current[dir] = 0;
+    });
+  }, []);
   useEffect(() => {
-    if (showSettings) {
-      settingsRef.current?.focus();
-      keyHeld.current.left = false;
-      keyHeld.current.right = false;
-      softDropRef.current = false;
-      ['left', 'right'].forEach((dir) => {
-        if (dasTimer.current[dir]) {
-          clearTimeout(dasTimer.current[dir]);
-          dasTimer.current[dir] = null;
-        }
-        if (arrTimer.current[dir]) {
-          cancelAnimationFrame(arrTimer.current[dir]);
-          arrTimer.current[dir] = null;
-          arrTimeRef.current[dir] = 0;
-        }
-      });
-    } else {
-      boardContainerRef.current?.focus();
-    }
-  }, [showSettings]);
+    if (!isFocused) return;
+    if (showSettings) settingsRef.current?.focus();
+    else boardContainerRef.current?.focus({ preventScroll: true });
+  }, [isFocused, showSettings]);
+  useEffect(() => {
+    if (isInputLocked) releaseHeld();
+    window.addEventListener('blur', releaseHeld);
+    return () => {
+      window.removeEventListener('blur', releaseHeld);
+      releaseHeld();
+    };
+  }, [isInputLocked, releaseHeld]);
 
   useEffect(() => {
     const update = () => {
       if (typeof navigator === 'undefined') return;
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pads = readGamepads();
       setGamepadConnected(pads.some((pad) => pad));
     };
     update();
@@ -491,9 +536,9 @@ const Tetris = ({ windowMeta } = {}) => {
     playSound(120, 0.05);
     if (!reducedMotion.current) {
       setShake(true);
-      setTimeout(() => setShake(false), 100);
+      later(() => setShake(false), 100);
     }
-  }, [playSound]);
+  }, [later, playSound]);
 
   const getDropY = useCallback((b = boardRef.current, sh = pieceRef.current.shape, x = posRef.current.x, y = posRef.current.y) => {
     let dy = y;
@@ -502,7 +547,7 @@ const Tetris = ({ windowMeta } = {}) => {
   }, []);
 
   const endSprint = useCallback(() => {
-    const time = performance.now() - sprintStartRef.current;
+    const time = elapsedSprint.current;
     setFinishTime(time);
     if (!bestTime || time < bestTime) setBestTime(time);
     setPaused(true);
@@ -512,9 +557,17 @@ const Tetris = ({ windowMeta } = {}) => {
     (m = mode) => {
       setBoard(createBoard());
       generatorRef.current.setMode(useBag ? 'seven-bag' : 'true-random');
-      setPiece(getPiece());
+      const firstPiece = getPiece();
+      setPiece(firstPiece);
       setNext([getPiece(), getPiece(), getPiece()]);
-      setPos({ x: Math.floor(WIDTH / 2) - 2, y: 0 });
+      setPos(spawnPosition(firstPiece));
+      clearEffects();
+      releaseHeld();
+      setShake(false);
+      setTSpin('');
+      setMaxCombo(0);
+      lastRotateRef.current = false;
+      boardContainerRef.current?.focus();
       setScore(0);
       setLevel(1);
       setLines(0);
@@ -532,16 +585,12 @@ const Tetris = ({ windowMeta } = {}) => {
         clearTimeout(lockRef.current);
         lockRef.current = null;
       }
-      if (m === 'sprint') {
-        sprintStartRef.current = performance.now();
-      } else {
-        sprintStartRef.current = null;
-      }
+      elapsedSprint.current = 0;
       setSprintTime(0);
       setFinishTime(null);
       setMode(m);
     },
-    [getPiece, mode, useBag],
+    [clearEffects, getPiece, mode, releaseHeld, useBag],
   );
 
   const isTSpin = useCallback((b, p, position) => {
@@ -566,38 +615,29 @@ const Tetris = ({ windowMeta } = {}) => {
     const compact = lockedBoard.filter((_, r) => !filled.includes(r));
     while (compact.length < HEIGHT) compact.unshift(Array(WIDTH).fill(0));
     setBoard(compact);
-    setScore((s) => {
-      const ns = s + gained;
-      if (ns > highScore) setHighScore(ns);
-      return ns;
-    });
-    setLines((l) => {
-      const nl = l + filled.length;
-      const nlvl = Math.floor(nl / 10) + 1;
-      if (nlvl > level) {
-        setLevel(nlvl);
-        if (nlvl > maxLevel) setMaxLevel(nlvl);
-      }
-      if (mode === 'sprint' && nl >= 40) endSprint();
-      return nl;
-    });
-    setCombo((c) => {
-      const nc = c + 1;
-      setMaxCombo((m) => Math.max(m, nc));
-      return nc;
-    });
+    setScore((s) => s + gained);
+    const total = lines + filled.length;
+    setLines(total);
+    const newLevel = Math.floor(total / 10) + 1;
+    setLevel(newLevel);
+    if (newLevel > maxLevel) setMaxLevel(newLevel);
+    const finished = mode === 'sprint' && total >= 40;
+    if (finished) endSprint();
+    setCombo(combo + 1);
+    setMaxCombo((best) => Math.max(best, combo + 1));
     setPiece(nextPiece);
     setNext(upcoming);
-    setPos({ x: Math.floor(WIDTH / 2) - 2, y: 0 });
+    const spawn = spawnPosition(nextPiece);
+    setPos(spawn);
     setCanHold(true);
     lastRotateRef.current = false;
     clearInfoRef.current = null;
     dropCounter.current = 0;
-    if (!canMove(compact, nextPiece.shape, Math.floor(WIDTH / 2) - 2, 0)) {
+    if (!finished && !canMove(compact, nextPiece.shape, spawn.x, spawn.y)) {
       setGameOver(true);
       setPaused(true);
     }
-  }, [endSprint, highScore, level, maxLevel, mode, setHighScore, setMaxLevel]);
+  }, [combo, endSprint, lines, maxLevel, mode, setMaxLevel]);
 
   const placePiece = useCallback((overridePos) => {
     if (lockRef.current) {
@@ -612,6 +652,12 @@ const Tetris = ({ windowMeta } = {}) => {
       position.y,
       pieceRef.current.type,
     );
+    if (!newBoard) {
+      setGameOver(true);
+      setPaused(true);
+      return;
+    }
+    dropCounter.current = 0;
     thud();
     const filled = [];
     for (let r = 0; r < HEIGHT; r += 1) {
@@ -624,7 +670,7 @@ const Tetris = ({ windowMeta } = {}) => {
       setTSpin(msg);
       playSound(880, 0.2);
       gained = TSPIN_SCORES[filled.length];
-      setTimeout(() => setTSpin(''), 1000);
+      later(() => setTSpin(''), 1000);
     } else if (filled.length) {
       playSound();
       gained = LINE_SCORES[filled.length];
@@ -636,7 +682,7 @@ const Tetris = ({ windowMeta } = {}) => {
       if (isTetris) {
         launchConfetti(200);
         setCelebration('TETRIS!');
-        setTimeout(() => setCelebration(''), 1200);
+        later(() => setCelebration(''), 1200);
       } else if (tSpinFlag) {
         launchConfetti(120);
       } else {
@@ -646,7 +692,7 @@ const Tetris = ({ windowMeta } = {}) => {
       clearInfoRef.current = {
         board: newBoard,
         lines: filled,
-        gained,
+        gained: gained * level,
         nextPiece: currentNext,
         upcoming,
       };
@@ -660,58 +706,50 @@ const Tetris = ({ windowMeta } = {}) => {
     } else {
       setBoard(newBoard);
       setCombo(0);
-      if (gained) {
-        setScore((s) => {
-          const ns = s + gained;
-          if (ns > highScore) setHighScore(ns);
-          return ns;
-        });
-      }
+      if (gained) setScore((s) => s + gained * level);
       setPiece(currentNext);
       setNext(upcoming);
-      setPos({ x: Math.floor(WIDTH / 2) - 2, y: 0 });
+      const spawn = spawnPosition(currentNext);
+      setPos(spawn);
       setCanHold(true);
       lastRotateRef.current = false;
-      if (!canMove(newBoard, currentNext.shape, Math.floor(WIDTH / 2) - 2, 0)) {
+      if (!canMove(newBoard, currentNext.shape, spawn.x, spawn.y)) {
         setGameOver(true);
         setPaused(true);
       }
     }
-  }, [getPiece, highScore, isTSpin, launchConfetti, next, playSound, setHighScore, thud]);
+  }, [getPiece, isTSpin, later, launchConfetti, level, next, playSound, thud]);
+
+  // One timer owns the current landing. Moving, pausing, changing focus,
+  // holding, restarting or unmounting all cancel that exact timer.
+  useEffect(() => {
+    if (isInputLocked || canMove(board, piece.shape, pos.x, pos.y + 1)) return;
+    const id = setTimeout(() => placePiece(), 500);
+    lockRef.current = id;
+    return () => {
+      clearTimeout(id);
+      lockRef.current = null;
+    };
+  }, [board, piece, pos, isInputLocked, placePiece]);
 
   const moveDown = useCallback((soft = false) => {
-    if (clearAnimation || gameOver || paused || showSettings) return;
-    softDropRef.current = soft;
-    if (canMove(boardRef.current, pieceRef.current.shape, posRef.current.x, posRef.current.y + 1)) {
-      if (lockRef.current) {
-        clearTimeout(lockRef.current);
-        lockRef.current = null;
-      }
-      setPos((p) => ({ ...p, y: p.y + 1 }));
-    } else if (!lockRef.current) {
-      lockRef.current = setTimeout(() => {
-        placePiece();
-      }, 500);
-    }
-  }, [clearAnimation, gameOver, paused, placePiece, showSettings]);
+    if (isInputLocked) return;
+    const { x, y } = posRef.current;
+    if (!canMove(boardRef.current, pieceRef.current.shape, x, y + 1)) return;
+    posRef.current = { x, y: y + 1 };
+    setPos(posRef.current);
+    if (soft) setScore((s) => s + 1);
+  }, [isInputLocked]);
 
   const move = useCallback((dir) => {
-    if (clearAnimation || gameOver || paused || showSettings) return;
-    const newX = posRef.current.x + dir;
-    if (canMove(boardRef.current, pieceRef.current.shape, newX, posRef.current.y)) {
-      setPos((p) => ({ ...p, x: newX }));
-      if (lockRef.current) {
-        clearTimeout(lockRef.current);
-        lockRef.current = null;
-      }
-      if (!canMove(boardRef.current, pieceRef.current.shape, newX, posRef.current.y + 1)) {
-        lockRef.current = setTimeout(() => {
-          placePiece();
-        }, 500);
-      }
-    }
+    if (isInputLocked) return;
+    const x = posRef.current.x + dir;
+    const { y } = posRef.current;
+    if (!canMove(boardRef.current, pieceRef.current.shape, x, y)) return;
+    posRef.current = { x, y };
+    setPos(posRef.current);
     lastRotateRef.current = false;
-  }, [clearAnimation, gameOver, paused, placePiece, showSettings]);
+  }, [isInputLocked]);
 
   const drawBlock = useCallback((ctx, x, y, color, options = {}) => {
     const { opacity = 1, shadow = true, padding = 0, outline = true } = options;
@@ -754,24 +792,17 @@ const Tetris = ({ windowMeta } = {}) => {
     const kicks = table[from]?.[to] || [[0, 0]];
     for (const [dx, dy] of kicks) {
       const nx = posRef.current.x + dx;
-      const ny = posRef.current.y + dy;
+      const ny = posRef.current.y - dy;
       if (canMove(boardRef.current, rotated, nx, ny)) {
-        setPiece({ ...p, shape: rotated, rotation: to });
-        setPos({ x: nx, y: ny });
+        pieceRef.current = { ...p, shape: rotated, rotation: to };
+        posRef.current = { x: nx, y: ny };
+        setPiece(pieceRef.current);
+        setPos(posRef.current);
         lastRotateRef.current = true;
-        if (lockRef.current) {
-          clearTimeout(lockRef.current);
-          lockRef.current = null;
-        }
-        if (!canMove(boardRef.current, rotated, nx, ny + 1)) {
-          lockRef.current = setTimeout(() => {
-            placePiece();
-          }, 500);
-        }
         return;
       }
     }
-  }, [clearAnimation, gameOver, paused, placePiece, showSettings]);
+  }, [clearAnimation, gameOver, paused, showSettings]);
 
   const hardDrop = useCallback(() => {
     if (clearAnimation || gameOver || paused || showSettings) return;
@@ -781,16 +812,10 @@ const Tetris = ({ windowMeta } = {}) => {
       lockRef.current = null;
     }
     const distance = y - posRef.current.y;
-    if (distance > 0) {
-      setScore((s) => {
-        const ns = s + distance * 2;
-        if (ns > highScore) setHighScore(ns);
-        return ns;
-      });
-    }
+    if (distance > 0) setScore((s) => s + distance * 2);
     placePiece({ x: posRef.current.x, y });
     lastRotateRef.current = false;
-  }, [clearAnimation, gameOver, getDropY, highScore, paused, placePiece, setHighScore, showSettings]);
+  }, [clearAnimation, gameOver, getDropY, paused, placePiece, showSettings]);
 
   const holdPiece = useCallback(() => {
     if (!canHold || clearAnimation || gameOver || paused || showSettings) return;
@@ -799,17 +824,18 @@ const Tetris = ({ windowMeta } = {}) => {
       clearTimeout(lockRef.current);
       lockRef.current = null;
     }
-    const current = createPiece(pieceRef.current.type);
-    if (hold) {
-      const temp = hold;
-      setHold(current);
-      setPiece(temp);
-    } else {
-      setHold(current);
-      setPiece(next[0]);
-      setNext([...next.slice(1), getPiece()]);
+    const incoming = hold ?? next[0];
+    const spawn = spawnPosition(incoming);
+    if (!canMove(boardRef.current, incoming.shape, spawn.x, spawn.y)) {
+      setGameOver(true);
+      setPaused(true);
+      return;
     }
-    setPos({ x: Math.floor(WIDTH / 2) - 2, y: 0 });
+    setHold(createPiece(pieceRef.current.type));
+    setPiece(incoming);
+    if (!hold) setNext([...next.slice(1), getPiece()]);
+    setPos(spawn);
+    dropCounter.current = 0;
     lastRotateRef.current = false;
   }, [canHold, clearAnimation, gameOver, getPiece, hold, next, paused, showSettings]);
 
@@ -826,9 +852,10 @@ const Tetris = ({ windowMeta } = {}) => {
   );
 
   const togglePause = useCallback(() => {
-    if (gameOver) return;
+    if (gameOver || finishTime !== null) return;
+    boardContainerRef.current?.focus();
     setPaused((p) => !p);
-  }, [gameOver, setPaused]);
+  }, [finishTime, gameOver, setPaused]);
   const toggleSound = useCallback(() => setSound((s) => !s), [setSound]);
 
   useEffect(() => {
@@ -851,6 +878,7 @@ const Tetris = ({ windowMeta } = {}) => {
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
+      if (e.repeat) return;
       if (action === 'left' || action === 'right') {
         if (isInputLocked) return;
         const dir = action === 'left' ? -1 : 1;
@@ -872,6 +900,8 @@ const Tetris = ({ windowMeta } = {}) => {
         }
       } else if (action === 'down') {
         if (isInputLocked) return;
+        softDropRef.current = true;
+        dropCounter.current = 0;
         moveDown(true);
       } else if (action === 'rotate') {
         if (isInputLocked) return;
@@ -923,7 +953,7 @@ const Tetris = ({ windowMeta } = {}) => {
 
   const handleTouchAction = useCallback(
     (action) => {
-      if (clearAnimation || gameOver || paused || showSettings) return;
+      if (clearAnimation || gameOver || (paused && action !== 'pause') || showSettings) return;
       if (action === 'left' || action === 'right') {
         if (isInputLocked) return;
         move(action === 'left' ? -1 : 1);
@@ -955,17 +985,10 @@ const Tetris = ({ windowMeta } = {}) => {
     [clearAnimation, gameOver, hardDrop, holdPiece, isInputLocked, move, moveDown, paused, rotatePiece, showSettings, togglePause],
   );
 
-  useEffect(() => () => {
-    const dasTimers = dasTimer.current;
-    const arrTimers = arrTimer.current;
-    Object.values(dasTimers).forEach((t) => t && clearTimeout(t));
-    Object.values(arrTimers).forEach((r) => r && cancelAnimationFrame(r));
-  }, []);
-
   const animationStart = clearAnimation?.start ?? null;
 
   useEffect(() => {
-    if (!clearAnimation || animationStart === null) return undefined;
+    if (suspended || animationStart === null) return undefined;
     let frame;
     const duration = 320;
     const step = (time) => {
@@ -980,11 +1003,10 @@ const Tetris = ({ windowMeta } = {}) => {
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [animationStart, clearAnimation, finalizeClear]);
+  }, [animationStart, suspended, finalizeClear]);
 
   const pollGamepad = useCallback(() => {
-    if (typeof navigator === 'undefined') return;
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = readGamepads();
     const pad = pads.find((p) => p);
     const state = padStateRef.current;
     if (!pad) {
@@ -998,7 +1020,6 @@ const Tetris = ({ windowMeta } = {}) => {
       state.hold = false;
       state.pause = false;
       state.reset = false;
-      softDropRef.current = false;
       return;
     }
     const now = performance.now();
@@ -1058,7 +1079,6 @@ const Tetris = ({ windowMeta } = {}) => {
       }
     } else {
       state.downRepeat = 0;
-      softDropRef.current = false;
     }
     const rotatePress = pad.buttons[0]?.pressed || pad.buttons[3]?.pressed || pad.buttons[5]?.pressed;
     if (rotatePress && !state.rotate) rotatePiece();
@@ -1075,6 +1095,7 @@ const Tetris = ({ windowMeta } = {}) => {
   }, [arr, clearAnimation, das, gameOver, hardDrop, holdPiece, move, moveDown, paused, resetGame, rotatePiece, showSettings, togglePause]);
 
   useEffect(() => {
+    if (!isFocused || !gamepadConnected) return;
     let raf;
     const loop = () => {
       pollGamepad();
@@ -1082,7 +1103,7 @@ const Tetris = ({ windowMeta } = {}) => {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [pollGamepad]);
+  }, [pollGamepad, gamepadConnected, isFocused]);
 
   const draw = useCallback(
     (ctx) => {
@@ -1223,7 +1244,7 @@ const Tetris = ({ windowMeta } = {}) => {
   );
 
   const touchControls = isTouch ? (
-    <div className="mt-4 grid w-full max-w-xs grid-cols-3 gap-2 text-lg">
+    <div className="mx-auto mt-2 grid w-full max-w-xs grid-cols-3 gap-2 text-lg">
       <div />
       <button
         type="button"
@@ -1354,31 +1375,47 @@ const Tetris = ({ windowMeta } = {}) => {
     [lines, mode],
   );
 
-  useEffect(() => {
-    const ctx = canvasRef.current?.getContext('2d');
-    if (!ctx) return () => {};
-    const loop = (time = 0) => {
-      const delta = time - lastTime.current;
-      lastTime.current = time;
-      if (!paused && !gameOver) {
-        if (mode === 'sprint' && sprintStartRef.current) {
-          setSprintTime(time - sprintStartRef.current);
-        }
-        if (!clearAnimation) {
-          dropCounter.current += delta;
-          const interval = softDropRef.current ? dropInterval / 10 : dropInterval;
-          if (dropCounter.current > interval) {
-            moveDown(softDropRef.current);
-            dropCounter.current = 0;
-          }
-        }
-        draw(ctx);
+  frameAction.current = (delta) => {
+    if (mode === 'sprint') {
+      elapsedSprint.current += delta;
+      const displayTime = Math.floor(elapsedSprint.current / 50) * 50;
+      if (displayTime !== sprintTime) setSprintTime(displayTime);
+    }
+    if (!clearAnimation) {
+      dropCounter.current += delta;
+      const interval = softDropRef.current ? dropInterval / 10 : dropInterval;
+      while (dropCounter.current + 1e-7 >= interval) {
+        dropCounter.current -= interval;
+        moveDown(softDropRef.current);
       }
-      animationRef.current = requestAnimationFrame(loop);
+    }
+  };
+
+  useEffect(() => {
+    if (suspended) return;
+    let frame;
+    let last = performance.now();
+    const loop = (time) => {
+      frameAction.current(Math.min(100, Math.max(0, time - last)));
+      last = time;
+      frame = requestAnimationFrame(loop);
     };
-    animationRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(animationRef.current);
-  }, [canvasRef, clearAnimation, draw, gameOver, moveDown, paused, dropInterval, mode]);
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [suspended]);
+
+  // The board is static between moves. Repaint only after board changes
+  // or a resize invalidates the canvas backing store.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+    const repaint = () => draw(ctx);
+    repaint();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(repaint) : null;
+    observer?.observe(canvas);
+    return () => observer?.disconnect();
+  }, [board, canvasRef, draw, piece, pos, suspended]);
 
   const cellPreview = (p) => (
     p.shape.map((row, r) =>
@@ -1399,12 +1436,13 @@ const Tetris = ({ windowMeta } = {}) => {
   );
 
   return (
-    <div className="relative h-full w-full overflow-y-auto bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100">
-      <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-6 p-4 md:p-8">
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
-          <div className="relative rounded-3xl border border-slate-800/70 bg-slate-900/70 p-4 shadow-[0_25px_70px_rgba(15,23,42,0.65)]">
+    <div style={{ containerType: 'size' }} className="relative h-full w-full overflow-y-auto bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100">
+      <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-3 p-2">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="relative min-w-0 grow basis-60 rounded-3xl border border-slate-800/70 bg-slate-900/70 p-2 shadow-[0_25px_70px_rgba(15,23,42,0.65)]">
             <div
-              className="relative mx-auto flex w-full max-w-[320px] aspect-[10/20] justify-center focus:outline-none"
+              className="relative mx-auto flex w-full max-w-[320px] aspect-[10/20] items-center justify-center focus:outline-none"
+              style={{ maxHeight: 'clamp(272px, calc(100cqh - 5rem), 640px)' }}
               ref={boardContainerRef}
               tabIndex={0}
               role="application"
@@ -1448,13 +1486,13 @@ const Tetris = ({ windowMeta } = {}) => {
               )}
               {paused && finishTime === null && !gameOver && (
                 <div
-                  className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/85 backdrop-blur"
+                  className="absolute inset-0 z-20 flex items-center justify-center overflow-auto rounded-2xl bg-slate-950/85 backdrop-blur"
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="tetris-paused-title"
                 >
                   <div className="w-full max-w-xs space-y-4 rounded-2xl border border-slate-700/70 bg-slate-900/90 p-6 text-center shadow-2xl">
-                    <h3 id="tetris-paused-title" className="text-lg font-semibold uppercase tracking-[0.4em] text-sky-400">Paused</h3>
+                    <h3 id="tetris-paused-title" className="text-base font-semibold uppercase tracking-wide text-sky-400">Paused</h3>
                     <div className="flex flex-col gap-2 text-sm">
                       <button
                         type="button"
@@ -1551,12 +1589,12 @@ const Tetris = ({ windowMeta } = {}) => {
             )}
             {touchControls}
           </div>
-          <aside className="space-y-4">
+          <aside className="min-w-0 grow basis-72 space-y-3">
             <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg" aria-labelledby="piece-queue">
               <h2 id="piece-queue" className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">
                 Piece Queue
               </h2>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div className="mt-3 grid gap-4 grid-cols-2">
                 <div aria-live="polite">
                   <p
                     id="hold-label"
@@ -1647,10 +1685,11 @@ const Tetris = ({ windowMeta } = {}) => {
             </section>
             <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg">
               <h2 className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">Operations</h2>
-              <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                 <button
                   type="button"
                   className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
+                  disabled={gameOver || finishTime !== null}
                   onClick={togglePause}
                 >
                   {paused ? 'Resume' : 'Pause'}
@@ -1800,3 +1839,5 @@ const Tetris = ({ windowMeta } = {}) => {
 };
 
 export default Tetris;
+
+export { canMove, createBoard, createPiece, merge, rotate };

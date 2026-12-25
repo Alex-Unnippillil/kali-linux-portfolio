@@ -42,8 +42,9 @@ export default function BreakoutLevels({ onSelect, onClose }) {
         onClose?.();
       }
     };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    const node = dialogRef.current;
+    node?.addEventListener('keydown', handler);
+    return () => node?.removeEventListener('keydown', handler);
   }, [onClose]);
 
   useEffect(() => {

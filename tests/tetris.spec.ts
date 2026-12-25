@@ -1,0 +1,32 @@
+import { expect, test } from '@playwright/test';
+
+test('hold is once per piece, hard drop scores and sprint pauses cleanly', async ({ page }) => {
+  await page.goto('/?app=tetris');
+  const game = page.locator('#tetris .windowMainScreen');
+  const board = game.getByRole('application', { name: /Tetris board/ });
+  const stat = (label: string) => game.locator('dt').filter({ hasText: new RegExp('^' + label + '$') }).locator('..').locator('dd');
+  await board.focus();
+  await page.keyboard.press('Shift');
+  const held = game.getByText(/Hold piece:/);
+  const firstPiece = await held.textContent();
+  await page.keyboard.press('Shift');
+  await expect(held).toHaveText(firstPiece!);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Space');
+  await expect(stat('Score')).toHaveText(/^[1-9]/);
+  await page.keyboard.press('Shift');
+  await expect(held).not.toHaveText(firstPiece!);
+  await game.getByRole('button', { name: 'Sprint 40', exact: true }).click();
+  await expect(stat('Score')).toHaveText('0');
+  await expect(stat('Time')).not.toHaveText('0.00s');
+  await board.press('p');
+  await expect(game.getByRole('dialog', { name: 'Paused' })).toBeVisible();
+  const stopped = await stat('Time').textContent();
+  await page.waitForTimeout(600);
+  await expect(stat('Time')).toHaveText(stopped!);
+  await game.getByRole('dialog').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(stat('Time')).not.toHaveText(stopped!);
+  await board.press('r');
+  await expect(game.getByText('Empty', { exact: true })).toBeVisible();
+});

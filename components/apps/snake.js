@@ -1198,21 +1198,21 @@ const Snake = ({ windowMeta } = {}) => {
       settingsPanel={settingsPanel}
       isFocused={isFocused}
     >
-      <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white select-none px-3 pb-4">
+      <div className="flex h-full min-h-52 w-full flex-col items-center bg-ub-cool-grey px-3 pb-2 text-white select-none">
         <p id="snake-instructions" className="sr-only">
           Use arrow keys or swipe to move. Press Space to pause and R to restart.
         </p>
-        <div className="relative flex flex-col items-center">
+        <div className="relative flex w-full min-h-48 flex-1 items-center justify-center">
           <canvas
             ref={canvasRef}
-            className="bg-gray-900/80 border border-gray-700/70 shadow-xl w-full h-full rounded"
+            className="touch-none bg-gray-900/80 border border-gray-700/70 shadow-xl w-full h-full rounded"
             tabIndex={0}
             aria-label="Snake game board"
             aria-describedby="snake-instructions"
           />
           {reducedMotionPaused && !gameOver && !won && (
             <div
-              className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-center px-4"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/75 px-4 text-center"
               role="status"
               aria-live="polite"
             >
@@ -1236,7 +1236,7 @@ const Snake = ({ windowMeta } = {}) => {
           )}
           {gameOver && (
             <div
-              className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-center px-4"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/75 px-4 text-center"
               role="status"
               aria-live="polite"
             >
@@ -1249,7 +1249,7 @@ const Snake = ({ windowMeta } = {}) => {
               <div className="text-xs text-slate-300">
                 Press R or Restart to try again.
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
                   className="px-3 py-1 bg-rose-500/90 text-slate-950 font-semibold rounded shadow-sm transition hover:bg-rose-400 focus:outline-none focus:ring"
@@ -1270,7 +1270,7 @@ const Snake = ({ windowMeta } = {}) => {
           )}
           {won && (
             <div
-              className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-center px-4"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/75 px-4 text-center"
               role="status"
               aria-live="polite"
             >
@@ -1280,7 +1280,7 @@ const Snake = ({ windowMeta } = {}) => {
               <div className="text-sm text-slate-200">
                 Press R or Restart to play again.
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
                   className="px-3 py-1 bg-emerald-500/90 text-slate-950 font-semibold rounded shadow-sm transition hover:bg-emerald-400 focus:outline-none focus:ring"
@@ -1301,7 +1301,7 @@ const Snake = ({ windowMeta } = {}) => {
           )}
           {milestoneFlash && (
             <div
-              className="absolute -top-10 left-1/2 -translate-x-1/2 rounded-full bg-emerald-500/80 px-4 py-1 text-sm font-semibold text-slate-900 shadow-lg backdrop-blur"
+              className="absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-emerald-500/80 px-4 py-1 text-sm font-semibold text-slate-900 shadow-lg backdrop-blur"
               role="status"
               aria-live="polite"
             >
