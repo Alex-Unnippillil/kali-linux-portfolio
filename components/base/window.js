@@ -427,8 +427,24 @@ export class Window extends Component {
             85                      // desktop fallback
         );
 
-        const width = Math.max(resolvedWidth, this.state.minWidth);
-        const height = Math.max(resolvedHeight, this.state.minHeight);
+        // A percent alone can leave less than half a board on small screens.
+        // These are first-open preferences. Stored layouts are restored next,
+        // and the normal drag and resize limits continue to apply.
+        const preferredWidth = this.props.responsiveWidth?.preferredPixels;
+        const preferredHeight = this.props.responsiveHeight?.preferredPixels;
+        const fit = !this.isCompactViewport() && viewportWidth > 0 && viewportHeight > 0;
+        const width = fit && preferredWidth > 0
+            ? Math.max(this.state.minWidth, resolvedWidth, Math.min(88, percentOf(preferredWidth, viewportWidth)))
+            : Math.max(resolvedWidth, this.state.minWidth);
+        let height = Math.max(resolvedHeight, this.state.minHeight);
+        if (fit && preferredHeight > 0) {
+            const available = viewportHeight - measureWindowTopOffset()
+                - measureSnapBottomInset() - Math.max(0, measureSafeAreaInset('bottom'));
+            height = Math.max(this.state.minHeight, Math.min(
+                percentOf(available, viewportHeight),
+                Math.max(height, percentOf(preferredHeight, viewportHeight)),
+            ));
+        }
 
         if (isMobile || isPortrait) {
             this.startX = window.innerWidth * 0.05;

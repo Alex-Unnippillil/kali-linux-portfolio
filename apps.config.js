@@ -459,8 +459,8 @@ export const utilities = utilityList.map((app) => withCategoryDefaults(app));
 export const gameDefaults = {
   defaultWidth: 50,
   defaultHeight: 60,
-  responsiveWidth: { mobile: 90, desktop: 50 },
-  responsiveHeight: { mobile: 80, desktop: 60 },
+  responsiveWidth: { mobile: 90, desktop: 50, preferredPixels: 680 },
+  responsiveHeight: { mobile: 80, desktop: 60, preferredPixels: 456 },
 };
 
 // Games list used for the "Games" folder on the desktop
@@ -808,8 +808,8 @@ const folderApps = DEFAULT_DESKTOP_FOLDERS.map((folder) => ({
   category: 'system',
   defaultWidth: 64,
   defaultHeight: 70,
-  responsiveWidth: { mobile: 95, desktop: 55 },
-  responsiveHeight: { mobile: 85, desktop: 60 },
+  responsiveWidth: { mobile: 95, desktop: 55, preferredPixels: 720 },
+  responsiveHeight: { mobile: 85, desktop: 60, preferredPixels: 456 },
 }));
 
 const apps = [

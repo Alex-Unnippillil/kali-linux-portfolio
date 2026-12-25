@@ -42,3 +42,31 @@ test('compact windows keep app controls, disable dragging and leave saved deskto
   unmount();
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
 });
+
+test('a first-open game size fits short screens and respects the saved layout on reopen', () => {
+  const original = { width: window.innerWidth, height: window.innerHeight };
+  const dims = (width: number, height: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+  };
+  dims(844, 390);
+  try {
+    const ref = React.createRef<any>();
+    const game = <Window {...windowProps} ref={ref}
+      responsiveWidth={{ desktop: 50, preferredPixels: 680 }}
+      responsiveHeight={{ desktop: 60, preferredPixels: 456 }} />;
+    const first = render(game);
+    expect(ref.current.state.width).toBeGreaterThanOrEqual(80);
+    expect(ref.current.state.height * 3.9).toBeLessThanOrEqual(ref.current.state.availableHeight + 1);
+    first.unmount();
+    localStorage.setItem('window-layout:compact-test', JSON.stringify({
+      width: 52, height: 55, position: { x: 24, y: 66 }, maximized: false,
+    }));
+    const restored = render(game);
+    expect(ref.current.state.width).toBe(52);
+    expect(ref.current.state.height).toBe(55);
+    restored.unmount();
+  } finally {
+    dims(original.width, original.height);
+  }
+});
