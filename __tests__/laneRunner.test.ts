@@ -1,4 +1,6 @@
 import {
+  advanceLaneSpeed,
+  parseLaneSettings,
   detectCollision,
   updateScore,
   canUseTilt,
@@ -34,4 +36,25 @@ describe('lane runner', () => {
     expect(CURVE_PRESETS['ease-in'](t)).toBeCloseTo(0.25);
     expect(CURVE_PRESETS['ease-out'](t)).toBeCloseTo(Math.sqrt(0.5));
   });
+});
+
+test.each([60, 120, 144, 240])('lane speed leaves time to dodge late in a run at %i Hz', (hz) => {
+  const speeds = [100, 120, 140];
+  for (let i = 0; i < 180 * hz; ++i) {
+    speeds.forEach((speed, lane) => {
+      speeds[lane] = advanceLaneSpeed(lane, speed, 20, 1 / hz);
+    });
+  }
+  expect(speeds).toEqual([560, 580, 600]);
+  expect(Math.max(...speeds) / 60).toBeLessThan(22);
+});
+
+test('imports only known preferences and rejects partially corrupt settings atomically', () => {
+  expect(parseLaneSettings('{"difficulty":"hard","sensitivity":1.2,"score":42}')).toEqual({
+    difficulty: 'hard', sensitivity: 1.2,
+  });
+  for (const invalid of ['null', '[]', '{}', '{"control":"bad"}', '{"curve":"constructor"}',
+    '{"difficulty":"hard","sensitivity":"1"}', '{"difficulty":"toString"}']) {
+    expect(() => parseLaneSettings(invalid)).toThrow();
+  }
 });

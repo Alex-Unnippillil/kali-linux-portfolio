@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useCanvasResize from '../../hooks/useCanvasResize';
 import usePersistentState from '../../hooks/usePersistentState';
 import useGameHaptics from '../../hooks/useGameHaptics';
-import { exportGameSettings, importGameSettings } from '../../utils/gameSettings';
 import GameLayout from './GameLayout';
 import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 import useGameLoop from './Games/common/useGameLoop';
+import VirtualPad from './Games/common/VirtualPad';
 import useInputMapping from './Games/common/input-remap/useInputMapping';
 
 const WIDTH = 300;
@@ -82,6 +82,31 @@ export const canUseTilt = async () => {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+const validators = {
+  control: (value) => ['keys', 'touch', 'tilt'].includes(value),
+  difficulty: (value) => typeof value === 'string' && Object.hasOwn(DIFFICULTY_PRESETS, value),
+  curve: (value) => typeof value === 'string' && Object.hasOwn(CURVE_PRESETS, value),
+  sensitivity: (value) => Number.isFinite(value) && value >= 0.5 && value <= 2,
+};
+
+export function parseLaneSettings(text) {
+  const parsed = JSON.parse(text);
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('Invalid settings');
+  const result = {};
+  for (const [key, valid] of Object.entries(validators)) {
+    if (!Object.hasOwn(parsed, key)) continue;
+    if (!valid(parsed[key])) throw new Error('Invalid ' + key);
+    result[key] = parsed[key];
+  }
+  if (!Object.keys(result).length) throw new Error('No settings found');
+  return result;
+}
+
+// Keep at least 0.7 seconds between the first visible pixel and impact,
+// including late runs. Preserve the faster outer lane at the speed limit.
+export const advanceLaneSpeed = (lane, speed, acceleration, dt) =>
+  Math.min(560 + lane * 20, speed + acceleration * dt);
+
 const LaneRunner = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useCanvasResize(WIDTH, HEIGHT);
@@ -90,19 +115,20 @@ const LaneRunner = ({ windowMeta } = {}) => {
   const gammaRef = useRef(0);
 
   // Settings (exported)
-  const [control, setControl] = usePersistentState('lane-runner:control', 'keys');
-  const [curve, setCurve] = usePersistentState('lane-runner:curve', 'linear');
+  const [settingsMessage, setSettingsMessage] = useState('');
+  const [control, setControl] = usePersistentState('lane-runner:control', 'keys', validators.control);
+  const [curve, setCurve] = usePersistentState('lane-runner:curve', 'linear', validators.curve);
   const [difficulty, setDifficulty] = usePersistentState(
     'lane-runner:difficulty',
-    'normal'
+    'normal', validators.difficulty
   );
   const [sensitivity, setSensitivity] = usePersistentState(
     'lane-runner:sensitivity',
-    1
+    1, validators.sensitivity
   );
 
   // Score is intentionally not exported with settings.
-  const [highScore, setHighScore] = usePersistentState('lane_runner_high', 0);
+  const [highScore, setHighScore] = usePersistentState('lane_runner_high', 0, (n) => Number.isFinite(n) && n >= 0);
 
   const difficultyCfg =
     DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.normal;
@@ -164,7 +190,6 @@ const LaneRunner = ({ windowMeta } = {}) => {
     roadOffsetRef.current = 0;
     setHud({ score: 0, speed: speedsRef.current[1], lives: 3 });
     setGameOver(false);
-    setPaused(false);
   }, [difficultyCfg.speedMul]);
 
   // Initialize or re-init when difficulty changes.
@@ -199,10 +224,14 @@ const LaneRunner = ({ windowMeta } = {}) => {
       setTiltAllowed(false);
       return;
     }
-    if (tiltSupport.supported && !tiltSupport.needsPermission) {
+    if (!tiltSupport.supported) {
+      setControl('keys');
+      return;
+    }
+    if (!tiltSupport.needsPermission) {
       setTiltAllowed(true);
     }
-  }, [control, tiltSupport.supported, tiltSupport.needsPermission]);
+  }, [control, setControl, tiltSupport.supported, tiltSupport.needsPermission]);
 
   const requestTilt = useCallback(async () => {
     const allowed = await canUseTilt();
@@ -416,7 +445,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
   // Core game loop
   useGameLoop(
     (dtRaw) => {
-      if (gameOver) return;
+      if (gameOver || livesRef.current <= 0) return;
       const dt = clamp(dtRaw, 0, MAX_DT);
 
       elapsedRef.current += dt;
@@ -430,7 +459,9 @@ const LaneRunner = ({ windowMeta } = {}) => {
       // Speed ramps up over time.
       const accel = ACCEL_BASE * difficultyCfg.accelMul * (1 + c);
       const speeds = speedsRef.current;
-      for (let i = 0; i < speeds.length; i += 1) speeds[i] += dt * accel;
+      for (let i = 0; i < speeds.length; i += 1) {
+        speeds[i] = advanceLaneSpeed(i, speeds[i], accel, dt);
+      }
 
       // Road offset for dashes
       roadOffsetRef.current += dt * speeds[laneRef.current] * 0.45;
@@ -522,6 +553,8 @@ const LaneRunner = ({ windowMeta } = {}) => {
             hGameOver();
             const finalScore = Math.floor(scoreRef.current);
             if (finalScore > highScore) setHighScore(finalScore);
+            setHud({ score: finalScore, speed: speeds[laneRef.current], lives: 0 });
+            return;
           }
         }
       }
@@ -571,7 +604,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
   }, [draw]);
 
   const handleExport = useCallback(() => {
-    const data = exportGameSettings('lane-runner');
+    const data = JSON.stringify({ control, difficulty, curve, sensitivity });
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -579,25 +612,24 @@ const LaneRunner = ({ windowMeta } = {}) => {
     a.download = 'lane-runner-settings.json';
     a.click();
     URL.revokeObjectURL(url);
-  }, []);
+  }, [control, curve, difficulty, sensitivity]);
 
   const handleImport = useCallback(
     async (file) => {
-      const text = await file.text();
-      importGameSettings('lane-runner', text);
       try {
-        const parsed = JSON.parse(text);
-        if (typeof parsed.sensitivity === 'number')
-          setSensitivity(clamp(parsed.sensitivity, 0.5, 2));
-        if (typeof parsed.curve === 'string' && CURVE_PRESETS[parsed.curve])
-          setCurve(parsed.curve);
-        if (typeof parsed.control === 'string') setControl(parsed.control);
-        if (typeof parsed.difficulty === 'string') setDifficulty(parsed.difficulty);
+        const parsed = parseLaneSettings(await file.text());
+        if (parsed.sensitivity !== undefined) setSensitivity(parsed.sensitivity);
+        if (parsed.curve) setCurve(parsed.curve);
+        if (parsed.control) setControl(parsed.control);
+        if (parsed.difficulty) setDifficulty(parsed.difficulty);
+        setSettingsMessage(parsed.control === 'tilt' && !tiltSupport.supported
+          ? 'Imported settings. Tilt unavailable, keyboard and swipe enabled.'
+          : 'Settings imported.');
       } catch {
-        // ignore invalid json
+        setSettingsMessage('Invalid settings file. Current settings are unchanged.');
       }
     },
-    [setSensitivity, setCurve, setControl, setDifficulty]
+    [setSensitivity, setCurve, setControl, setDifficulty, tiltSupport.supported]
   );
 
   const settings = (
@@ -732,6 +764,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
 
       <div className="space-y-2">
         <div className="font-semibold">Export / import settings</div>
+        {settingsMessage && <div role="status">{settingsMessage}</div>}
         <div className="flex items-center gap-2">
           <button
             onClick={handleExport}
@@ -780,10 +813,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
     <GameLayout
       gameId="lane-runner"
       isFocused={isFocused}
-      onPauseChange={(nextPaused) => {
-        setPaused(nextPaused);
-        draw();
-      }}
+      onPauseChange={setPaused}
       pauseHotkeys={pauseHotkeys}
       restartHotkeys={restartHotkeys}
       score={hud.score}
@@ -796,39 +826,22 @@ const LaneRunner = ({ windowMeta } = {}) => {
       onRestart={resetGame}
       settingsPanel={settings}
     >
-      <div className="relative h-full w-full flex items-center justify-center bg-black">
-        <canvas
-          ref={canvasRef}
-          className="w-full h-full touch-none"
-          aria-label="Lane Runner game canvas"
-        />
-
+      <div className="flex h-full min-h-48 w-full flex-col items-center bg-black">
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            className="h-full w-full touch-none"
+            aria-label="Lane Runner game canvas"
+          />
+        </div>
         {control === 'touch' && (
-          <div className="absolute bottom-3 left-0 right-0 flex items-center justify-center gap-3 pointer-events-none">
-            <div className="flex gap-3 pointer-events-auto">
-              <button
-                type="button"
-                aria-label="Move left"
-                className="px-4 py-3 rounded bg-white/10 hover:bg-white/15 border border-white/15"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  laneRef.current = Math.max(0, laneRef.current - 1);
-                }}
-              >
-                ◀
-              </button>
-              <button
-                type="button"
-                aria-label="Move right"
-                className="px-4 py-3 rounded bg-white/10 hover:bg-white/15 border border-white/15"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  laneRef.current = Math.min(LANES - 1, laneRef.current + 1);
-                }}
-              >
-                ▶
-              </button>
-            </div>
+          <div className="shrink-0 py-1">
+            <VirtualPad
+              horizontalOnly
+              onDirection={({ x }) => {
+                if (isFocused && !paused && !gameOver) laneRef.current = clamp(laneRef.current + x, 0, LANES - 1);
+              }}
+            />
           </div>
         )}
       </div>
