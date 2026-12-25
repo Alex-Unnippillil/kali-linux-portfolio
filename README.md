@@ -281,7 +281,9 @@ User preferences are stored client-side:
 
 ### PWA and offline
 
-A service worker is generated during `yarn build` and emitted to `public/sw.js`. Offline fallback assets live in `public/offline.*` and are used to keep the experience usable even when network access is limited.
+Production builds generate `public/sw.js`. The desktop registers it once after page load. The initial cache includes the application catalog, its icons and the shell. Individual apps and their larger assets load on demand. Open a window online before relying on it offline. An uncached route offers a Retry button, and reconnecting preserves the current page.
+
+Run `yarn smoke:offline` against a running production build or a static export using `BASE_URL`. It verifies a cold offline catalog, an offline Calculator session, recovery from an uncached page and behavior when service workers are blocked. Development and preview environments intentionally omit the worker.
 
 ## Quick start
 
@@ -325,6 +327,8 @@ Runs the full local quality gate pipeline (lint, typecheck, tests, smoke checks 
 ```bash
 yarn verify:all
 ```
+
+The [QA record](docs/qa-progress.md) covers the production and static browser checks. Use the [application inventory](docs/application-audit.md), [gameplay review](docs/gameplay-audit.md) and [performance measurements](docs/performance-report.md) to see the evidence and outstanding work for each release area.
 
 ## Configuration
 
