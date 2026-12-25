@@ -1092,7 +1092,7 @@ const CandyCrush = ({ windowMeta } = {}) => {
               </h3>
               <p className="mt-3 text-sm text-cyan-200/80">
                 {levelComplete
-                  ? `${score} points in ${moves} moves. Ready for level ${level + 1}?`
+                  ? `${score} points in ${moves} ${moves === 1 ? 'move' : 'moves'}. Ready for level ${level + 1}?`
                   : `${score} of ${targetScore} points. Try again with fresh boosters.`}
               </p>
               <div className="mt-6 flex flex-col gap-3">

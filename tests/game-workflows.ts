@@ -93,9 +93,21 @@ export const gameWorkflows: Workflows = {
     await expect(empty).toHaveValue('');
   },
   'candy-crush': async (frame) => {
-    const { body } = controls(frame);
-    await body.getByRole('button', { name: /Shuffle/ }).click();
-    await body.getByRole('button', { name: /Color Bomb/ }).click();
+    const { body, button } = controls(frame);
+    await button('Shuffle (2)').click();
+    await expect(button('Shuffle (1)')).toBeVisible();
+    // Shuffle can trigger enough cascades to win in a single move. Check
+    // that outcome and play the second booster on the new board.
+    const next = body.getByRole('button', { name: 'Continue to Level 2' });
+    const bomb = body.getByRole('button', { name: 'Color Bomb (1)', exact: true, disabled: false });
+    await expect(next.or(bomb)).toBeVisible();
+    if (await next.isVisible()) {
+      await expect(body.getByRole('dialog', { name: 'Level complete' })).toContainText('in 1 move.');
+      await next.click();
+      await expect(button('Shuffle (2)')).toBeEnabled();
+    }
+    await bomb.click();
+    await expect(button('Color Bomb (0)')).toBeDisabled();
   },
   chess: async (frame) => {
     const { body, label } = controls(frame);

@@ -56,6 +56,19 @@ test('a scoring last move resolves before deciding whether the level was lost', 
   expect(findMatches(next.board)).toHaveLength(0);
 });
 
+test('a one-move booster victory resets both charges on the next level', () => {
+  const first = render(<CandyCrush />);
+  const initial = session();
+  first.unmount();
+  localStorage.setItem('candy-crush:session', JSON.stringify({ ...initial, score: 740, targetScore: 750 }));
+  render(<CandyCrush />);
+  fireEvent.click(screen.getByRole('button', { name: /Color Bomb/ }));
+  expect(screen.getByRole('dialog', { name: 'Level complete' })).toHaveTextContent('in 1 move.');
+  expect(session().boosters.colorBomb).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to Level 2' }));
+  expect(session()).toMatchObject({ level: 2, score: 0, moves: 0, boosters: { shuffle: 2, colorBomb: 1 } });
+});
+
 test('boosters consume one charge and one move each and leave a settled board', () => {
   render(<CandyCrush />);
   fireEvent.click(screen.getByRole('button', { name: /Shuffle/ }));
