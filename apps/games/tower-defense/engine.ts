@@ -126,21 +126,25 @@ export const DEFAULT_ROUTE_ERROR =
 export const ADJACENT_ROUTE_ERROR =
   'Route must be painted cell-by-cell without diagonals or gaps.';
 
+const inBounds = ({ x, y }: Vec, size: number) =>
+  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < size && y < size;
+
+const validWaves = (waves: TowerDefenseState['waveConfig']) =>
+  Array.isArray(waves) && waves.length > 0 && waves.every((wave) =>
+    Array.isArray(wave) && wave.every((name) =>
+      typeof name === 'string' && Object.prototype.hasOwnProperty.call(ENEMY_TYPES, name)));
+
 export const validateRouteCells = (
   cells: Vec[],
   gridSize: number,
 ): string | null => {
   if (cells.length < 2) return DEFAULT_ROUTE_ERROR;
+  const seen = new Set<string>();
   for (let i = 0; i < cells.length; i += 1) {
     const cell = cells[i];
-    if (
-      cell.x < 0 ||
-      cell.y < 0 ||
-      cell.x >= gridSize ||
-      cell.y >= gridSize
-    ) {
-      return 'Route cells must stay within the grid.';
-    }
+    if (!inBounds(cell, gridSize)) return 'Route cells must stay within the grid.';
+    if (seen.has(keyFor(cell))) return 'Route cells may not repeat.';
+    seen.add(keyFor(cell));
     if (i === 0) continue;
     const prev = cells[i - 1];
     const distance = Math.abs(prev.x - cell.x) + Math.abs(prev.y - cell.y);
@@ -233,6 +237,9 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
   let spawnTimer = 0;
   let nextEnemyId = 1;
   const cooldowns = new Map<string, number>();
+  let pending = 0;
+  let plan: { gold: number; towers: Tower[] } | null = null;
+  const inProgress = () => state.runStatus === 'running' || state.runStatus === 'countdown';
 
   const resetEnemies = () => {
     state.enemies = [];
@@ -257,7 +264,17 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
     state.damageNumbers = [];
     state.hitRings = [];
     state.shotLines = [];
-    state.gold = startingGold;
+    // Roll back combat purchases, rewards and sales with the wave. Restoring
+    // starting gold while retaining all upgraded towers permits infinite credit.
+    if (plan) {
+      state.gold = plan.gold;
+      state.towers = plan.towers.map((tower) => ({ ...tower }));
+      plan = null;
+    } else {
+      state.gold = startingGold;
+      state.towers = [];
+    }
+    pending = 0;
     state.lives = startingLives;
     state.waveNumber = 1;
     state.countdown = null;
@@ -266,11 +283,19 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
   };
 
   const startRun = (skipCountdown = false) => {
+    if (inProgress()) return { ok: false, toast: 'A wave is already in progress.' };
+    if (!validWaves(state.waveConfig) || !Number.isFinite(state.spawnInterval) || state.spawnInterval <= 0) {
+      return { ok: false, toast: 'Choose valid waves and a positive spawn interval.' };
+    }
     if (state.routeError || state.route.length < 2) {
       return { ok: false, toast: 'Finish a valid route before launching waves.' };
     }
+    if (state.runStatus !== 'idle') resetRun();
+    plan = { gold: state.gold, towers: state.towers.map((tower) => ({ ...tower })) };
+    state.editing = false;
+    pending = 0;
     resetEnemies();
-    state.countdown = skipCountdown ? 0 : countdownSeconds;
+    state.countdown = skipCountdown ? null : countdownSeconds;
     state.runStatus = skipCountdown ? 'running' : 'countdown';
     state.stats = createStats();
     state.stats.elapsedMs = 0;
@@ -300,6 +325,7 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
     if (enemy) {
       nextEnemyId += 1;
       state.enemies.push(enemy as EnemyInstance);
+      enemiesSpawned += 1;
     }
   };
 
@@ -311,6 +337,9 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
 
     for (const enemy of state.enemies) {
       let { pathIndex, progress } = enemy;
+      // Each painted segment spans one cell. Carry the remainder across
+      // corners without charging the same frame's travel a second time.
+      progress += (enemy.baseSpeed * dt) / cellSize;
       let x = enemy.x;
       let y = enemy.y;
 
@@ -321,9 +350,6 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
         const next = path[nextIndex];
         const dx = next.x - current.x;
         const dy = next.y - current.y;
-        const segmentLength = Math.hypot(dx, dy) || 1;
-        const step = (enemy.baseSpeed * dt) / cellSize;
-        progress += step / segmentLength;
         if (progress < 1) {
           x = current.x + dx * progress;
           y = current.y + dy * progress;
@@ -360,7 +386,6 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
 
   const towerAttack = (dt: number) => {
     const enemies = state.enemies;
-    if (!enemies.length) return;
 
     const bounty: Record<string, number> = {
       fast: 3,
@@ -372,7 +397,7 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
       const currentCooldown = cooldowns.get(key) ?? 0;
       const nextCooldown = Math.max(0, currentCooldown - dt);
       cooldowns.set(key, nextCooldown);
-      if (nextCooldown > 0) return;
+      if (nextCooldown > 1e-9) return;
 
       const towerCenterX = tower.x + 0.5;
       const towerCenterY = tower.y + 0.5;
@@ -380,6 +405,7 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
       let bestDistance = Infinity;
 
       for (const enemy of enemies) {
+        if (enemy.health <= 0) continue;
         const distance = Math.hypot(
           enemy.x + 0.5 - towerCenterX,
           enemy.y + 0.5 - towerCenterY,
@@ -477,10 +503,9 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
 
     spawnTimer += dt;
     const currentWave = state.waveConfig[state.waveNumber - 1] || [];
-    if (spawnTimer >= state.spawnInterval && enemiesSpawned < currentWave.length) {
-      spawnTimer = 0;
+    if (spawnTimer + 1e-9 >= state.spawnInterval && enemiesSpawned < currentWave.length) {
+      spawnTimer -= state.spawnInterval;
       spawnEnemyInstance();
-      enemiesSpawned += 1;
     }
 
     if (enemiesSpawned >= currentWave.length && state.enemies.length === 0) {
@@ -499,33 +524,36 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
     }
   };
 
-  const tick = (dt: number) => {
-    if (state.runStatus === 'running' || state.runStatus === 'countdown') {
+  const tick = (elapsed: number) => {
+    if (!Number.isFinite(elapsed) || elapsed <= 0 || !inProgress()) return;
+    // Combat, movement and wave boundaries always use the same clock, even
+    // when callers drive the engine from different display refresh rates.
+    const dt = 1 / 120;
+    pending += elapsed;
+    while (inProgress() && pending + 1e-10 >= dt) {
+      pending -= dt;
       state.stats.elapsedMs += dt * 1000;
+      if (state.runStatus === 'running') tickEnemies(dt);
+      updateWaveFlow(dt);
+      if (state.runStatus === 'running') towerAttack(dt);
+      updateEffects(dt);
     }
-    updateWaveFlow(dt);
-    if (state.runStatus === 'running') {
-      tickEnemies(dt);
-      if (state.runStatus === 'running') {
-        towerAttack(dt);
-      }
-    }
-    updateEffects(dt);
   };
 
   const dispatch = (action: EngineDispatchAction): EngineDispatchResult => {
+    if (inProgress() && [
+      'add-path-cell', 'undo-path-cell', 'clear-path-cells', 'set-path-cells', 'set-editing',
+      'set-wave-config',
+    ].includes(action.type)) {
+      return { ok: false, toast: 'Reset the run before editing the route or waves.' };
+    }
     switch (action.type) {
       case 'add-path-cell': {
         if (!state.editing) {
           return { ok: false, toast: 'Route editing is disabled.' };
         }
         const cell = action.cell;
-        if (
-          cell.x < 0 ||
-          cell.y < 0 ||
-          cell.x >= gridSize ||
-          cell.y >= gridSize
-        ) {
+        if (!inBounds(cell, gridSize)) {
           return { ok: false, toast: 'That cell is outside the grid.' };
         }
         if (
@@ -576,6 +604,11 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
         return { ok: true };
       }
       case 'set-path-cells': {
+        const error = validateRouteCells(action.cells, gridSize);
+        if (error) return { ok: false, toast: error };
+        if (action.cells.some((cell) => state.towers.some((tower) => keyFor(cell) === keyFor(tower)))) {
+          return { ok: false, toast: 'The route may not overlap a tower.' };
+        }
         state.pathCells = cloneVecs(action.cells);
         updateRoute();
         return { ok: true };
@@ -586,6 +619,9 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
       }
       case 'place-tower': {
         const cell = action.cell;
+        if (!inBounds(cell, gridSize) || state.towers.some((tower) => keyFor(tower) === keyFor(cell))) {
+          return { ok: false, toast: 'Choose an empty cell within the grid.' };
+        }
         if (state.pathCells.some((c) => c.x === cell.x && c.y === cell.y)) {
           return { ok: false, toast: 'Towers cannot be placed on the route.' };
         }
@@ -604,6 +640,7 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
         return { ok: true };
       }
       case 'clear-towers': {
+        if (state.runStatus === 'idle') state.gold = startingGold;
         state.towers = [];
         cooldowns.clear();
         return { ok: true };
@@ -616,6 +653,7 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
           total += getUpgradeCost(lvl);
         }
         state.gold += Math.max(1, Math.floor(total * 0.6));
+        cooldowns.delete(keyFor(tower));
         state.towers = state.towers.filter((_, i) => i !== action.index);
         return { ok: true };
       }
@@ -650,10 +688,12 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
         return startRun(action.skipCountdown);
       }
       case 'set-wave-config': {
+        if (!validWaves(action.waves)) return { ok: false, toast: 'Use a list of waves containing only fast or tank.' };
         state.waveConfig = action.waves.map((wave) => [...wave]);
         return { ok: true };
       }
       case 'set-spawn-interval': {
+        if (!Number.isFinite(action.value) || action.value <= 0) return { ok: false };
         state.spawnInterval = action.value;
         return { ok: true };
       }
@@ -662,16 +702,10 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
         state.waveConfig = action.waveConfig.map((wave) => [...wave]);
         state.spawnInterval = action.spawnInterval;
         state.editing = action.editing ?? false;
-        state.towers = [];
+        plan = null;
         startingGold = action.startingGold;
         startingLives = action.startingLives;
-        state.gold = startingGold;
-        state.lives = startingLives;
-        state.waveNumber = 1;
-        state.countdown = null;
-        state.runStatus = 'idle';
-        state.stats = createStats();
-        resetEnemies();
+        resetRun();
         updateRoute();
         return { ok: true };
       }

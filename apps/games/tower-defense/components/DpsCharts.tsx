@@ -69,7 +69,7 @@ const DpsCharts = ({ towers }: DpsChartsProps) => {
       ref={canvasRef}
       width={300}
       height={120}
-      className="bg-[color:var(--kali-panel)]"
+      className="h-[120px] w-full max-w-[300px] bg-[color:var(--kali-panel)]"
       role="img"
       aria-label="Tower DPS chart"
     />

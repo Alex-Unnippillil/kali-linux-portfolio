@@ -296,6 +296,7 @@
     "__tests__/touch-capability.test.tsx",
     "__tests__/tower-defense.test.ts",
     "__tests__/towerDefenseEngine.test.ts",
+    "__tests__/towerDefenseRegression.test.ts",
     "__tests__/trashState.test.ts",
     "__tests__/ubuntu.test.tsx",
     "__tests__/ubuntuApp.pointer.test.tsx",

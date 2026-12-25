@@ -67,7 +67,7 @@ const QUICK_PLAY_PRESETS = [
     ] as (keyof typeof ENEMY_TYPES)[][],
     spawnInterval: 1.1,
     startingGold: 40,
-    startingLives: 14,
+    startingLives: 8,
   },
   {
     id: "zigzag",
@@ -88,7 +88,7 @@ const QUICK_PLAY_PRESETS = [
     ] as (keyof typeof ENEMY_TYPES)[][],
     spawnInterval: 0.9,
     startingGold: 38,
-    startingLives: 13,
+    startingLives: 10,
   },
 ];
 
@@ -124,9 +124,9 @@ interface TowerDefenseProps {
 const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rendererRef = useRef(createTowerDefenseRenderer());
-  const engineRef = useRef(createTowerDefenseEngine({}));
-  const [uiState, setUiState] = useState(engineRef.current.getUiState());
+  const [renderer] = useState(createTowerDefenseRenderer);
+  const [engine] = useState(() => createTowerDefenseEngine({}));
+  const [uiState, setUiState] = useState(() => engine.getUiState());
 
   const [selected, setSelected] = useState<number | null>(null);
   const selectedRef = useRef<number | null>(selected);
@@ -134,9 +134,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   const cursorRef = useRef<Vec>({ x: 0, y: 0 });
   const canvasFocusedRef = useRef(false);
 
-  const [manualPaused, setManualPaused] = useState(false);
   const [layoutPaused, setLayoutPaused] = useState(false);
-  const pausedRef = useRef(false);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -151,13 +149,9 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     selectedRef.current = selected;
   }, [selected]);
 
-  useEffect(() => {
-    pausedRef.current = manualPaused || layoutPaused;
-  }, [manualPaused, layoutPaused]);
-
-  useEffect(() => {
-    setWaveJson(JSON.stringify(uiState.waveConfig, null, 2));
-  }, [uiState.waveConfig]);
+  const waveConfigJson = JSON.stringify(uiState.waveConfig, null, 2);
+  // UI snapshots clone the wave list. Only replace drafts after an actual edit.
+  useEffect(() => setWaveJson(waveConfigJson), [waveConfigJson]);
 
   useEffect(() => {
     return () => {
@@ -168,9 +162,9 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   }, []);
 
   const syncUiState = useCallback(() => {
-    const snapshot = engineRef.current.getUiState();
+    const snapshot = engine.getUiState();
     setUiState(snapshot);
-  }, []);
+  }, [engine]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -186,7 +180,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     (index: number) => {
       const preset = QUICK_PLAY_PRESETS[index];
       if (!preset) return;
-      const result = engineRef.current.dispatch({
+      const result = engine.dispatch({
         type: "apply-preset",
         pathCells: preset.pathCells,
         waveConfig: preset.waveConfig,
@@ -196,12 +190,11 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
         editing: false,
       });
       if (!result.ok && result.toast) showToast(result.toast);
-      setManualPaused(false);
       setSelected(null);
       setSelectedPresetIndex(index);
       syncUiState();
     },
-    [showToast, syncUiState],
+    [engine, showToast, syncUiState],
   );
 
   useEffect(() => {
@@ -212,15 +205,10 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = Math.floor(
-      ((clientX - rect.left) * scaleX) / uiState.cellSize,
-    );
-    const y = Math.floor(
-      ((clientY - rect.top) * scaleY) / uiState.cellSize,
-    );
-    if (Number.isNaN(x) || Number.isNaN(y)) return null;
+    if (!rect.width || !rect.height) return null;
+    // Map CSS coordinates to cells independent of the backing pixel density.
+    const x = Math.floor(((clientX - rect.left) * uiState.gridSize) / rect.width);
+    const y = Math.floor(((clientY - rect.top) * uiState.gridSize) / rect.height);
     if (x < 0 || y < 0 || x >= uiState.gridSize || y >= uiState.gridSize) {
       return null;
     }
@@ -228,22 +216,22 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   };
 
   const handlePlacement = (cell: Vec) => {
-    const result = engineRef.current.dispatch({ type: "place-tower", cell });
+    const result = engine.dispatch({ type: "place-tower", cell });
     if (!result.ok) {
       if (result.toast) showToast(result.toast);
       return;
     }
     syncUiState();
-    setSelected(engineRef.current.getState().towers.length - 1);
+    setSelected(engine.getState().towers.length - 1);
   };
 
   const handleCanvasClick = (e: React.MouseEvent) => {
     const coords = getCanvasCell(e.clientX, e.clientY);
     if (!coords) return;
     cursorRef.current = coords;
-    const state = engineRef.current.getState();
+    const state = engine.getState();
     if (state.editing) {
-      const result = engineRef.current.dispatch({
+      const result = engine.dispatch({
         type: "add-path-cell",
         cell: coords,
       });
@@ -265,20 +253,23 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     const coords = getCanvasCell(e.clientX, e.clientY);
     if (!coords) {
       hoveredRef.current = null;
+      draw();
       return;
     }
-    const idx = engineRef.current
+    const idx = engine
       .getState()
       .towers.findIndex((t) => t.x === coords.x && t.y === coords.y);
     hoveredRef.current = idx >= 0 ? idx : null;
+    draw();
   };
 
   const handleCanvasLeave = () => {
     hoveredRef.current = null;
+    draw();
   };
 
   const sellTower = (index: number) => {
-    const result = engineRef.current.dispatch({ type: "sell-tower", index });
+    const result = engine.dispatch({ type: "sell-tower", index });
     if (!result.ok && result.toast) showToast(result.toast);
     setSelected(null);
     syncUiState();
@@ -288,7 +279,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     e.preventDefault();
     const coords = getCanvasCell(e.clientX, e.clientY);
     if (!coords) return;
-    const idx = engineRef.current
+    const idx = engine
       .getState()
       .towers.findIndex(
         (tower) => tower.x === coords.x && tower.y === coords.y,
@@ -311,6 +302,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
       if (e.key === "ArrowRight")
         next.x = clamp(current.x + 1, 0, uiState.gridSize - 1);
       cursorRef.current = next;
+      draw();
       return;
     }
 
@@ -318,14 +310,14 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
       e.preventDefault();
       const current = cursorRef.current;
       if (uiState.editing) {
-        const result = engineRef.current.dispatch({
+        const result = engine.dispatch({
           type: "add-path-cell",
           cell: current,
         });
         if (!result.ok && result.toast) showToast(result.toast);
         syncUiState();
       } else {
-        const existing = engineRef.current
+        const existing = engine
           .getState()
           .towers.findIndex(
             (tower) => tower.x === current.x && tower.y === current.y,
@@ -342,7 +334,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       if (uiState.editing) {
-        const result = engineRef.current.dispatch({ type: "undo-path-cell" });
+        const result = engine.dispatch({ type: "undo-path-cell" });
         if (!result.ok && result.toast) showToast(result.toast);
         syncUiState();
       } else if (selectedRef.current !== null) {
@@ -359,10 +351,10 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
 
     if (e.key.toLowerCase() === "t" && selectedRef.current !== null) {
       e.preventDefault();
-      const tower = engineRef.current.getState().towers[selectedRef.current];
+      const tower = engine.getState().towers[selectedRef.current];
       if (!tower) return;
       const targeting = getNextTargetingMode(tower.targeting);
-      engineRef.current.dispatch({
+      engine.dispatch({
         type: "set-tower-targeting",
         index: selectedRef.current,
         targeting,
@@ -371,16 +363,11 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
       showToast(`Targeting: ${TARGETING_LABELS[targeting].toUpperCase()}`);
       return;
     }
-
-    if (e.key.toLowerCase() === "p") {
-      e.preventDefault();
-      setManualPaused((p) => !p);
-    }
   };
 
   const addWave = () => {
     const waves = [...uiState.waveConfig, []];
-    engineRef.current.dispatch({ type: "set-wave-config", waves });
+    engine.dispatch({ type: "set-wave-config", waves });
     syncUiState();
   };
 
@@ -390,85 +377,85 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   ) => {
     const waves = uiState.waveConfig.map((wave) => [...wave]);
     waves[index].push(type);
-    engineRef.current.dispatch({ type: "set-wave-config", waves });
+    engine.dispatch({ type: "set-wave-config", waves });
     syncUiState();
   };
 
   const importWaves = () => {
     try {
-      const data = JSON.parse(waveJson) as (keyof typeof ENEMY_TYPES)[][];
-      if (Array.isArray(data)) {
-        engineRef.current.dispatch({ type: "set-wave-config", waves: data });
-        syncUiState();
+      const data = JSON.parse(waveJson);
+      const result = engine.dispatch({ type: "set-wave-config", waves: data });
+      if (!result.ok) {
+        showToast(result.toast || "Invalid wave configuration.");
+        return;
       }
+      syncUiState();
+      showToast("Waves imported.");
     } catch {
       showToast("Invalid wave JSON.");
     }
   };
 
-  const exportWaves = () => {
-    const json = JSON.stringify(uiState.waveConfig, null, 2);
-    setWaveJson(json);
-    navigator.clipboard?.writeText(json).catch(() => {});
-    showToast("Wave JSON copied to clipboard.");
+  const exportWaves = async () => {
+    setWaveJson(waveConfigJson);
+    try {
+      await navigator.clipboard.writeText(waveConfigJson);
+      showToast("Wave JSON copied to clipboard.");
+    } catch {
+      showToast("Copy the wave JSON manually from the editor.");
+    }
   };
 
   const resetRun = () => {
-    engineRef.current.dispatch({ type: "reset-run" });
-    setManualPaused(false);
+    engine.dispatch({ type: "reset-run" });
     setSelected(null);
     syncUiState();
   };
 
   const startRun = () => {
-    const { route, routeError } = engineRef.current.getState();
+    const { route, routeError } = engine.getState();
     if (routeError || route.length < 2) {
       showToast("Finish a valid route before launching waves.");
       return;
     }
-    engineRef.current.dispatch({ type: "set-editing", editing: false });
-    engineRef.current.dispatch({ type: "reset-run" });
-    const result = engineRef.current.dispatch({ type: "start-run" });
+    const result = engine.dispatch({ type: "start-run" });
     if (!result.ok && result.toast) {
       showToast(result.toast);
-      engineRef.current.dispatch({ type: "set-editing", editing: true });
+      return;
     }
-    setManualPaused(false);
     syncUiState();
   };
 
   const returnToBuild = () => {
-    engineRef.current.dispatch({ type: "reset-run" });
-    engineRef.current.dispatch({ type: "set-editing", editing: true });
-    setManualPaused(false);
+    engine.dispatch({ type: "reset-run" });
+    engine.dispatch({ type: "set-editing", editing: true });
     setSelected(null);
     syncUiState();
   };
 
   const clearRoute = () => {
-    engineRef.current.dispatch({ type: "reset-run" });
-    engineRef.current.dispatch({ type: "clear-path-cells" });
-    engineRef.current.dispatch({ type: "set-editing", editing: true });
-    setManualPaused(false);
+    engine.dispatch({ type: "reset-run" });
+    engine.dispatch({ type: "clear-path-cells" });
+    engine.dispatch({ type: "set-editing", editing: true });
     setSelected(null);
     syncUiState();
   };
 
   const clearTowers = () => {
-    engineRef.current.dispatch({ type: "clear-towers" });
+    engine.dispatch({ type: "clear-towers" });
     setSelected(null);
     syncUiState();
   };
 
   const undoRoute = () => {
-    const result = engineRef.current.dispatch({ type: "undo-path-cell" });
+    const result = engine.dispatch({ type: "undo-path-cell" });
     if (!result.ok && result.toast) showToast(result.toast);
     syncUiState();
   };
 
   const upgrade = (type: "range" | "damage") => {
     if (selectedRef.current === null) return;
-    const result = engineRef.current.dispatch({
+    const result = engine.dispatch({
       type: "upgrade-tower",
       index: selectedRef.current,
       upgrade: type,
@@ -477,29 +464,33 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
     syncUiState();
   };
 
-  useGameLoop((delta) => {
-    const dt = clamp(delta, 0, 0.05);
-    if (!pausedRef.current) {
-      engineRef.current.tick(dt);
-    }
-
+  const inProgress = uiState.runStatus === "running" || uiState.runStatus === "countdown";
+  const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (canvas && ctx) {
-      rendererRef.current.render(ctx, engineRef.current.getState(), {
+      renderer.render(ctx, engine.getState(), {
         hoveredIndex: hoveredRef.current,
         selectedIndex: selectedRef.current,
         cursor: cursorRef.current,
         showCursor: canvasFocusedRef.current,
       });
     }
+  }, [engine, renderer]);
 
+  useEffect(() => {
+    if (isFocused && !layoutPaused) draw();
+  }, [draw, isFocused, layoutPaused, selected, uiState]);
+
+  useGameLoop((delta) => {
+    engine.tick(delta);
+    draw();
     uiUpdateRef.current += delta;
-    if (uiUpdateRef.current >= 0.25) {
+    if (uiUpdateRef.current >= 0.25 || engine.getState().runStatus !== uiState.runStatus) {
       uiUpdateRef.current = 0;
       syncUiState();
     }
-  });
+  }, isFocused && !layoutPaused && inProgress, 60);
 
   const selectedTower = useMemo(
     () => (selected !== null ? uiState.towers[selected] : null),
@@ -546,14 +537,17 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   return (
     <GameLayout
       gameId="tower-defense"
-      onPauseChange={(paused) => setLayoutPaused(paused)}
+      onPauseChange={setLayoutPaused}
+      pauseHotkeys={["p"]}
       isFocused={isFocused}
     >
       <div className="p-3 text-[color:var(--kali-text)]">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-          <div className="flex flex-1 flex-col items-center gap-3">
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="flex min-w-0 grow basis-72 flex-col items-center gap-3">
             <div className="relative w-full max-w-[420px]">
               <canvas
+                width={420}
+                height={420}
                 ref={canvasRef}
                 className="h-auto w-full rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] shadow-inner focus:outline-none focus:ring-2 focus:ring-[color:var(--color-primary)]"
                 aria-label="Tower defense map canvas"
@@ -565,13 +559,15 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                 onKeyDown={handleKeyDown}
                 onFocus={() => {
                   canvasFocusedRef.current = true;
+                  draw();
                 }}
                 onBlur={() => {
                   canvasFocusedRef.current = false;
+                  draw();
                 }}
                 tabIndex={0}
               />
-              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-2 text-[0.7rem] sm:text-xs">
+              <div className="flex flex-col gap-1 pt-1 text-[0.7rem] sm:text-xs">
                 <div className="flex justify-between gap-2">
                   <div
                     className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 px-2 py-1 font-medium uppercase tracking-wide text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur"
@@ -682,13 +678,13 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                 type="button"
                 className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)] disabled:cursor-not-allowed disabled:opacity-40"
                 onClick={() => {
-                  engineRef.current.dispatch({
+                  engine.dispatch({
                     type: "set-editing",
                     editing: !uiState.editing,
                   });
                   syncUiState();
                 }}
-                disabled={uiState.runStatus === "running" || uiState.countdown !== null}
+                disabled={inProgress}
               >
                 {uiState.editing ? "Finish Editing" : "Edit Route"}
               </button>
@@ -696,16 +692,9 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                 type="button"
                 className="rounded-md border border-[color:var(--kali-border)] bg-kali-severity-high px-3 py-1 font-semibold text-white transition enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                 onClick={startRun}
-                disabled={!routeValid || uiState.runStatus === "running" || uiState.countdown !== null}
+                disabled={!routeValid || inProgress}
               >
                 Start Waves
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                onClick={() => setManualPaused((p) => !p)}
-              >
-                {manualPaused || layoutPaused ? "Resume" : "Pause"}
               </button>
               <button
                 type="button"
@@ -718,13 +707,14 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                 type="button"
                 className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
                 onClick={undoRoute}
-                disabled={!uiState.pathCells.length}
+                disabled={inProgress || !uiState.pathCells.length}
               >
                 Undo Route
               </button>
               <button
                 type="button"
                 className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
+                disabled={inProgress}
                 onClick={clearRoute}
               >
                 Clear Route
@@ -746,13 +736,14 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
               <button
                 type="button"
                 className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
+                disabled={inProgress}
                 onClick={importWaves}
               >
                 Import Waves
               </button>
             </div>
           </div>
-          <aside className="w-full rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/90 p-3 text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur lg:max-w-xs">
+          <aside className="w-full rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/90 p-3 text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur min-w-0 grow basis-64">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-90">
               Quick Play
             </h2>
@@ -817,6 +808,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                         key={t}
                         type="button"
                         className="rounded border border-[color:var(--kali-border)]/60 bg-[color:var(--kali-panel-highlight)] px-2 py-1 font-semibold uppercase tracking-wide text-[color:var(--color-primary)] transition hover:bg-[color:color-mix(in_srgb,var(--color-primary)_25%,var(--kali-panel))]"
+                        disabled={inProgress}
                         onClick={() => addEnemyToWave(i, t)}
                       >
                         +{t}
@@ -829,6 +821,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
             <button
               type="button"
               className="mt-3 w-full rounded-md border border-dashed border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/80 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
+              disabled={inProgress}
               onClick={addWave}
             >
               Add Wave
@@ -848,7 +841,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
               step={0.1}
               value={uiState.spawnInterval}
               onChange={(e) => {
-                engineRef.current.dispatch({
+                engine.dispatch({
                   type: "set-spawn-interval",
                   value: Number(e.target.value),
                 });
@@ -890,9 +883,10 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                               ? "border-[color:var(--color-primary)] bg-[color:color-mix(in_srgb,var(--color-primary)_25%,var(--kali-panel))] text-[color:var(--color-primary)]"
                               : "border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] text-[color:var(--kali-text)] hover:bg-[color:var(--kali-panel)]"
                           }`}
+                          aria-pressed={selectedTower.targeting === mode}
                           onClick={() => {
                             if (selectedRef.current === null) return;
-                            engineRef.current.dispatch({
+                            engine.dispatch({
                               type: "set-tower-targeting",
                               index: selectedRef.current,
                               targeting: mode,
