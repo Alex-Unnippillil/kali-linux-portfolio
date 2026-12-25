@@ -1,4 +1,5 @@
-import commonWords from '../components/apps/wordle_words.json';
+import commonWords from '../components/apps/wordle_common.json';
+import legacyWords from '../components/apps/wordle_words.json';
 import altWords from '../components/apps/wordle_words_alt.json';
 import animalWords from '../components/apps/wordle_words_animals.json';
 import fruitWords from '../components/apps/wordle_words_fruits.json';
@@ -11,7 +12,7 @@ import { getDailySeed } from './dailyChallenge';
 export type DictName = 'common' | 'alt' | 'animals' | 'fruits';
 
 const dictionaries: Record<DictName, string[]> = {
-  common: commonWords as string[],
+  common: [...new Set([...commonWords, ...legacyWords, ...altWords, ...animalWords, ...fruitWords])],
   alt: altWords as string[],
   animals: animalWords as string[],
   fruits: fruitWords as string[],
@@ -29,7 +30,11 @@ export function getWordOfTheDay(
   dict: DictName = 'common',
   date: Date = new Date()
 ): string {
-  const wordList = dictionaries[dict];
+  // Preserve answers for already played UTC dates. Keep uncommon legacy
+  // guesses valid, but draw new daily answers from the everyday vocabulary.
+  const wordList = dict === 'common'
+    ? (date.toISOString().slice(0, 10) <= '2026-12-25' ? legacyWords : commonWords)
+    : dictionaries[dict];
   const seed = getDailySeed(`wordle-${dict}`, date);
   return wordList[hash(seed) % wordList.length];
 }

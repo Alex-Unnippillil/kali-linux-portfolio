@@ -938,6 +938,7 @@
     "components/apps/wireshark/utils.js",
     "components/apps/word-search.js",
     "components/apps/wordle.js",
+    "components/apps/wordle_common.json",
     "components/apps/wordle_words.json",
     "components/apps/wordle_words_alt.json",
     "components/apps/wordle_words_animals.json",

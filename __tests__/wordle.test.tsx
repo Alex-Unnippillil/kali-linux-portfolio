@@ -28,6 +28,27 @@ describe('Wordle', () => {
     expect(screen.getByPlaceholderText('Guess')).toHaveValue('D');
   });
 
+  test('common accepts ordinary guesses outside the old A-only sample', () => {
+    render(<Wordle />);
+    const input = screen.getByPlaceholderText('Guess');
+    fireEvent.change(input, { target: { value: 'APPLE' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(screen.queryByText('Word not in dictionary.')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('wordle-guesses-common-2024-01-01')!)[0].guess).toBe('APPLE');
+  });
+
+  test('new daily puzzles span the alphabet and always accept the chosen word', () => {
+    const { dictionaries } = require('../utils/wordle');
+    const answers = Array.from({ length: 90 }, (_, day) =>
+      getWordOfTheDay('common', new Date(Date.UTC(2027, 0, day + 1)))
+    );
+    expect(new Set(answers.map(word => word[0])).size).toBeGreaterThan(12);
+    for (const answer of answers) {
+      expect(answer).toMatch(/^[A-Z]{5}$/);
+      expect(dictionaries.common).toContain(answer);
+    }
+  });
+
   test('solves puzzle and shares result', async () => {
     render(<Wordle />);
     const solution = getWordOfTheDay(
