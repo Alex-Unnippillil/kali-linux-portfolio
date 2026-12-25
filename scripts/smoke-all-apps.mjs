@@ -2,6 +2,7 @@ import { chromium, firefox, webkit, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openSmokePage } from './smoke-page.mjs';
 
 const baseURL = process.env.BASE_URL || 'http://localhost:3000';
 const directory = fileURLToPath(new URL('../pages/apps/', import.meta.url));
@@ -16,29 +17,33 @@ const results = [];
 // previous app's cached navigation (Firefox 304) or restore another window's
 // data. Keep the cold-start HTTP assertion and close the context with the page.
 async function check(engine, browser, route, run) {
-  const page = await engine.newPage({ baseURL, viewport: { width: 1366, height: 768 } });
-  page.setDefaultTimeout(15000);
+  let page;
   const errors = new Set();
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.add(msg.text());
-  });
-  page.on('pageerror', (err) => errors.add(err.message));
-  page.on('response', (res) => {
-    if (res.status() >= 400) errors.add(`HTTP ${res.status()} ${res.url()}`);
-  });
   try {
+    page = await openSmokePage(engine, { baseURL, viewport: { width: 1366, height: 768 } });
+    page.setDefaultTimeout(15000);
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const source = msg.location().url?.split(/[?#]/)[0];
+      errors.add(source ? `${msg.text()} (${source})` : msg.text());
+    });
+    page.on('pageerror', (err) => errors.add(err.message));
+    page.on('response', (res) => {
+      if (res.status() >= 400) errors.add(`HTTP ${res.status()} ${res.url().split(/[?#]/)[0]}`);
+    });
     const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
     if (!response?.ok()) throw new Error(`HTTP ${response?.status() ?? 'no response'}`);
     await run(page);
     await expect(page.getByText(/Something went wrong\.|^Unable to load /)).toHaveCount(0);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.waitForFunction(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
   } catch (error) {
     errors.add(error.message);
   } finally {
     const error = [...errors].join('\n');
     results.push({ browser, route, error });
     console[error ? 'error' : 'log'](`[${browser}] ${route} ${error || 'OK'}`);
-    await page.close();
+    await page?.close();
   }
 }
 
