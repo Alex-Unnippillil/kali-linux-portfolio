@@ -1,95 +1,19 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  convertUnit,
-  getDefaultPrecision,
-  getUnitDefinition,
-  isValueWithinRange,
-  listUnits,
-} from './units';
+import React, { useState } from 'react';
+import { getUnitDefinition, listUnits } from './units';
+import useConversion from './useConversion';
 
 const TemperatureConverter = () => {
   const category = 'temperature';
   const units = listUnits(category);
   const [fromUnit, setFromUnit] = useState(units[0]);
   const [toUnit, setToUnit] = useState(units[1]);
-  const [leftVal, setLeftVal] = useState('');
-  const [rightVal, setRightVal] = useState('');
-  const [error, setError] = useState('');
-
-  const withinRange = (unit, val) => isValueWithinRange(category, unit, val);
-
-  const convertLeftToRight = useCallback((val) => {
-    if (val === '' || isNaN(parseFloat(val))) {
-      setRightVal('');
-      setError('');
-      return;
-    }
-    const num = parseFloat(val);
-    if (!withinRange(fromUnit, num)) {
-      setError(`Value out of range for ${fromUnit}`);
-      setRightVal('');
-      return;
-    }
-    const converted = convertUnit(category, fromUnit, toUnit, num);
-    const precision = getDefaultPrecision(category, toUnit);
-    setRightVal(Number(converted.toFixed(precision)).toString());
-    setError('');
-  }, [fromUnit, toUnit]);
-
-  const convertRightToLeft = useCallback((val) => {
-    if (val === '' || isNaN(parseFloat(val))) {
-      setLeftVal('');
-      setError('');
-      return;
-    }
-    const num = parseFloat(val);
-    if (!withinRange(toUnit, num)) {
-      setError(`Value out of range for ${toUnit}`);
-      setLeftVal('');
-      return;
-    }
-    const converted = convertUnit(category, toUnit, fromUnit, num);
-    const precision = getDefaultPrecision(category, fromUnit);
-    setLeftVal(Number(converted.toFixed(precision)).toString());
-    setError('');
-  }, [fromUnit, toUnit]);
-
-  const handleLeftChange = (e) => {
-    const val = e.target.value;
-    setLeftVal(val);
-    convertLeftToRight(val);
-  };
-
-  const handleRightChange = (e) => {
-    const val = e.target.value;
-    setRightVal(val);
-    convertRightToLeft(val);
-  };
-
-  useEffect(() => {
-    if (leftVal !== '') {
-      convertLeftToRight(leftVal);
-    } else if (rightVal !== '') {
-      convertRightToLeft(rightVal);
-    }
-  }, [fromUnit, toUnit, leftVal, rightVal, convertLeftToRight, convertRightToLeft]);
+  const { leftVal, rightVal, error, format, handleLeftChange, handleRightChange, swapSource } =
+    useConversion(category, fromUnit, toUnit);
 
   const swapUnits = () => {
     setFromUnit(toUnit);
     setToUnit(fromUnit);
-    setLeftVal(rightVal);
-    setRightVal(leftVal);
-    setError('');
-  };
-
-  const format = (value, unit) => {
-    const def = getUnitDefinition(category, unit);
-    return new Intl.NumberFormat(undefined, {
-      style: 'unit',
-      unit,
-      unitDisplay: 'long',
-      maximumFractionDigits: def?.precision ?? getDefaultPrecision(category, unit),
-    }).format(Number(value));
+    swapSource();
   };
 
   return (
@@ -100,7 +24,7 @@ const TemperatureConverter = () => {
           <label className="flex flex-col">
             Value
             <input
-              className="text-black p-1 rounded"
+              className="min-w-0 w-full bg-white text-black p-1 rounded"
               type="number"
               value={leftVal}
               onChange={handleLeftChange}
@@ -110,7 +34,7 @@ const TemperatureConverter = () => {
           <label className="flex flex-col mt-2">
             From
             <select
-              className="text-black p-1 rounded"
+              className="min-w-0 w-full bg-white text-black p-1 rounded"
               value={fromUnit}
               onChange={(e) => setFromUnit(e.target.value)}
             >
@@ -129,7 +53,7 @@ const TemperatureConverter = () => {
           <label className="flex flex-col">
             Value
             <input
-              className="text-black p-1 rounded"
+              className="min-w-0 w-full bg-white text-black p-1 rounded"
               type="number"
               value={rightVal}
               onChange={handleRightChange}
@@ -139,7 +63,7 @@ const TemperatureConverter = () => {
           <label className="flex flex-col mt-2">
             To
             <select
-              className="text-black p-1 rounded"
+              className="min-w-0 w-full bg-white text-black p-1 rounded"
               value={toUnit}
               onChange={(e) => setToUnit(e.target.value)}
             >

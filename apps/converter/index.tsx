@@ -59,6 +59,7 @@ export default function Converter() {
   const [toUnit, setToUnit] = useState("");
   const [fromValue, setFromValue] = useState("");
   const [toValue, setToValue] = useState("");
+  const source = useRef<'from' | 'to'>('from');
   const [focused, setFocused] = useState<"from" | "to" | null>(null);
   const [notation, setNotation] = useState<Notation>("fixed");
   const [trailingZeros, setTrailingZeros] = useState(false);
@@ -86,16 +87,19 @@ export default function Converter() {
     "border border-[color:color-mix(in_srgb,var(--kali-border)_70%,transparent)] bg-[var(--kali-panel)] text-[color:color-mix(in_srgb,var(--kali-text)_82%,transparent)] hover:bg-[color-mix(in_srgb,var(--kali-panel)_92%,transparent)] hover:text-[color:var(--kali-text)]";
 
   useEffect(() => {
-    const saved = localStorage.getItem(HISTORY_KEY);
-    if (saved) {
-      try {
-        setHistory(JSON.parse(saved));
-      } catch {
-        /* ignore bad data */
+    try {
+      const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+      if (Array.isArray(saved)) {
+        setHistory(saved.filter((entry) => entry && ['fromValue', 'toValue', 'fromUnit', 'toUnit'].every(
+          (key) => typeof entry[key] === 'string',
+        )).slice(0, 10));
       }
+    } catch {
+      setStorageError('Saved history is unavailable.');
     }
   }, []);
 
+  const [storageError, setStorageError] = useState('');
   useEffect(() => {
     const load = async () => {
       const [currency, length, weight] = await Promise.all([
@@ -123,50 +127,35 @@ export default function Converter() {
     setToValue("");
   }, [active, rates]);
 
-  const addHistory = (
-    fromVal: string,
-    fromU: string,
-    toVal: string,
-    toU: string,
-  ) =>
-    setHistory((h) => {
-      const newHistory = [
-        { fromValue: fromVal, fromUnit: fromU, toValue: toVal, toUnit: toU },
-        ...h,
-      ].slice(0, 10);
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory));
-      return newHistory;
-    });
-
-  const convertFrom = (val: string) => {
-    setFromValue(val);
-    const n = parseFloat(val);
-    if (isNaN(n)) {
-      setToValue("");
-      return;
-    }
-    const data = rates[active as Domain];
-    const result = (n * data[toUnit]) / data[fromUnit];
-    const out = result.toString();
-    setToValue(out);
-    addHistory(val, fromUnit, out, toUnit);
-  };
-
-  const convertTo = (val: string) => {
-    setToValue(val);
-    const n = parseFloat(val);
-    if (isNaN(n)) {
-      setFromValue("");
-      return;
-    }
+  const convert = (val: string, side: 'from' | 'to', from = fromUnit, to = toUnit) => {
+    source.current = side;
+    const reverse = side === 'to';
     const data = rates[active];
-    const result = (n * data[fromUnit]) / data[toUnit];
-    const out = result.toString();
-    setFromValue(out);
-    addHistory(out, fromUnit, val, toUnit);
+    // Currency is quoted per dollar. Physical rates are base units per named unit.
+    const ratio = active === 'currency' ? data[to] / data[from] : data[from] / data[to];
+    const result = reverse ? Number(val) / ratio : Number(val) * ratio;
+    const output = val && Number.isFinite(result) ? String(result) : '';
+    const values = {
+      fromUnit: from,
+      toUnit: to,
+      fromValue: reverse ? output : val,
+      toValue: reverse ? val : output,
+    };
+    setFromValue(values.fromValue);
+    setToValue(values.toValue);
+    if (!output) return;
+    const next = [values, ...history].slice(0, 10);
+    setHistory(next);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      setStorageError('');
+    } catch {
+      setStorageError('History is available for this session only.');
+    }
   };
 
   const swap = () => {
+    source.current = source.current === 'from' ? 'to' : 'from';
     setFromUnit(toUnit);
     setToUnit(fromUnit);
     setFromValue(toValue);
@@ -187,6 +176,8 @@ export default function Converter() {
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-ub-cool-grey p-4 text-[color:var(--kali-text)]">
       <h2 className="mb-4 text-xl font-semibold">Converter</h2>
+      {storageError && <p role="status">{storageError}</p>}
+      {active === 'currency' && <p className="mb-3 text-sm">Sample rates for offline conversions.</p>}
       <section className={`${cardClass} mb-4 p-2`}>
         <div
           role="tablist"
@@ -300,7 +291,7 @@ export default function Converter() {
                   value={fromValue}
                   onFocus={() => setFocused("from")}
                   onBlur={() => setFocused(null)}
-                  onChange={(e) => convertFrom(e.target.value)}
+                  onChange={(e) => convert(e.target.value, 'from')}
                   aria-label="from value"
                 />
               </div>
@@ -310,10 +301,11 @@ export default function Converter() {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   className="min-w-[7rem] flex-1 rounded-md border border-[color:color-mix(in_srgb,var(--kali-border)_75%,transparent)] bg-[var(--kali-panel)] px-2 py-1 text-[color:var(--kali-text)] focus:border-kali-focus focus:outline-none focus:ring-2 focus:ring-kali-focus/70"
+                  aria-label="From unit"
                   value={fromUnit}
                   onChange={(e) => {
                     setFromUnit(e.target.value);
-                    if (fromValue) convertFrom(fromValue);
+                    convert(source.current === 'from' ? fromValue : toValue, source.current, e.target.value, toUnit);
                   }}
                 >
                   {units.map((u) => (
@@ -352,7 +344,7 @@ export default function Converter() {
                   value={toValue}
                   onFocus={() => setFocused("to")}
                   onBlur={() => setFocused(null)}
-                  onChange={(e) => convertTo(e.target.value)}
+                  onChange={(e) => convert(e.target.value, 'to')}
                   aria-label="to value"
                 />
               </div>
@@ -362,10 +354,11 @@ export default function Converter() {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   className="min-w-[7rem] flex-1 rounded-md border border-[color:color-mix(in_srgb,var(--kali-border)_75%,transparent)] bg-[var(--kali-panel)] px-2 py-1 text-[color:var(--kali-text)] focus:border-kali-focus focus:outline-none focus:ring-2 focus:ring-kali-focus/70"
+                  aria-label="To unit"
                   value={toUnit}
                   onChange={(e) => {
                     setToUnit(e.target.value);
-                    if (toValue) convertTo(toValue);
+                    convert(source.current === 'from' ? fromValue : toValue, source.current, fromUnit, e.target.value);
                   }}
                 >
                   {units.map((u) => (
