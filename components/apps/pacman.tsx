@@ -8,6 +8,8 @@ import React, {
   useState,
 } from 'react';
 import GameLayout from './GameLayout';
+import styles from './maze.module.css';
+import levelPack from '../../public/pacman-levels.json';
 import { useGameLoop, useLeaderboard, VirtualPad } from './Games/common';
 import useGameInput from '../../hooks/useGameInput';
 import useCanvasResize from '../../hooks/useCanvasResize';
@@ -85,6 +87,13 @@ const DEFAULT_LEVEL: LevelDefinition = {
   fruitTimes: [10, 30],
 };
 
+// Ship this small level pack in the lazy game chunk so a late request cannot
+// reset a board after the first move or leave a blank level picker offline.
+const data: unknown = levelPack;
+const levels: LevelDefinition[] = validateLevelsPayload(data) && data.levels.length
+  ? data.levels.map(sanitizeLevel)
+  : [DEFAULT_LEVEL];
+
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
@@ -98,7 +107,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
   const { playTone, muted, setMuted } = useGameAudio();
   const { scores: localScores, addScore } = useLeaderboard('pacman', 10);
 
-  const [levels, setLevels] = useState<LevelDefinition[]>([DEFAULT_LEVEL]);
+  const swipeStart = useRef<{ x: number; y: number; id: number } | null>(null);
   const [activeLevelIndex, setActiveLevelIndex] = useState(0);
   const [customLevel, setCustomLevel] = useState<LevelDefinition | null>(null);
   const [levelSearch, setLevelSearch] = useState('');
@@ -177,7 +186,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       TILE_SIZE,
   );
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const pauseRequestedRef = useRef(false);
+  const startHeld = useRef(false);
   const padConnectedRef = useRef(false);
 
   const activeLevel = customLevel ?? levels[activeLevelIndex] ?? DEFAULT_LEVEL;
@@ -190,7 +199,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       const label = level.name || `Level ${index + 1}`;
       return label.toLowerCase().includes(query);
     });
-  }, [levels, levelSearch, classicOnly]);
+  }, [levelSearch, classicOnly]);
 
   const options = useMemo<EngineOptions>(() => {
     const preset = DIFFICULTY_PRESETS[difficulty] ?? DIFFICULTY_PRESETS.classic;
@@ -229,8 +238,8 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
           mode: state.mode,
           status: state.status,
           powerMode: state.powerMode,
-          speedTimer: state.speedTimer,
-          shieldTimer: state.shieldTimer,
+          speedTimer: Math.ceil(state.speedTimer),
+          shieldTimer: Math.ceil(state.shieldTimer),
         };
         if (
           prev.score === next.score &&
@@ -251,7 +260,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
   );
 
   const initLevel = useCallback(
-    (level: LevelDefinition, index = 0, isCustom = false) => {
+    (level: LevelDefinition, index = 0, isCustom = false, completed?: GameState) => {
       const normalized = sanitizeLevel(level);
       if (isCustom) {
         setCustomLevel(normalized);
@@ -264,53 +273,50 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       stateRef.current = createInitialState(normalized, {
         ...engineOptions,
         levelIndex: index,
-      });
+      }, completed);
+      directionRef.current = null;
+      syncUi(stateRef.current);
       accumulatorRef.current = 0;
       lastFrameRef.current = 0;
       setStatusMessage('');
       setAnnouncement('');
-      setStarted(false);
-      setPaused(false);
+      setStarted(Boolean(completed));
     },
-    [],
+    [syncUi],
   );
 
   const resetGame = useCallback(() => {
     stateRef.current = createInitialState(activeLevel, options);
+    directionRef.current = null;
+    syncUi(stateRef.current);
     accumulatorRef.current = 0;
     lastFrameRef.current = 0;
     setStatusMessage('');
     setAnnouncement('');
-    setPaused(false);
+    setShowEditor(false);
     setShowNameModal(false);
     setPlayerName('');
     setStarted(true);
-  }, [activeLevel, options]);
+  }, [activeLevel, options, syncUi]);
 
-  const advanceLevel = useCallback(() => {
-    if (classicOnly) {
-      resetGame();
-      return;
-    }
-    if (randomLevels) {
-      const nextIndex = Math.floor(Math.random() * levels.length);
-      initLevel(levels[nextIndex], nextIndex);
-      return;
-    }
-    const nextIndex = (activeLevelIndex + 1) % levels.length;
-    initLevel(levels[nextIndex], nextIndex);
-  }, [
-    classicOnly,
-    randomLevels,
-    levels,
-    activeLevelIndex,
-    initLevel,
-    resetGame,
-  ]);
+  useEffect(() => {
+    if (uiState.status !== 'complete' || !isFocused || paused || showEditor || !started) return;
+    const completed = stateRef.current;
+    if (!completed) return;
+    const timer = window.setTimeout(() => {
+      if (stateRef.current !== completed) return;
+      const next = classicOnly ? 0 : randomLevels
+        ? Math.floor(Math.random() * levels.length)
+        : (activeLevelIndex + 1) % levels.length;
+      initLevel(levels[next], next, false, completed);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [uiState.status, isFocused, paused, showEditor, started, classicOnly, randomLevels, activeLevelIndex, initLevel]);
 
   const setBufferedDirection = useCallback(
     (dir: Direction) => {
       directionRef.current = dir;
+      setStarted(true);
     },
     [],
   );
@@ -318,7 +324,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
   useGameInput({
     game: 'pacman',
     actions: ['left', 'right', 'down', 'up', 'action'],
-    isFocused,
+    isFocused: isFocused && !paused && !showEditor && !showNameModal,
     onInput: ({ action, type }) => {
       if (type !== 'keydown' || paused) return;
       if (action === 'action' && uiState.status === 'gameover') {
@@ -342,12 +348,14 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
     }
     if (!gamepad.connected && padConnectedRef.current) {
       padConnectedRef.current = false;
-      pauseRequestedRef.current = true;
+      if (isFocused && !paused && started && !showEditor && !showNameModal) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      }
     }
-  }, [gamepad.connected]);
+  }, [gamepad.connected, isFocused, paused, started, showEditor, showNameModal]);
 
   useEffect(() => {
-    if (!isFocused || paused || !gamepad.connected) return;
+    if (!isFocused || paused || !gamepad.connected || showEditor || showNameModal) return;
     const [ax, ay] = gamepad.axes;
     const dirThreshold = 0.5;
     if (Math.abs(ax) > Math.abs(ay) && Math.abs(ax) > dirThreshold) {
@@ -356,20 +364,20 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       setBufferedDirection({ x: 0, y: Math.sign(ay) });
     }
     const buttons = gamepad.buttons || [];
+    const pressed = buttons[0] > 0.5;
+    if (pressed && !startHeld.current) {
+      if (uiState.status === 'gameover') resetGame();
+      else setStarted(true);
+    }
+    startHeld.current = pressed;
     if (buttons[12] > 0.5) setBufferedDirection({ x: 0, y: -1 });
     if (buttons[13] > 0.5) setBufferedDirection({ x: 0, y: 1 });
     if (buttons[14] > 0.5) setBufferedDirection({ x: -1, y: 0 });
     if (buttons[15] > 0.5) setBufferedDirection({ x: 1, y: 0 });
-  }, [gamepad, setBufferedDirection, isFocused, paused]);
+  }, [gamepad, setBufferedDirection, isFocused, paused, showEditor, showNameModal, resetGame, uiState.status]);
 
-  useEffect(() => {
-    setGhostSpeeds(
-      DIFFICULTY_PRESETS[difficulty]?.ghostSpeeds ??
-        DIFFICULTY_PRESETS.classic.ghostSpeeds,
-    );
-  }, [difficulty, setGhostSpeeds]);
 
-  useEffect(() => {
+useEffect(() => {
     if (!stateRef.current) {
       stateRef.current = createInitialState(activeLevel, options);
     }
@@ -395,17 +403,6 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
     };
     void load();
   }, []);
-
-  useEffect(() => {
-    fetch('/pacman-levels.json')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!validateLevelsPayload(data)) return;
-        setLevels(data.levels.map((level) => sanitizeLevel(level)));
-        initLevel(data.levels[0], 0);
-      })
-      .catch(() => {});
-  }, [initLevel]);
 
   const submitScore = useCallback(() => {
     setShowNameModal(true);
@@ -472,14 +469,10 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       if (events.levelComplete) {
         playTone?.(880, { duration: 0.2, volume: 0.5 });
         setStatusMessage('Level complete!');
-        window.setTimeout(() => {
-          advanceLevel();
-          setStarted(true);
-        }, 900);
       }
       syncUi(state);
     },
-    [advanceLevel, playTone, syncUi],
+    [playTone, syncUi],
   );
 
   const draw = useCallback(
@@ -517,38 +510,28 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       for (let y = 0; y < state.height; y += 1) {
         for (let x = 0; x < state.width; x += 1) {
           if (state.maze[y][x] === 1) {
-            ctx.fillStyle = '#0f2555';
-            ctx.strokeStyle = '#5ee7ff';
-            ctx.lineWidth = 1.8;
-            ctx.shadowColor = 'rgba(94,231,255,0.55)';
-            ctx.shadowBlur = 8;
+            // Join adjacent wall tiles into continuous lit paths.
             const px = x * TILE_SIZE;
             const py = y * TILE_SIZE;
-            const radius = 4;
-            ctx.beginPath();
-            ctx.moveTo(px + radius, py);
-            ctx.lineTo(px + TILE_SIZE - radius, py);
-            ctx.quadraticCurveTo(
-              px + TILE_SIZE,
-              py,
-              px + TILE_SIZE,
-              py + radius,
-            );
-            ctx.lineTo(px + TILE_SIZE, py + TILE_SIZE - radius);
-            ctx.quadraticCurveTo(
-              px + TILE_SIZE,
-              py + TILE_SIZE,
-              px + TILE_SIZE - radius,
-              py + TILE_SIZE,
-            );
-            ctx.lineTo(px + radius, py + TILE_SIZE);
-            ctx.quadraticCurveTo(px, py + TILE_SIZE, px, py + TILE_SIZE - radius);
-            ctx.lineTo(px, py + radius);
-            ctx.quadraticCurveTo(px, py, px + radius, py);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.shadowBlur = 0;
+            const left = state.maze[y][x - 1] === 1;
+            const right = state.maze[y][x + 1] === 1;
+            const up = state.maze[y - 1]?.[x] === 1;
+            const down = state.maze[y + 1]?.[x] === 1;
+            const wall = (inset: number, color: string) => {
+              ctx.fillStyle = color;
+              ctx.beginPath();
+              ctx.roundRect(px + (left ? 0 : inset), py + (up ? 0 : inset),
+                TILE_SIZE - (Number(!left) + Number(!right)) * inset,
+                TILE_SIZE - (Number(!up) + Number(!down)) * inset,
+                [up || left ? 0 : 4, up || right ? 0 : 4, down || right ? 0 : 4, down || left ? 0 : 4]);
+              ctx.fill();
+            };
+            wall(1, '#568bff');
+            wall(2.4, '#1b3579');
+            if (!up) {
+              ctx.fillStyle = '#7edaff';
+              ctx.fillRect(px + (left ? 0 : 4), py + 1, TILE_SIZE - (left ? 0 : 4) - (right ? 0 : 4), 1.5);
+            }
           } else if (state.maze[y][x] === 2) {
             ctx.fillStyle = '#f8fafc';
             ctx.shadowColor = 'rgba(248,250,252,0.8)';
@@ -723,6 +706,25 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
     [prefersReducedMotion],
   );
 
+  const moving = started && isFocused && !paused && !showEditor
+    && uiState.status !== 'gameover' && uiState.status !== 'complete';
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (moving || !canvas) return;
+    const paint = () => {
+      const state = stateRef.current;
+      if (state) {
+        draw(state, lastFrameRef.current);
+        syncUi(state);
+      }
+    };
+    paint();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(paint);
+    observer?.observe(canvas);
+    return () => observer?.disconnect();
+  }, [activeLevel, canvasRef, moving, draw, syncUi, uiState.status]);
+
   useGameLoop(
     (delta) => {
       if (!stateRef.current) return;
@@ -753,18 +755,8 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
       draw(stateRef.current, lastFrameRef.current);
       syncUi(stateRef.current);
     },
-    isFocused && !paused,
+    moving,
   );
-
-  useEffect(() => {
-    if (!pauseRequestedRef.current) return;
-    pauseRequestedRef.current = false;
-    if (!paused) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      }
-    }
-  }, [paused, gamepad.connected]);
 
   const handlePlayMaze = useCallback(
     (maze: number[][]) => {
@@ -778,6 +770,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
         0,
         true,
       );
+      setShowEditor(false);
       setStarted(true);
     },
     [initLevel],
@@ -791,9 +784,12 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
         </label>
         <select
           value={difficulty}
-          onChange={(e) =>
-            setDifficulty(e.target.value as keyof typeof DIFFICULTY_PRESETS)
-          }
+          aria-label="Difficulty"
+          onChange={(e) => {
+            const next = e.target.value as keyof typeof DIFFICULTY_PRESETS;
+            setDifficulty(next);
+            setGhostSpeeds(DIFFICULTY_PRESETS[next].ghostSpeeds);
+          }}
           className="mt-1 w-full rounded bg-slate-800/80 px-2 py-1"
         >
           {Object.entries(DIFFICULTY_PRESETS).map(([key, preset]) => (
@@ -817,7 +813,10 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
         <span>Classic only</span>
         <button
           type="button"
-          onClick={() => setClassicOnly(!classicOnly)}
+          onClick={() => {
+            if (!classicOnly && !started && activeLevelIndex !== 0) initLevel(levels[0]);
+            setClassicOnly(!classicOnly);
+          }}
           className="rounded bg-slate-700 px-2 py-1"
         >
           {classicOnly ? 'Enabled' : 'Off'}
@@ -841,69 +840,22 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
           setGameSpeed={setGameSpeed}
         />
       </div>
-      <button
-        type="button"
-        onClick={() => setShowEditor((s) => !s)}
-        className="w-full rounded bg-slate-700 px-2 py-1"
-      >
-        {showEditor ? 'Hide' : 'Show'} Maze Editor
-      </button>
-    </div>
-  );
-
-  const renderStartScreen = () => (
-    <div
-      className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 text-white gap-4"
-      onPointerDown={(e) => {
-        const target = e.target as HTMLElement;
-        if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) {
-          return;
-        }
-        setStarted(true);
-      }}
-      role="button"
-      aria-label="Start game"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') setStarted(true);
-      }}
-    >
-      <div className="text-lg font-semibold">Pacman</div>
-      <div className="text-sm text-slate-200">
-        Press Space or tap to start
-      </div>
-      <div className="text-xs text-slate-300">
-        Arrow keys, swipe, or gamepad to move
-      </div>
-      <div className="w-64 space-y-2">
-        <input
-          type="text"
-          aria-label="Search levels"
-          placeholder="Search levels..."
-          className="w-full rounded bg-slate-800/80 px-2 py-1 text-sm"
-          value={levelSearch}
-          onChange={(e) => setLevelSearch(e.target.value)}
-        />
-        <select
-          aria-label="Select level"
-          value={activeLevelIndex}
-          onChange={(e) => initLevel(levels[Number(e.target.value)], Number(e.target.value))}
-          className="w-full rounded bg-slate-800/80 px-2 py-1 text-sm"
-        >
-          {filteredLevels.map((level, index) => (
-            <option key={`${level.name}-${index}`} value={levels.indexOf(level)}>
-              {level.name || `Level ${index + 1}`}
-            </option>
+      <label className="block">Search levels
+        <input type="search" aria-label="Search levels" placeholder="Search levels" value={levelSearch}
+          onChange={event => setLevelSearch(event.target.value)}
+          className="mt-1 w-full rounded bg-slate-800 px-2 py-1.5" />
+      </label>
+      {filteredLevels.length === 0 ? <p>No matching levels</p> : (
+        <div className="flex flex-wrap gap-2">
+          {filteredLevels.map(level => (
+            <button type="button" key={level.name} className="rounded bg-slate-700 p-2"
+              aria-pressed={activeLevel === level}
+              onClick={() => { initLevel(level, levels.indexOf(level)); setLevelSearch(''); }}>
+              {level.name}
+            </button>
           ))}
-        </select>
-      </div>
-      <button
-        type="button"
-        onClick={() => setStarted(true)}
-        className="rounded bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900"
-      >
-        Start
-      </button>
+        </div>
+      )}
       {scoreList.length > 0 && (
         <div className="text-left text-xs">
           <div className="font-semibold">Top Scores</div>
@@ -916,6 +868,13 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
           </ol>
         </div>
       )}
+      <button
+        type="button"
+        onClick={() => setShowEditor((s) => !s)}
+        className="w-full rounded bg-slate-700 px-2 py-1"
+      >
+        {showEditor ? 'Hide' : 'Show'} Maze Editor
+      </button>
     </div>
   );
 
@@ -947,33 +906,35 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
         ) : null
       }
     >
-      <div className="relative h-full min-h-80 w-full flex flex-col bg-ub-cool-grey text-white">
-        <div className="mx-4 mt-2 rounded-md border border-blue-500/40 bg-black/70 px-3 py-2 text-[11px] uppercase tracking-[0.18em] text-yellow-300">
-          <div className="grid grid-cols-3 items-center gap-2 text-center">
-            <div>
-              <div className="text-[10px] text-slate-300">1UP</div>
-              <div className="font-bold text-lg leading-none text-yellow-200">{score.toString().padStart(6, '0')}</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-300">HIGH SCORE</div>
-              <div className="font-bold text-lg leading-none text-red-300">{highScore.toString().padStart(6, '0')}</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-300">LEVEL</div>
-              <div className="font-bold text-lg leading-none text-sky-300">{(customLevel ? 1 : activeLevelIndex + 1).toString().padStart(2, '0')}</div>
-            </div>
-          </div>
-        </div>
-        <div className="relative flex-1 w-full min-h-40 flex items-center justify-center">
+      <div className={styles.field}>
+        <div className={styles.stage}>
           <canvas
             ref={canvasRef}
             width={activeLevel.maze[0].length * TILE_SIZE}
             height={activeLevel.maze.length * TILE_SIZE}
-            className="bg-black rounded-md shadow-inner max-w-full max-h-full"
+            className="touch-none rounded-lg"
+            onPointerDown={event => {
+              if (paused || showEditor || event.button !== 0 || !isFocused) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              swipeStart.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+              if (!started) setStarted(true);
+            }}
+            onPointerCancel={() => { swipeStart.current = null; }}
+            onPointerUp={event => {
+              const anchor = swipeStart.current;
+              if (!anchor || event.pointerId !== anchor.id) return;
+              swipeStart.current = null;
+              if (!isFocused || paused || showEditor) return;
+              const dx = event.clientX - anchor.x;
+              const dy = event.clientY - anchor.y;
+              if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+              setBufferedDirection(Math.abs(dx) > Math.abs(dy)
+                ? { x: Math.sign(dx), y: 0 }
+                : { x: 0, y: Math.sign(dy) });
+            }}
             role="img"
             aria-label="Pacman playfield"
           />
-          {!started && renderStartScreen()}
           {uiState.status === 'dead' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/65 text-white gap-2">
               <div className="text-lg font-semibold text-yellow-300">Ready!</div>
@@ -988,7 +949,7 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
                 onClick={resetGame}
                 className="rounded bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900"
               >
-                Restart
+                Play again
               </button>
               <button
                 type="button"
@@ -1000,39 +961,33 @@ const Pacman: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({
             </div>
           )}
         </div>
-        <div className="mt-3 mx-3 mb-2 grid grid-cols-2 gap-2 text-xs text-slate-200 sm:grid-cols-4">
-          <div className="rounded border border-slate-600/70 bg-slate-900/70 px-2 py-1">
-            Mode: <span className="text-cyan-300">{mode === 'fright' ? 'Frightened' : mode}</span>
+        {!started && !showEditor ? (
+          <div className={styles.start}>
+            <p>{isTouch ? 'Swipe to steer' : 'Use the arrow keys to steer'}</p>
+            <select aria-label="Select level" value={customLevel ? -1 : activeLevelIndex}
+              onChange={event => {
+                const index = Number(event.target.value);
+                if (index >= 0) initLevel(levels[index], index);
+              }}>
+              {customLevel && <option value="-1">Custom</option>}
+              {(classicOnly ? levels.slice(0, 1) : levels).map((level, index) => (
+                <option key={index} value={index}>{level.name}</option>
+              ))}
+            </select>
+            <button type="button" onClick={() => setStarted(true)}>Start</button>
           </div>
-          <div className="rounded border border-slate-600/70 bg-slate-900/70 px-2 py-1">
-            Dots: <span className="text-amber-200">{pellets}</span>
-          </div>
-          <div className="rounded border border-slate-600/70 bg-slate-900/70 px-2 py-1">
-            Lives: <span className="text-yellow-300">{'● '.repeat(Math.max(0, lives)).trim() || '0'}</span>
-          </div>
-          <div className="rounded border border-slate-600/70 bg-slate-900/70 px-2 py-1">
-            {powerMode ? (
-              <>
-                Power: <span className="text-fuchsia-300">{powerMode}</span> <span className="text-slate-400">({Math.ceil(powerTimer)}s)</span>
-              </>
-            ) : (
-              <>Power: <span className="text-slate-400">none</span></>
-            )}
-          </div>
-          {statusMessage && (
-            <div className="col-span-full rounded bg-amber-500/80 px-2 py-1 text-center text-slate-900">
-              {statusMessage}
-            </div>
-          )}
-        </div>
-        {isTouch && (
-          <div className="my-2">
-            <VirtualPad onDirection={setBufferedDirection} />
+        ) : (
+          <div className={styles.meter}>
+            {statusMessage ? <strong role="status">{statusMessage}</strong> : <>
+              <span>Dots <b>{pellets}</b></span>
+              <span>Mode <b>{mode === 'fright' ? 'Frightened' : mode}</b></span>
+              {powerMode && <span>{powerMode} <b>{powerTimer}s</b></span>}
+            </>}
           </div>
         )}
-        {paused && (
-          <div className="mt-3 text-xs text-slate-300">
-            Paused - press Escape to resume
+        {!showEditor && (
+          <div className={styles.pad} data-touch={isTouch}>
+            <VirtualPad onDirection={setBufferedDirection} />
           </div>
         )}
         <div className="sr-only" aria-live="polite">

@@ -828,6 +828,7 @@
     "components/apps/kismet/sampleCapture.json",
     "components/apps/kismet/sampleClients.json",
     "components/apps/lane-runner.js",
+    "components/apps/maze.module.css",
     "components/apps/memory.js",
     "components/apps/memory_utils.js",
     "components/apps/metasploit-post.jsx",

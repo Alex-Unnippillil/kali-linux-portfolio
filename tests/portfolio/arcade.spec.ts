@@ -83,3 +83,32 @@ for (const id of ['frogger', 'tower-defense']) {
     await expect.poll(async () => field.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThan(160);
   });
 }
+
+test('maze search, board selection, swipe start and pause work in a narrow window', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const game = await enterGame(page, 'pacman');
+  const press = (name: string) => game.getByRole('button', { name, exact: true }).click();
+  const select = game.getByRole('combobox', { name: 'Select level' });
+  await expect(select.locator('option')).toHaveCount(6);
+  await press('Settings');
+  const search = game.getByRole('searchbox', { name: 'Search levels' });
+  await search.fill('zzz');
+  await expect(game.getByText('No matching levels')).toBeVisible();
+  await search.fill('lab');
+  await press('Labyrinth');
+  await press('Close settings');
+  await expect(select).toHaveValue('3');
+  await select.selectOption({ label: 'Classic' });
+  const canvas = game.getByRole('img', { name: 'Pacman playfield' });
+  const rect = (await canvas.boundingBox())!;
+  await page.mouse.move(rect.x + 20, rect.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + 110, rect.y + 50);
+  await page.mouse.up();
+  await expect(game.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+  await expect(game.getByText(/^Score: [1-9]/)).toBeVisible();
+  await press('Pause');
+  await press('Resume');
+  await press('Move down');
+  await expect(canvas).toBeInViewport();
+});

@@ -1,0 +1,48 @@
+.field {
+  container: maze / size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: radial-gradient(ellipse at center, #14295b, #090f20);
+}
+.stage { position: relative; display: grid; place-items: center; width: 100%; flex: 1; min-height: 88px; }
+.stage canvas { cursor: pointer; max-width: 100%; max-height: 100%; }
+.start, .meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  width: 100%;
+  color: #dce9ff;
+  line-height: 1.25;
+  font-size: 15px;
+  font-weight: 500;
+  background: #0f1d36;
+  border-top: 1px solid #2b4267;
+}
+.start p { color: #c5d7f1; margin-right: 10px; }
+.start select { max-width: 56%; border-radius: 8px; border: 1px solid #3b5a86; background: #162d50; padding: 8px; }
+.start button { padding: 8px 26px; font-weight: 700; color: #19213b; border-radius: 8px; background: #ffda56; }
+.start button:hover { background: #ffe989; }
+.start :is(button,select):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.meter { gap: 6px 16px; font-size: 14px; }
+.meter b { font-variant-numeric: tabular-nums; color: #77eaff; }
+.pad { display: none; margin-block: auto; padding: 6px; }
+@container maze (aspect-ratio < 1/1) {
+  .pad { display: block; padding: 8px 0 14px; }
+  .pad button { min-height: 50px; min-width: 62px; }
+  .start p { width: 100%; text-align: center; }
+}
+@container maze (height >= 540px) {
+  .pad[data-touch="true"] { display: block; }
+}
+@container maze (height < 235px) or ((width < 495px) and (aspect-ratio >= 1/1)) {
+  .start p { display: none; }
+  .start, .meter { padding-block: 4px; font-size: 13px; }
+  .start select, .start button { padding-block: 5px; }
+}

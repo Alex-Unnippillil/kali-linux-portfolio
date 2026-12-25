@@ -224,7 +224,11 @@ const targetFor = (ghost: GhostState, pac: PacState, ghosts: GhostState[]) => {
 export const createInitialState = (
   level: LevelDefinition,
   options: EngineOptions,
+  completedLevel?: GameState,
 ): GameState => {
+  // A new board resets temporary powers, timers and positions. A continuing
+  // run keeps its lives, score and the one-time bonus life entitlement.
+  const previous = completedLevel?.status === 'complete' ? completedLevel : null;
   const maze = cloneMaze(level.maze);
   const width = maze[0]?.length ?? 0;
   const height = maze.length;
@@ -242,8 +246,8 @@ export const createInitialState = (
       y: pacSpawn.y + 0.5,
       dir: { x: 0, y: 0 },
       nextDir: { x: 0, y: 0 },
-      lives: 3,
-      extraLifeAwarded: false,
+      lives: previous?.pac.lives ?? 3,
+      extraLifeAwarded: previous?.pac.extraLifeAwarded ?? false,
     },
     ghosts: ghostNames.map((name, index) => ({
       name,
@@ -257,7 +261,7 @@ export const createInitialState = (
     frightenedTimer: 0,
     frightenedCombo: 0,
     pelletsRemaining,
-    score: 0,
+    score: previous?.score ?? 0,
     levelTime: 0,
     nextFruitIndex: 0,
     fruit: {

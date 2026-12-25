@@ -179,3 +179,20 @@ describe('pacman engine', () => {
     expect(result.state.ghosts[0].dir).not.toEqual({ x: 1, y: 0 });
   });
 });
+
+it('carries points, lives and the one-time bonus across completed boards only', () => {
+  const first = createInitialState(baseLevel, baseOptions);
+  first.status = 'complete';
+  first.pac.extraLifeAwarded = true;
+  first.pac.lives = 2;
+  first.score = 12400;
+  first.shieldTimer = 4;
+  const second = createInitialState(baseLevel, baseOptions, first);
+  expect(second.score).toBe(12400);
+  expect(second.pac.lives).toBe(2);
+  expect(second.pac.extraLifeAwarded).toBe(true);
+  expect(second.shieldTimer).toBe(0);
+  expect(second.status).toBe('playing');
+  expect(createInitialState(baseLevel, baseOptions, second).score).toBe(0);
+  expect(createInitialState(baseLevel, baseOptions).pac.lives).toBe(3);
+});
