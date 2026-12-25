@@ -6,6 +6,12 @@ import DelayedTooltip from '../../components/ui/DelayedTooltip';
 import AppTooltipContent from '../../components/ui/AppTooltipContent';
 import { buildAppMetadata, loadAppRegistry } from '../../lib/appRegistry';
 
+// The desktop has no _next/data/index.json on a static host. A normal
+// document navigation also lets Next hydrate the app query before launch.
+const DesktopLink = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true'
+  ? 'a'
+  : Link;
+
 const AppsPage = () => {
   const [apps, setApps] = useState([]);
   const [failed, setFailed] = useState(false);
@@ -52,12 +58,12 @@ const AppsPage = () => {
           <h1 className="text-3xl font-semibold tracking-tight">
             Applications
           </h1>
-          <Link
+          <DesktopLink
             href="/"
             className="rounded-md px-3 py-2 text-sm font-medium text-sky-200 hover:bg-slate-800"
           >
             Back to desktop
-          </Link>
+          </DesktopLink>
         </div>
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <label htmlFor="app-search" className="sr-only">
@@ -119,10 +125,10 @@ const AppsPage = () => {
                     onMouseLeave={onMouseLeave}
                     className="flex min-w-0 flex-col items-center"
                   >
-                    <Link
+                    <DesktopLink
                       href={meta.path}
                       data-app-id={app.id}
-                      prefetch={false}
+                      {...(DesktopLink === Link ? { prefetch: false } : {})}
                       className="flex h-full w-full flex-col items-center justify-center rounded-xl border border-slate-700/70 bg-slate-800/50 px-2 py-5 text-center transition-colors hover:border-sky-400/70 hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-sky-300"
                       aria-label={app.title}
                       onFocus={onFocus}
@@ -141,7 +147,7 @@ const AppsPage = () => {
                       <span className="mt-3 max-w-full break-words text-base font-medium leading-tight">
                         {app.title}
                       </span>
-                    </Link>
+                    </DesktopLink>
                   </div>
                 )}
               </DelayedTooltip>

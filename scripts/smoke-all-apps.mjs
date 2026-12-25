@@ -1,110 +1,93 @@
-import { chromium, firefox, webkit } from 'playwright';
-import fs from 'fs';
+import { chromium, firefox, webkit, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+const baseURL = process.env.BASE_URL || 'http://localhost:3000';
+const directory = fileURLToPath(new URL('../pages/apps/', import.meta.url));
+const routes = fs.readdirSync(directory, { recursive: true })
+  .filter((file) => /\.[jt]sx?$/.test(file))
+  .map((file) => '/apps/' + file.split(path.sep).join('/').replace(/\.[jt]sx?$/, ''))
+  .map((route) => route.replace(/\/index$/, ''))
+  .sort();
+const results = [];
 
-(async () => {
-  const browsers = [
-    { name: 'chromium', type: chromium },
-    { name: 'firefox', type: firefox },
-    { name: 'webkit', type: webkit },
-  ];
+// A fresh page per case isolates application lifecycles. Capture errors until
+// the app actually mounts, including dynamic imports after the load event.
+async function check(context, browser, route, run) {
+  const page = await context.newPage();
+  const errors = new Set();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.add(msg.text());
+  });
+  page.on('pageerror', (err) => errors.add(err.message));
+  page.on('response', (res) => {
+    if (res.status() >= 400) errors.add(`HTTP ${res.status()} ${res.url()}`);
+  });
+  try {
+    const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
+    if (!response?.ok()) throw new Error(`HTTP ${response?.status() ?? 'no response'}`);
+    await run(page);
+    await expect(page.getByText(/Something went wrong\.|^Unable to load /)).toHaveCount(0);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  } catch (error) {
+    errors.add(error.message);
+  } finally {
+    const error = [...errors].join('\n');
+    results.push({ browser, route, error });
+    console[error ? 'error' : 'log'](`[${browser}] ${route} ${error || 'OK'}`);
+    await page.close();
+  }
+}
 
-  // Add new app routes here to include them in smoke tests
-  const routes = [
-    '/apps/2048',
-    '/apps/ascii-art',
-    '/apps/autopsy',
-    '/apps/beef',
-    '/apps/blackjack',
-    '/apps/calculator',
-    '/apps/checkers',
-    '/apps/connect-four',
-    '/apps/contact',
-    '/apps/converter',
-    '/apps/figlet',
-    '/apps/http',
-    '/apps',
-    '/apps/input-lab',
-    '/apps/john',
-    '/apps/kismet',
-    '/apps/metasploit-post',
-    '/apps/metasploit',
-    '/apps/minesweeper',
-    '/apps/nmap-nse',
-    '/apps/password_generator',
-    '/apps/phaser_matter',
-    '/apps/pinball',
-    '/apps/project-gallery',
-    '/apps/qr',
-    '/apps/settings',
-    '/apps/simon',
-    '/apps/sokoban',
-    '/apps/solitaire',
-    '/apps/spotify',
-    '/apps/ssh',
-    '/apps/sticky_notes',
-    '/apps/timer_stopwatch',
-    '/apps/tower-defense',
-    '/apps/volatility',
-    '/apps/vscode',
-    '/apps/weather',
-    '/apps/weather_widget',
-    '/apps/wireshark',
-    '/apps/word_search',
-    '/apps/x',
-  ];
-
-  let hadError = false;
-  const results = [];
-
-  for (const { name, type } of browsers) {
-    const browser = await type.launch();
-    const context = await browser.newContext();
-
-    for (const route of routes) {
-      const page = await context.newPage();
-      const consoleErrors = [];
-      const pageErrors = [];
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') {
-          consoleErrors.push(msg.text());
-        }
-      });
-      page.on('pageerror', (err) => {
-        pageErrors.push(err.message);
-      });
-      console.log(`[${name}] Visiting ${route}`);
-      let error = '';
-      try {
-        const response = await page.goto(`${BASE_URL}${route}`);
-        if (!response || !response.ok()) {
-          error = `HTTP ${response ? response.status() : 'no response'}`;
-        } else if (consoleErrors.length > 0 || pageErrors.length > 0) {
-          error = [...pageErrors, ...consoleErrors].join('\n');
-        }
-      } catch (err) {
-        error = err.message;
+for (const [name, type] of Object.entries({ chromium, firefox, webkit })) {
+  const browser = await type.launch();
+  try {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1366, height: 768 } });
+    context.setDefaultTimeout(15000);
+    let registry = [];
+    await check(context, name, '/apps', async (page) => {
+      const grid = page.locator('#app-grid');
+      await expect(grid).toHaveAttribute('data-registry-count', /^[1-9]\d*$/, { timeout: 15000 });
+      const count = Number(await grid.getAttribute('data-registry-count'));
+      const links = grid.locator('a[data-app-id]');
+      await expect(links).toHaveCount(count);
+      registry = await links.evaluateAll((nodes) => nodes.map((node) => ({
+        id: node.dataset.appId, href: node.getAttribute('href'),
+      })));
+      expect(new Set(registry.map(({ id }) => id)).size).toBe(count);
+      for (const { id, href } of registry) expect(new URL(href, baseURL).searchParams.get('app')).toBe(id);
+    });
+    const cases = [
+      ...routes.filter((route) => route !== '/apps').map((route) => ({ route })),
+      ...registry.map(({ id, href }) => ({ route: href, id })),
+    ];
+    const worker = async () => {
+      while (cases.length) {
+        const { route, id } = cases.shift();
+        await check(context, name, route, async (page) => {
+          if (!id) {
+            await expect(page.locator('#application-content > *').first()).toBeAttached({ timeout: 15000 });
+            await expect(page.locator('#application-content')).not.toHaveText(/^Loading[. …]*$/i);
+            return;
+          }
+          const frame = page.locator(`[data-window-state][id="${id}"]`);
+          await expect(frame).toBeVisible({ timeout: 15000 });
+          await expect(frame).toHaveAttribute('aria-hidden', 'false');
+          if (id !== 'settings') {
+            await expect(frame.locator('.windowMainScreen > *').first()).toBeAttached({ timeout: 15000 });
+            await expect(frame.getByText(/^Loading .+\.\.\.$/)).toHaveCount(0, { timeout: 15000 });
+          }
+          await expect(frame.getByRole('button', { name: 'Window close', exact: true })).toBeVisible();
+        });
       }
-      if (error) {
-        hadError = true;
-        console.error(`[${name}] Error on ${route}: ${error}`);
-      }
-      results.push({ browser: name, route, error });
-      await page.close();
-    }
-
+    };
+    await Promise.all(Array.from({ length: 3 }, worker));
+  } finally {
     await browser.close();
   }
-
-  if (hadError) {
-    console.error('Completed with errors');
-  } else {
-    console.log('All app routes loaded without console errors.');
-  }
-
-  // Write results to log file if TEST_LOG env variable provided
-  if (process.env.SMOKE_LOG) {
-    fs.writeFileSync(process.env.SMOKE_LOG, JSON.stringify(results, null, 2));
-  }
-})();
+}
+if (process.env.SMOKE_LOG) fs.writeFileSync(process.env.SMOKE_LOG, JSON.stringify(results, null, 2));
+const failures = results.filter(({ error }) => error);
+console.log(`${results.length - failures.length}/${results.length} browser checks passed.`);
+if (failures.length) process.exitCode = 1;

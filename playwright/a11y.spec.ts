@@ -13,21 +13,35 @@ const thresholds: Record<string, number> = {
 const urls = [
   '/',
   '/apps',
-  '/apps/chess',
-  '/apps/sudoku',
-  '/apps/youtube',
+  '/?app=chess',
+  '/?app=sudoku',
+  '/?app=youtube',
   // Additional resource-heavy apps
   '/apps/vscode',
   '/apps/spotify',
   '/apps/x',
   '/apps/firefox',
-  '/apps/trash',
-  '/apps/todoist',
+  '/?app=trash',
+  '/?app=todoist',
 ];
 
 for (const path of urls) {
   test(`accessibility audit for ${path}`, async ({ page }) => {
-    await page.goto(`http://localhost:3000${path}`);
+    const response = await page.goto(path);
+    expect(response?.ok()).toBe(true);
+    const app = new URL(page.url()).searchParams.get('app');
+    if (app) {
+      const frame = page.locator(`[data-window-state][id="${app}"]`);
+      await expect(frame.locator('.windowMainScreen > *').first()).toBeAttached();
+      await expect(frame.getByText(/^Loading .+\.\.\.$/)).toHaveCount(0);
+    } else if (path === '/') {
+      await expect(page.locator('#about')).toBeVisible();
+    } else if (path === '/apps') {
+      await expect(page.locator('#app-grid a').first()).toBeVisible();
+    } else {
+      await expect(page.locator('#application-content > *').first()).toBeAttached();
+      await expect(page.locator('#application-content')).not.toHaveText(/^Loading[. …]*$/i);
+    }
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa'])
       .analyze();

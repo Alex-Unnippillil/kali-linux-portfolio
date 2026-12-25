@@ -1402,6 +1402,7 @@
     "test_output.txt",
     "tests/apps.smoke.spec.ts",
     "tests/blackjack.smoke.spec.ts",
+    "tests/desktop-workflows.spec.ts",
     "tests/helpers/pinball-world-mock.ts",
     "tests/jsdom-environment.cjs",
     "tests/node/audit-security.test.cjs",
