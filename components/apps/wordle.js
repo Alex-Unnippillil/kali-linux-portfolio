@@ -990,6 +990,18 @@ const Wordle = ({ windowMeta } = {}) => {
         .entry form > * { margin: 0; flex: 1 1 auto; padding: 6px; font-size: 12px; }
         .entry form input { width: 60px; border-radius: 6px; }
         .totals { margin-top: 16px; padding-top: 12px; border-top: 1px solid #ffffff18; color: #afbfd2; }
+        @container daily-grid (max-width: 554px) {
+          .game { padding: 6px 8px; }
+          .tools, .options, .feedback { margin-bottom: 4px; }
+          .play { gap: 5px; }
+          [role="grid"] { width: min(82%, clamp(170px, 83cqh - 295px, 315px)); }
+        }
+        @container daily-grid (max-width: 554px) and (max-height: 584px) {
+          .game { display: flex; flex-direction: column; }
+          .options { order: 1; }
+          .totals { order: 2; }
+          [role="grid"] { width: min(82%, clamp(125px, 57cqh - 98px, 265px)); }
+        }
         @container daily-grid (min-width: 555px) {
           .play { grid-template-columns: minmax(175px, 42fr) minmax(295px, 58fr); align-items: center; }
           [role="grid"] { width: min(100%, max(170px, 100cqh * .61), 315px); }

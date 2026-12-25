@@ -2,6 +2,28 @@ import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 844, height: 390 } });
 
+test.describe('portrait Wordle', () => {
+  test.use({ hasTouch: true });
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
+    test(`Wordle can type, delete and submit without scrolling at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/?app=wordle');
+      const frame = page.locator('#wordle .windowMainScreen');
+      const key = (name: string) => frame.getByRole('button', { name, exact: true });
+      await expect(frame.getByRole('grid', { name: 'Wordle board' })).toBeInViewport({ ratio: 0.999 });
+      await expect(key('Enter guess')).toBeInViewport({ ratio: 0.999 });
+      await expect(key('Backspace')).toBeInViewport({ ratio: 0.999 });
+      await key('Letter A').tap();
+      await expect(frame.getByRole('textbox', { name: 'Guess' })).toHaveValue(/a/i);
+      await key('Backspace').tap();
+      await expect(frame.getByRole('textbox', { name: 'Guess' })).toHaveValue('');
+      await key('Enter guess').tap();
+      await expect(frame.getByRole('status').filter({ hasText: 'Enter a 5-letter word.' })).toBeInViewport({ ratio: 0.999 });
+      await expect(frame.locator('.daily-grid')).toHaveJSProperty('scrollTop', 0);
+    });
+  }
+});
+
 const fields = {
   '2048': '[aria-label="2048 board"]',
   'word-search': '[aria-label="Letter grid"]',
