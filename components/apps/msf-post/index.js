@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 // Sample module catalog for demo purposes only
 const MODULE_CATALOG = [
@@ -120,9 +120,22 @@ const MsfPostApp = () => {
     return () => mq.removeEventListener('change', handleChange);
   }, []);
 
+  const timer = useRef(null);
+  const frame = useRef(null);
+  const stopPlayback = () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    if (timer.current !== null) clearTimeout(timer.current);
+    frame.current = null;
+    timer.current = null;
+  };
+  useEffect(() => stopPlayback, []);
+
   const treeData = buildTree(MODULE_CATALOG);
 
   const selectModule = (mod) => {
+    stopPlayback();
+    setSteps(prev => prev.map(step => ({ ...step, done: false })));
+    setLiveMessage('');
     setSelectedModule(mod);
     const initial = {};
     mod.options?.forEach((o) => {
@@ -135,41 +148,23 @@ const MsfPostApp = () => {
   const handleParamChange = (name, value) =>
     setParams((prev) => ({ ...prev, [name]: value }));
 
-  const animateSteps = () => {
-    setSteps((prev) => prev.map((s) => ({ ...s, done: false })));
-    let index = 0;
-    const total = steps.length;
-    const update = () => {
-      setSteps((prev) =>
-        prev.map((s, i) => (i === index ? { ...s, done: true } : s))
-      );
-      setLiveMessage(`${steps[index].label} completed`);
-      index += 1;
-      if (index < total) {
-        if (reduceMotion) {
-          setTimeout(update, 0);
-        } else {
-          requestAnimationFrame(update);
-        }
-      }
-    };
-    update();
-  };
-
+  // Show a single local playback. Capture each index before queuing React
+  // updates so the last line and final progress marker cannot be skipped.
   const runModule = () => {
     if (!selectedModule) return;
+    stopPlayback();
     const lines = selectedModule.sampleOutput.split('\n');
-    setOutput('');
-    let idx = 0;
-    const append = () => {
-      setOutput((prev) => prev + (idx > 0 ? '\n' : '') + lines[idx]);
-      idx += 1;
-      if (idx < lines.length) {
-        setTimeout(append, 500);
-      }
+    const showLine = index => {
+      setOutput(lines.slice(0, index + 1).join('\n'));
+      if (index + 1 < lines.length) timer.current = setTimeout(() => showLine(index + 1), 500);
     };
-    append();
-    animateSteps();
+    const showStep = index => {
+      setSteps(prev => prev.map((step, i) => ({ ...step, done: i <= index })));
+      setLiveMessage(steps[index].label + ' completed');
+      if (index + 1 < steps.length) frame.current = requestAnimationFrame(() => showStep(index + 1));
+    };
+    showLine(reduceMotion ? lines.length - 1 : 0);
+    showStep(reduceMotion ? steps.length - 1 : 0);
   };
 
   const copyAsCode = async () => {
@@ -179,8 +174,9 @@ const MsfPostApp = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       try {
         await navigator.clipboard.writeText(codeBlock);
+        setLiveMessage('Sample copied.');
       } catch {
-        /* ignore clipboard errors */
+        setLiveMessage('Clipboard unavailable. Select the text to copy it.');
       }
     }
   };
@@ -188,11 +184,12 @@ const MsfPostApp = () => {
   return (
     <div className="h-full w-full bg-gray-900 text-white p-4 flex flex-col">
       <h2 className="text-lg mb-2">Metasploit Post Modules</h2>
+      <p className="mb-2 text-xs text-gray-300">Offline lesson. The checklist tracks sample playback automatically.</p>
       <div className="flex flex-1 overflow-hidden">
         <div className="w-1/3 overflow-auto border-r border-gray-700 pr-2">
           <Tree data={treeData} onSelect={selectModule} />
         </div>
-        <div className="w-2/3 pl-4 flex flex-col">
+        <div className="w-2/3 overflow-auto break-words pl-3 flex flex-col">
           {selectedModule ? (
             <div>
               <h3 className="text-md font-semibold mb-1">
@@ -206,6 +203,7 @@ const MsfPostApp = () => {
                   {opt.label}
                   <input
                     className="w-full p-1 bg-gray-800 rounded mt-1"
+                    aria-label={opt.label}
                     value={params[opt.name] || ''}
                     onChange={(e) => handleParamChange(opt.name, e.target.value)}
                   />
@@ -225,6 +223,7 @@ const MsfPostApp = () => {
             {output}
           </pre>
           <button
+            disabled={!output}
             onClick={copyAsCode}
             className="mt-2 px-4 py-2 bg-green-600 rounded self-start"
           >
@@ -245,7 +244,8 @@ const MsfPostApp = () => {
             <input
               type="checkbox"
               checked={step.done}
-              readOnly
+              aria-label={step.label}
+              disabled
               className="form-checkbox h-4 w-4 text-green-500 rounded"
             />
             <span className={step.done ? 'text-green-400' : 'text-gray-400'}>

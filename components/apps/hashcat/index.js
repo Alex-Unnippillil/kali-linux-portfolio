@@ -493,7 +493,7 @@ function HashcatApp() {
   };
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center gap-4 bg-ub-cool-grey text-white">
+    <div className="h-full w-full overflow-auto flex flex-col items-center gap-4 bg-ub-cool-grey p-3 text-white [&>*]:max-w-full [&>*]:shrink-0 [&_input]:max-w-full [&_select]:max-w-full">
       <div className="text-center space-y-2">
         <h1 className="text-xl font-semibold">Hashcat Simulator</h1>
         <button

@@ -1,3 +1,4 @@
+import { copyToClipboard } from '../../../utils/clipboard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import urlsnarfFixture from '../../../public/demo-data/dsniff/urlsnarf.json';
 import arpspoofFixture from '../../../public/demo-data/dsniff/arpspoof.json';
@@ -181,7 +182,7 @@ const Credential = ({ cred }) => {
   );
 };
 
-const SessionTile = ({ session, onView }) => (
+const SessionTile = ({ session, onView, copy }) => (
   <div className="group flex items-start gap-3 rounded-xl border border-slate-800/80 bg-slate-900/70 p-3 shadow-sm transition hover:border-slate-700 hover:bg-slate-900">
     <div
       className={`flex h-12 w-12 items-center justify-center rounded-lg bg-gradient-to-br text-xl font-semibold ${
@@ -201,7 +202,7 @@ const SessionTile = ({ session, onView }) => (
             className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-700 bg-slate-800/70 text-xs text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
             title="Copy session"
             onClick={() =>
-              navigator.clipboard?.writeText(
+              copy(
                 `${session.src}\t${session.dst}\t${session.protocol}\t${session.info}`,
               )
             }
@@ -256,17 +257,18 @@ const Dsniff = () => {
   const sampleCommand = 'urlsnarf -i eth0';
   const sampleOutput = urlsnarfFixture.slice(0, 1).join('\n');
 
-  const copySampleCommand = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(sampleCommand);
-    }
+  const [feedback, setFeedback] = useState('');
+  const copy = async (text) => {
+    setFeedback(await copyToClipboard(text)
+      ? 'Copied to clipboard.'
+      : 'Clipboard access is unavailable. You can still export the sample as JSON.');
   };
-
+  const copySampleCommand = () => copy(sampleCommand);
   const copySelectedPacket = () => {
-    if (selectedPacket !== null && navigator.clipboard) {
+    if (selectedPacket !== null) {
       const pkt = pcapSummary[selectedPacket];
       const text = `${pkt.src}\t${pkt.dst}\t${pkt.protocol}\t${pkt.info}`;
-      navigator.clipboard.writeText(text);
+      void copy(text);
     }
   };
 
@@ -346,7 +348,7 @@ const Dsniff = () => {
     setFilters(filters.filter((_, i) => i !== idx));
   };
 
-  const exportSummary = () => {
+  const summaryText = () => {
     const data = domainSummary.map((d) => ({
       domain: d.domain,
       urls: d.urls,
@@ -357,9 +359,16 @@ const Dsniff = () => {
       })),
       risk: d.risk,
     }));
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(JSON.stringify(data, null, 2));
-    }
+    return JSON.stringify(data, null, 2);
+  };
+
+  const exportSummary = () => {
+    const url = URL.createObjectURL(new Blob([summaryText()], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'training-summary.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const clearAllFilters = () => {
@@ -449,12 +458,16 @@ const Dsniff = () => {
               Review simulated urlsnarf and arpspoof captures alongside analyst-friendly summaries and mitigations.
             </p>
           </div>
+          <button type="button" className="rounded border border-slate-500 px-4 py-2 text-xs text-slate-100 hover:bg-slate-700" onClick={() => copy(summaryText())}>
+            Copy summary
+          </button>
           <button
             onClick={exportSummary}
             className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-emerald-200 shadow-sm transition hover:border-emerald-400/70 hover:bg-emerald-500/20 focus:outline-none focus:ring-2 focus:ring-emerald-400/50 focus:ring-offset-2 focus:ring-offset-slate-900"
           >
             <span>Export summary</span>
           </button>
+          <p className="w-full text-sm text-slate-200 empty:hidden" role="status">{feedback}</p>
         </div>
 
         <div
@@ -590,7 +603,7 @@ const Dsniff = () => {
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
             {pcapSummary.map((pkt, i) => (
-              <SessionTile key={`tile-${i}`} session={pkt} onView={() => setSelectedPacket(i)} />
+              <SessionTile key={`tile-${i}`} session={pkt} copy={copy} onView={() => setSelectedPacket(i)} />
             ))}
           </div>
           <div className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-950/50 shadow-sm">

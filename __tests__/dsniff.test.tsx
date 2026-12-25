@@ -66,3 +66,19 @@ describe('Dsniff component', () => {
     expect((within(logArea).getAllByText(/test.com/).length)).toBeGreaterThan(0);
   });
 });
+
+it('offers a JSON download when the browser denies clipboard access', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: jest.fn().mockRejectedValue(new Error('denied')) },
+  });
+  try {
+    render(<Dsniff />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy summary' }));
+    expect(await screen.findByText(/Clipboard access is unavailable/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /export summary/i })).toBeEnabled();
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});

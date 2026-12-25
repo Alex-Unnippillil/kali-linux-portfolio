@@ -288,6 +288,7 @@ function Timeline({ events, onSelect }) {
             {dayMarkers.map((m) => (
               <option
                 key={m.day}
+                aria-label={new Date(m.day).toLocaleDateString()}
                 value={m.idx}
                 label={new Date(m.day).toLocaleDateString()}
               />
@@ -627,8 +628,9 @@ function Autopsy({ initialArtifacts = null }) {
           type="text"
           value={caseName}
           onChange={(e) => setCaseName(e.target.value)}
+          aria-label="Case name"
           placeholder="Case name"
-          className="flex-grow rounded border border-kali-border/60 bg-kali-dark px-2 py-1 text-kali-text focus:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus/80"
+          className="min-w-0 flex-grow rounded border border-kali-border/60 bg-kali-dark px-2 py-1 text-kali-text focus:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus/80"
         />
         <button
           onClick={createCase}
@@ -673,6 +675,7 @@ function Autopsy({ initialArtifacts = null }) {
       {analysis && (
         <textarea
           readOnly
+          aria-label="File analysis"
           value={analysis}
           className="resize-none rounded border border-kali-border/60 bg-kali-dark p-2 text-xs text-kali-text"
         />

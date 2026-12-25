@@ -597,9 +597,9 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
               ))}
           <div className="p-2 font-bold">Directories</div>
           {activeDirs.map((d, i) => (
-            <div
+            <button type="button"
               key={i}
-              className="px-2 cursor-pointer hover:bg-black hover:bg-opacity-30"
+              className="block w-full break-words px-2 py-1 text-left focus-visible:ring-2 cursor-pointer hover:bg-black hover:bg-opacity-30"
               onClick={() => (isFauxMode ? openFauxDir(d) : openDir(d))}
               onDragOver={(event) => {
                 if (!isFauxMode) return;
@@ -608,13 +608,13 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
               onDrop={() => handleFauxDrop(d.id)}
             >
               {d.name}
-            </div>
+            </button>
           ))}
           <div className="p-2 font-bold">Files</div>
           {activeFiles.map((f, i) => (
-            <div
+            <button type="button"
               key={i}
-              className="px-2 cursor-pointer hover:bg-black hover:bg-opacity-30"
+              className="block w-full break-words px-2 py-1 text-left focus-visible:ring-2 cursor-pointer hover:bg-black hover:bg-opacity-30"
               onClick={() => (isFauxMode ? openFauxFile(f) : openFile(f))}
               draggable={isFauxMode}
               onDragStart={() => {
@@ -626,7 +626,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
               }}
             >
               {f.name}
-            </div>
+            </button>
           ))}
         </div>
         <div className="flex-1 flex flex-col">
