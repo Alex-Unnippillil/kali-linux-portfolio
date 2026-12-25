@@ -798,11 +798,11 @@ const Game2048 = ({ windowMeta } = {}) => {
   }, [won, lost, paused, demo, replaying]);
   const colors = SKINS[skin] || tileColors;
   const tileBaseClasses =
-    'relative flex aspect-square w-full items-center justify-center rounded-xl border border-white/5 text-2xl font-bold shadow-[0_18px_35px_rgba(15,23,42,0.55)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform backdrop-blur-sm';
+    'relative flex aspect-square w-full items-center justify-center rounded-xl border border-white/5 text-[clamp(0.8rem,6cqw,1.5rem)] font-bold shadow-[0_18px_35px_rgba(15,23,42,0.55)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform backdrop-blur-sm';
   const infoCardClass =
     'rounded-2xl border border-white/5 bg-slate-900/60 p-4 shadow-[0_35px_60px_rgba(2,6,23,0.45)] backdrop-blur';
   const boardContainerClass =
-    'relative aspect-square w-full max-w-[min(90vw,28rem)] overflow-hidden rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
+    'relative aspect-square w-full max-w-[min(90vw,28rem)] overflow-hidden [container-type:inline-size] rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
   const instructionsCopy =
     'Use arrow keys, swipe gestures, or a connected gamepad to slide tiles. Press U to undo and R to reset.';
 
@@ -952,9 +952,9 @@ const Game2048 = ({ windowMeta } = {}) => {
         onResume={() => setPaused(false)}
         isFocused={isFocused && !overlayOpen && !replaying}
       >
-        <div className="flex flex-col gap-4 text-slate-100">
-          <div className={`${infoCardClass} space-y-4`} aria-live="polite" aria-atomic="true">
-            <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+        <div className="flex flex-wrap items-start justify-center gap-3 p-2 text-slate-100">
+          <div className={`${infoCardClass} order-2 min-w-0 max-w-md flex-[1_1_15rem] space-y-3`} aria-live="polite" aria-atomic="true">
+            <div className="grid grid-cols-2 gap-2 text-sm">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Score</p>
                 <p className={`text-2xl font-bold text-white ${scorePop ? 'score-pop' : ''}`}>
@@ -1006,7 +1006,7 @@ const Game2048 = ({ windowMeta } = {}) => {
               {statusMessage}
             </p>
           </div>
-          <div className="flex flex-col items-center gap-4">
+          <div className="order-1 flex min-w-0 max-w-md flex-[1_1_20rem] flex-col items-center gap-3">
             <div className={boardContainerClass} ref={boardRef}>
               <div
                 className="grid h-full w-full grid-rows-4 gap-2 sm:gap-3"
@@ -1088,7 +1088,7 @@ const Game2048 = ({ windowMeta } = {}) => {
             {touchControls}
           </div>
           {sortedHistory.length > 0 && (
-            <div className={infoCardClass}>
+            <div className={`${infoCardClass} order-3 w-full`}>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 High score ledger
               </h3>

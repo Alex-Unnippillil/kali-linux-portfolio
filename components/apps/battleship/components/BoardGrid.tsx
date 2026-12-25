@@ -107,6 +107,7 @@ type ShotEffectItem = {
 };
 
 type BoardGridProps = {
+  children?: React.ReactNode;
   board: Array<'ship' | 'hit' | 'miss' | null>;
   cellSize: number;
   label: string;
@@ -133,6 +134,7 @@ type BoardGridProps = {
 };
 
 const BoardGrid = ({
+  children,
   board,
   cellSize,
   label,
@@ -162,12 +164,12 @@ const BoardGrid = ({
   const letters = Array.from({ length: BOARD_SIZE }, (_, i) => String.fromCharCode(65 + i));
 
   return (
-    <div className="battle-card">
+    <div className={children ? 'deployment-board' : 'battle-card'}>
       <div className="board-surface relative border border-cyan-500/20 bg-gradient-to-br from-slate-950/95 via-slate-900/80 to-slate-950/95 p-4">
         <div className="sr-only" aria-live="polite">{label}</div>
         <div className="flex items-start gap-2">
           {showCoordinates ? (
-            <div className="flex flex-col gap-[2px] pt-[30px] text-[10px] font-semibold uppercase text-cyan-200/70">
+            <div className="flex flex-col pt-[23px] text-[10px] font-semibold uppercase text-cyan-200/70">
               {Array.from({ length: BOARD_SIZE }, (_, idx) => (
                 <div key={idx} style={{ height: cellSize }} className="flex items-center justify-center">
                   {idx + 1}
@@ -178,7 +180,7 @@ const BoardGrid = ({
           <div>
             {showCoordinates ? (
               <div
-                className="grid gap-[2px] pb-2 text-[10px] font-semibold uppercase text-cyan-200/70"
+                className="grid pb-2 text-[10px] font-semibold uppercase text-cyan-200/70"
                 style={{ gridTemplateColumns: `repeat(${BOARD_SIZE}, ${cellSize}px)` }}
               >
                 {letters.map((letter) => (
@@ -293,6 +295,7 @@ const BoardGrid = ({
                   </div>
                 );
               })}
+              {children}
             </div>
           </div>
         </div>

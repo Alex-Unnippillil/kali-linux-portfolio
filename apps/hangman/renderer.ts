@@ -98,7 +98,7 @@ export const createHangmanRenderer = ({
       styles.getPropertyValue(name).trim() || fallback;
     return {
       bg: fromVar('--kali-surface', BG_COLOR),
-      stroke: fromVar('--kali-border', STROKE_COLOR),
+      stroke: fromVar('--kali-text', STROKE_COLOR),
       text: fromVar('--kali-text', TEXT_COLOR),
       muted: fromVar('--kali-text-muted', MUTED_TEXT),
       success: fromVar('--color-success', SUCCESS_COLOR),
@@ -188,7 +188,7 @@ export const createHangmanRenderer = ({
         : clamp((isLatest ? partElapsed : 1) / 0.25, 0, 1);
       ctx.save();
       ctx.globalAlpha = p;
-      ctx.setLineDash(prefersReducedMotion() || !isLatest ? [] : [8, 10]);
+      ctx.setLineDash(p === 1 ? [] : [8, 10]);
       PARTS[i](ctx);
       ctx.restore();
     }

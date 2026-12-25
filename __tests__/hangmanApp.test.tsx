@@ -25,6 +25,19 @@ describe('Hangman app', () => {
     expect(screen.getByTestId('hangman-phrase')).toHaveTextContent('___ ____');
   });
 
+  test('H, P, R and S can be guessed independently of the command keys', () => {
+    window.localStorage.clear();
+    render(<Hangman />);
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    fireEvent.change(screen.getByLabelText('Custom word list'), { target: { value: 'sharp' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play custom' }));
+    for (const key of ['s', 'h', 'r', 'p']) fireEvent.keyDown(window, { key });
+    expect(screen.getByTestId('hangman-phrase')).toHaveTextContent(/sh_rp/i);
+    fireEvent.keyDown(window, { key: 'P', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeVisible();
+  });
+
   test('ignores keyboard input when unfocused', () => {
     window.localStorage.clear();
     render(<Hangman windowMeta={{ isFocused: false }} />);

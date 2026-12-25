@@ -1590,7 +1590,7 @@ const Solitaire = () => {
           })}
         </div>
       </div>
-      <style jsx>{`
+      <style jsx global>{`
         .sol-card {
           width: 4.5rem;
           height: 6.5rem;
@@ -1617,7 +1617,7 @@ const Solitaire = () => {
           display: flex;
           flex-direction: column;
           justify-content: space-between;
-          padding: 0.55rem;
+          padding: 0.35rem;
         }
         .sol-card-face-front {
           background: linear-gradient(145deg, rgba(255, 255, 255, 0.95), rgba(234, 241, 250, 0.9)),
@@ -1625,10 +1625,10 @@ const Solitaire = () => {
           background-size: cover;
         }
         .sol-card-red .sol-card-face-front {
-          color: #fca5a5;
+          color: #b91c1c;
         }
         .sol-card-black .sol-card-face-front {
-          color: #e2e8f0;
+          color: #111827;
         }
         .sol-card-face-back {
           background: url(${CARD_BACK_TEXTURE});
@@ -1636,11 +1636,11 @@ const Solitaire = () => {
           transform: rotateY(180deg);
         }
         .sol-card-corner {
+          display: flex;
+          gap: 0.08rem;
           font-size: 0.95rem;
           font-weight: 700;
           line-height: 1.1;
-          text-align: center;
-          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .sol-card-corner span:first-child {
           display: block;
@@ -1649,11 +1649,15 @@ const Solitaire = () => {
           transform: rotate(180deg);
         }
         .sol-card-suit {
-          font-size: 2.6rem;
+          font-size: 2.2rem;
+          line-height: 1;
           display: flex;
           align-items: center;
           justify-content: center;
-          text-shadow: 0 8px 16px rgba(0, 0, 0, 0.45);
+          text-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .sol-card-inner { transition: none; }
         }
         .sol-card-shuffle .sol-card-inner {
           animation: sol-shuffle 0.8s ease-in-out;

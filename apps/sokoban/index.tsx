@@ -1090,7 +1090,7 @@ const Sokoban: React.FC<SokobanProps> = ({ getDailySeed, windowMeta }) => {
                     tileClasses.push(
                       isBoxOnTarget
                         ? 'bg-[color:color-mix(in_srgb,var(--color-success)_18%,var(--kali-control-surface))] ring-2 ring-[color:var(--color-success)]'
-                        : 'bg-[color:color-mix(in_srgb,var(--kali-control)_24%,var(--kali-control-surface))] ring-2 ring-[color:var(--kali-control)]'
+                        : 'rounded-full border-dashed border-2 border-amber-300 bg-amber-400/20'
                     );
                   }
                   return (
@@ -1130,18 +1130,18 @@ const Sokoban: React.FC<SokobanProps> = ({ getDailySeed, windowMeta }) => {
                 return (
                   <div
                     key={b}
-                    className={`absolute transition-transform duration-100 ${
-                      dead
-                        ? 'bg-[color:var(--color-severity-critical)]'
-                        : onTarget
-                        ? 'bg-[color:var(--color-success)] ring-2 ring-[color:color-mix(in_srgb,var(--color-success)_65%,transparent)]'
-                        : 'bg-[color:var(--kali-control)]'
-                    } shadow-lg`}
+                    role="img"
+                    aria-label={dead ? 'Deadlocked crate' : onTarget ? 'Crate on goal' : 'Crate'}
+                    className={`absolute flex items-center justify-center rounded-md border-2 font-bold text-slate-950 shadow-inner transition-transform duration-100 ${
+                      dead ? 'border-rose-100 bg-rose-400' : onTarget ? 'border-emerald-100 bg-emerald-400' : 'border-amber-100 bg-amber-400'
+                    }`}
                     style={{
                       ...cellStyle,
                       transform: `translate(${x * CELL}px, ${y * CELL}px) scale(${b === lastPush ? 1.1 : 1})`,
                     }}
-                  />
+                  >
+                    <span aria-hidden="true">{dead ? '!' : onTarget ? '✓' : '×'}</span>
+                  </div>
                 );
               })}
               {puffs.map((p) => (
@@ -1152,7 +1152,9 @@ const Sokoban: React.FC<SokobanProps> = ({ getDailySeed, windowMeta }) => {
                 />
               ))}
               <div
-                className="absolute bg-[color:var(--kali-control)] transition-transform duration-100"
+                role="img"
+                aria-label="Player"
+                className="absolute rounded-full border-[5px] border-sky-700 bg-cyan-200 shadow-inner transition-transform duration-100"
                 style={{
                   ...cellStyle,
                   transform: `translate(${state.player.x * CELL}px, ${state.player.y * CELL}px)`,

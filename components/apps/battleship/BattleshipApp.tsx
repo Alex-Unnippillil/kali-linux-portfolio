@@ -8,7 +8,7 @@ import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
 import { consumeGameKey, shouldHandleGameKey } from '../../../utils/gameInput';
 import { useBattleshipGame } from './hooks/useBattleshipGame';
 
-const CELL = 32;
+const MAX_CELL = 32;
 
 const Confetti = ({ reduced }: { reduced: boolean }) => {
   if (reduced) return null;
@@ -145,9 +145,29 @@ const ResumeSessionModal = ({
   </div>
 );
 
-const BattleshipApp = () => {
+const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } = {}) => {
+  const container = React.useRef<HTMLDivElement>(null);
+  const [cellSize, setCellSize] = useState(MAX_CELL);
+  useEffect(() => {
+    const root = container.current;
+    if (!root) return;
+    const resize = () => {
+      if (!root.clientWidth) return;
+      const available = root.clientWidth - 144;
+      setCellSize(Math.min(MAX_CELL, Math.max(16, Math.floor(available / BOARD_SIZE))));
+    };
+    resize();
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', resize);
+      return () => window.removeEventListener('resize', resize);
+    }
+    const observer = new ResizeObserver(resize);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
   const prefersReduced = usePrefersReducedMotion();
-  const [isFocused, setIsFocused] = useState(false);
+  const [hasFocus, setIsFocused] = useState(false);
+  const isFocused = hasFocus && (windowMeta?.isFocused ?? true);
   const {
     settings,
     setDifficulty,
@@ -216,6 +236,8 @@ const BattleshipApp = () => {
   } = useBattleshipGame();
 
   const isHotseat = settings.mode === 'hotseat';
+  const shipCount = players[placementPlayer].ships.length;
+  const shipRefs = useMemo(() => Array.from({ length: shipCount }, () => React.createRef<HTMLDivElement>()), [shipCount]);
   const turnLabel = isHotseat ? `Player ${activePlayer + 1}` : 'Commander';
   const playerFleetRemaining = fleetStatus.filter((ship) => !ship.sunk).length;
   const opponentFleetRemaining = opponentFleetStatus.filter((ship) => !ship.sunk).length;
@@ -238,7 +260,7 @@ const BattleshipApp = () => {
       if (phase === 'battle') battleCursorMove(x, y);
     },
     'battleship',
-    { enabled: isFocused, preventDefault: true, isFocused },
+    { enabled: isFocused, preventDefault: true, isFocused, targetRef: container },
   );
 
   useEffect(() => {
@@ -329,6 +351,7 @@ const BattleshipApp = () => {
 
   return (
     <div
+      ref={container}
       className="h-full w-full"
       onFocusCapture={handleFocusCapture}
       onBlurCapture={handleBlurCapture}
@@ -386,20 +409,19 @@ const BattleshipApp = () => {
           </button>
         )}
         {phase === 'placement' && (
-          <div className="flex flex-col items-center gap-6 lg:flex-row">
+          <div className="flex w-full flex-wrap items-center justify-center gap-4">
             <div
               className="relative rounded-[1.5rem] border border-cyan-500/30 bg-slate-950/70 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]"
-              style={{ width: BOARD_SIZE * CELL + 32, height: BOARD_SIZE * CELL + 32 }}
             >
-              <div className="absolute left-4 top-4">
+              <div className="mb-3">
                 <span className="rounded-full bg-cyan-500/30 px-3 py-1 text-xs uppercase tracking-wide text-cyan-100">
                   Deployment Grid — Player {placementPlayer + 1}
                 </span>
               </div>
-              <div className="absolute inset-4">
+              <div>
                 <BoardGrid
                   board={players[placementPlayer].board}
-                  cellSize={CELL}
+                  cellSize={cellSize}
                   label="Deployment grid"
                   hideInfo={false}
                   preview={dragHint || hoverPreview}
@@ -411,36 +433,39 @@ const BattleshipApp = () => {
                   onPlacementClick={(x, y) => placeSelectedShip(x, y)}
                   placementCursor={placementCursor}
                   showPlacementCursor
-                />
-                {players[placementPlayer].ships.map((ship) => (
-                  <Draggable
-                    key={ship.id}
-                    grid={[CELL, CELL]}
-                    position={{ x: ship.x * CELL, y: ship.y * CELL }}
-                    onStart={(e, data) => {
-                      handleDragStart(ship.id);
-                      handleDrag(ship.id, Math.round(data.x / CELL), Math.round(data.y / CELL));
-                    }}
-                    onDrag={(e, data) => handleDrag(ship.id, Math.round(data.x / CELL), Math.round(data.y / CELL))}
-                    onStop={(e, data) => handleDragStop(ship.id, Math.round(data.x / CELL), Math.round(data.y / CELL))}
-                    disabled={phase !== 'placement'}
-                  >
-                    <div
-                      className={`ship-draggable ${selectedShipId === ship.id ? 'ship-selected' : ''}`}
-                      aria-hidden="true"
-                      style={{
-                        width: (ship.dir === 0 ? ship.len : 1) * CELL,
-                        height: (ship.dir === 1 ? ship.len : 1) * CELL,
-                        background: 'linear-gradient(135deg, rgba(14,165,233,0.85), rgba(29,78,216,0.7))',
-                        borderRadius: '12px',
-                        boxShadow: '0 20px 35px rgba(14,165,233,0.35)',
-                        transition: 'transform 0.25s ease, box-shadow 0.25s ease',
-                        outline: selectedShipId === ship.id ? '2px solid rgba(165,243,252,0.9)' : 'none',
+                >
+                  {players[placementPlayer].ships.map((ship, index) => (
+                    <Draggable
+                      key={ship.id}
+                      nodeRef={shipRefs[index]}
+                      grid={[cellSize, cellSize]}
+                      position={{ x: ship.x * cellSize, y: ship.y * cellSize }}
+                      onStart={(e, data) => {
+                        handleDragStart(ship.id);
+                        handleDrag(ship.id, Math.round(data.x / cellSize), Math.round(data.y / cellSize));
                       }}
-                      onDoubleClick={() => rotateShip(ship.id)}
-                    />
-                  </Draggable>
-                ))}
+                      onDrag={(e, data) => handleDrag(ship.id, Math.round(data.x / cellSize), Math.round(data.y / cellSize))}
+                      onStop={(e, data) => handleDragStop(ship.id, Math.round(data.x / cellSize), Math.round(data.y / cellSize))}
+                      disabled={phase !== 'placement'}
+                    >
+                      <div
+                        ref={shipRefs[index]}
+                        className={`absolute left-0 top-0 ship-draggable ${selectedShipId === ship.id ? 'ship-selected' : ''}`}
+                        aria-hidden="true"
+                        style={{
+                          width: (ship.dir === 0 ? ship.len : 1) * cellSize,
+                          height: (ship.dir === 1 ? ship.len : 1) * cellSize,
+                          background: 'linear-gradient(135deg, rgba(14,165,233,0.85), rgba(29,78,216,0.7))',
+                          borderRadius: '12px',
+                          boxShadow: '0 20px 35px rgba(14,165,233,0.35)',
+                          transition: 'transform 0.25s ease, box-shadow 0.25s ease',
+                          outline: selectedShipId === ship.id ? '2px solid rgba(165,243,252,0.9)' : 'none',
+                        }}
+                        onDoubleClick={() => rotateShip(ship.id)}
+                      />
+                    </Draggable>
+                  ))}
+                </BoardGrid>
               </div>
             </div>
             <div className="flex w-full max-w-xs flex-col gap-3 rounded-2xl border border-cyan-400/20 bg-slate-950/60 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]">
@@ -570,7 +595,7 @@ const BattleshipApp = () => {
                 </div>
               </div>
             </div>
-            <div className="flex flex-col gap-6 lg:flex-row">
+            <div className="flex w-full flex-wrap justify-center gap-4">
               <div className="rounded-[1.5rem] border border-cyan-500/30 bg-slate-950/70 p-4 shadow-[0_20px_45px_rgba(0,0,0,0.45)]">
                 <div className="mb-3 flex items-center justify-between text-xs uppercase tracking-wide text-cyan-200/80">
                   <span>Your Fleet</span>
@@ -578,7 +603,7 @@ const BattleshipApp = () => {
                 </div>
                 <BoardGrid
                   board={activePlayerState.board}
-                  cellSize={CELL}
+                  cellSize={cellSize}
                   label="Your fleet"
                   hideInfo={settings.fog && phase === 'battle'}
                   showHeatmap={settings.showAiHeat && settings.mode === 'ai'}
@@ -595,7 +620,7 @@ const BattleshipApp = () => {
                 <div className="mb-3 text-xs uppercase tracking-wide text-cyan-200/80">Enemy Waters</div>
                 <BoardGrid
                   board={opponentState.board}
-                  cellSize={CELL}
+                  cellSize={cellSize}
                   label="Enemy waters"
                   isEnemy
                   showHeatmap={settings.showGuessHeat && settings.mode === 'ai'}

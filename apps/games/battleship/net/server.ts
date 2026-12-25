@@ -1,4 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import { BOARD_SIZE } from '../ai';
 
 export interface StartMessage {
   type: 'start';
@@ -47,7 +48,7 @@ export function createMatchmakingServer(port = 0) {
       } catch {
         return;
       }
-      if (msg.type === 'move') {
+      if (msg?.type === 'move' && Number.isInteger(msg.index) && msg.index >= 0 && msg.index < BOARD_SIZE * BOARD_SIZE) {
         const opp = pairs.get(ws);
         if (opp && opp.readyState === WebSocket.OPEN) {
           opp.send(JSON.stringify({ type: 'move', index: msg.index } as MoveMessage));

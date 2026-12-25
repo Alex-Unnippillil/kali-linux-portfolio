@@ -500,11 +500,13 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       if (!boardWrapperRef.current) return;
       const width = boardWrapperRef.current.getBoundingClientRect().width;
       if (!width) return;
-      const available = Math.max(0, width - 16);
+      const height = boardWrapperRef.current.parentElement?.parentElement?.clientHeight ?? 0;
+      const maxHeight = height > 0 ? Math.floor((height - 64 - GAP * (ROWS - 1)) / ROWS) : MAX_CELL;
+      const available = Math.max(0, width - 24);
       const cellSize = clamp(
         Math.floor((available - GAP * (COLS - 1)) / COLS),
         MIN_CELL,
-        MAX_CELL,
+        Math.max(MIN_CELL, Math.min(MAX_CELL, maxHeight)),
       );
       const boardWidth = cellSize * COLS + GAP * (COLS - 1);
       const boardHeight = cellSize * ROWS + GAP * (ROWS - 1);
@@ -521,6 +523,8 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(updateSize);
       observer.observe(boardWrapperRef.current);
+      const viewport = boardWrapperRef.current.parentElement?.parentElement;
+      if (viewport) observer.observe(viewport);
     } else {
       window.addEventListener('resize', updateSize);
     }

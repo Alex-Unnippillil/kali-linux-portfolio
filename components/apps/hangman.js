@@ -131,6 +131,7 @@ const Hangman = ({ windowMeta } = {}) => {
     (v) => typeof v === 'string',
   );
   const [game, setGame] = useState(() => createEmptyState(difficulty));
+  const hasWord = Boolean(game.word);
   const [paused, setPaused] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [error, setError] = useState('');
@@ -231,23 +232,24 @@ const Hangman = ({ windowMeta } = {}) => {
     const canvas = canvasRef.current;
     if (!wrap || !canvas) return undefined;
     const resize = () => {
-      const rect = wrap.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
+      // Keep drawing-buffer dimensions independent from the wrapper's border box.
+      const { clientWidth: width, clientHeight: height } = wrap;
+      if (!width || !height) return;
       const dpr = window.devicePixelRatio || 1;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
     };
     resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(wrap);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+    observer?.observe(wrap);
+    if (!observer) window.addEventListener('resize', resize);
     window.addEventListener('orientationchange', resize);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener('resize', resize);
       window.removeEventListener('orientationchange', resize);
     };
-  }, []);
+  }, [hasWord]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -257,7 +259,7 @@ const Hangman = ({ windowMeta } = {}) => {
       getSnapshot: () => snapshotRef.current,
       prefersReducedMotion: () => reduceMotionRef.current,
     });
-  }, []);
+  }, [hasWord]);
 
   useEffect(() => {
     if (!topics.length) return;
@@ -648,22 +650,22 @@ const Hangman = ({ windowMeta } = {}) => {
       if (!shouldHandleGameKey(e, { isFocused })) return;
 
       const k = e.key.toLowerCase();
-      if (k === 'p') {
+      if (e.shiftKey && k === 'p') {
         consumeGameKey(e);
         togglePause();
         return;
       }
-      if (k === 's') {
+      if (e.shiftKey && k === 's') {
         consumeGameKey(e);
         setSound((v) => !v);
         return;
       }
-      if (k === 'h') {
+      if (e.shiftKey && k === 'h') {
         consumeGameKey(e);
         handleHint();
         return;
       }
-      if (k === 'r') {
+      if (e.shiftKey && k === 'r') {
         consumeGameKey(e);
         startNewGame({ category: dict });
         return;
@@ -807,7 +809,7 @@ const Hangman = ({ windowMeta } = {}) => {
           type="button"
           disabled={!game.word || paused || won || lost || game.hintsRemaining <= 0}
           aria-label="Use hint"
-          title={`Hint (H). Costs ${game.hintCost} points.`}
+          title={`Hint (Shift+H). Costs ${game.hintCost} points.`}
         >
           Hint ({game.hintsRemaining})
         </button>
@@ -867,7 +869,7 @@ const Hangman = ({ windowMeta } = {}) => {
                   type="button"
                   aria-pressed={sound}
                   aria-label={sound ? 'Sound on' : 'Sound off'}
-                  title="Toggle sound (S)"
+                  title="Toggle sound (Shift+S)"
                 >
                   {sound ? 'Sound: On' : 'Sound: Off'}
                 </button>
@@ -994,10 +996,10 @@ const Hangman = ({ windowMeta } = {}) => {
               </div>
               <div className="mt-1 grid gap-1 sm:grid-cols-2">
                 <span>A-Z: Guess</span>
-                <span>H: Hint</span>
-                <span>R: New game</span>
-                <span>P: Pause/Resume</span>
-                <span>S: Sound toggle</span>
+                <span>Shift+H: Hint</span>
+                <span>Shift+R: New game</span>
+                <span>Shift+P: Pause/Resume</span>
+                <span>Shift+S: Sound toggle</span>
               </div>
             </div>
           )}
@@ -1030,22 +1032,22 @@ const Hangman = ({ windowMeta } = {}) => {
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col">
-          <div className="flex justify-center px-2">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex shrink-0 justify-center px-2">
             <div
               ref={canvasWrapRef}
-              className="w-full max-w-[560px] aspect-[21/13] rounded border border-[color:var(--kali-border)] bg-[var(--kali-bg)]"
+              className="relative w-full max-w-[25rem] aspect-[21/13] rounded border border-[color:var(--kali-border)] bg-[var(--kali-bg)]"
             >
               <canvas
                 ref={canvasRef}
-                className="h-full w-full rounded"
+                className="absolute inset-0 h-full w-full rounded"
                 role="img"
                 aria-label="Hangman game board"
               />
             </div>
           </div>
 
-          <div className="mt-3 px-2 flex-1 overflow-auto">
+          <div className="mt-3 px-2">
             <div className="mx-auto max-w-[560px]">
               <div className="rounded border border-[color:var(--kali-border)] bg-[var(--kali-surface)] px-3 py-2 text-center">
                 <div className="text-xs uppercase tracking-wide text-[var(--kali-text-muted)]">Phrase</div>

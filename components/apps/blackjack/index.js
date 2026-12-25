@@ -48,37 +48,26 @@ const ACTION_LABELS = {
 };
 
 const Card = ({ card, faceDown, peeking }) => {
-  const [flipped, setFlipped] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const prefersReduced = useRef(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      prefersReduced.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (faceDown) {
-      setFlipped(false);
-    } else if (prefersReduced.current) {
-      setFlipped(true);
-    } else {
-      requestAnimationFrame(() => setFlipped(true));
-    }
-  }, [faceDown, card]);
-
+  const red = card.suit === '♥' || card.suit === '♦';
   return (
     <div
-      className={`h-16 w-12 sm:h-24 sm:w-16 card ${flipped ? 'flipped' : ''} ${peeking || (faceDown && hovered) ? 'peek' : ''
-        } animate-deal`}
+      className="animate-deal h-16 w-12 sm:h-24 sm:w-16"
       aria-label={faceDown ? 'Hidden card' : `${card.value}${card.suit}`}
       role="img"
       onMouseEnter={() => faceDown && setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <div className="card-face card-front" aria-hidden="true">{`${card.value}${card.suit}`}</div>
-      <div className="card-face card-back" aria-hidden="true">?</div>
+      {/* Deal and flip transforms must not compete for the same element. */}
+      <div className={`card h-full w-full ${faceDown && (peeking || hovered) ? 'peek' : ''}`}
+        style={{ transform: faceDown ? 'rotateY(0)' : 'rotateY(180deg)' }}>
+        <div className="card-face card-front border border-slate-300 text-xl font-bold" aria-hidden="true"
+          style={{ background: '#f8fafc', color: red ? '#b91c1c' : '#0f172a' }}>
+          {!faceDown && `${card.value}${card.suit}`}
+        </div>
+        <div className="card-face card-back border border-cyan-400 text-2xl" aria-hidden="true"
+          style={{ background: '#12395b', color: '#e0f2fe' }}>?</div>
+      </div>
     </div>
   );
 };

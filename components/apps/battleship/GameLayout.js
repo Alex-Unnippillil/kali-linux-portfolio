@@ -73,8 +73,8 @@ const GameLayout = ({
       ) : null}
 
       <section className="w-full max-w-5xl space-y-3 rounded-3xl border border-white/10 bg-slate-900/60 p-4 shadow-[0_30px_60px_rgba(5,12,40,0.45)] backdrop-blur-xl">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="grid w-full gap-3 sm:grid-cols-2 lg:w-2/3">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="grid min-w-0 flex-[2_1_23rem] gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
             <label className="flex flex-col rounded-xl border border-white/10 bg-white/5 p-3 text-xs uppercase tracking-wide text-white/70">
               <span className="mb-1">Game Mode</span>
               <select
@@ -185,7 +185,7 @@ const GameLayout = ({
               </div>
             </div>
           </div>
-          <div className="flex w-full flex-col gap-2 rounded-2xl border border-white/10 bg-gradient-to-br from-slate-950/90 via-slate-900/70 to-slate-950/90 p-3 lg:w-1/3">
+          <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-2 rounded-2xl border border-white/10 bg-gradient-to-br from-slate-950/90 via-slate-900/70 to-slate-950/90 p-3">
             <p className="text-xs uppercase tracking-wide text-white/60">Battle Brief</p>
             <div className="flex flex-wrap gap-2">
               <StatPill label="Wins" value={stats?.wins ?? 0} />
