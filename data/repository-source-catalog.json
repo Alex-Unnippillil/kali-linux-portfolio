@@ -36,6 +36,7 @@
     "__tests__/apps.nmapNsePage.test.tsx",
     "__tests__/apps.smoke.test.tsx",
     "__tests__/apps/ascii-art/asciiArtApp.test.tsx",
+    "__tests__/apps/ascii-art/desktop.test.tsx",
     "__tests__/apps/checkersGuidance.test.tsx",
     "__tests__/apps/color_picker.test.ts",
     "__tests__/apps/converter/history-panel.test.tsx",

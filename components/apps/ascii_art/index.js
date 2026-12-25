@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import DOMPurify from 'dompurify';
 
+const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
 // Preset character sets and color palettes
 const presetCharSets = {
   standard: '@#S%?*+;:,.',
@@ -39,7 +41,9 @@ export default function AsciiArt() {
   const [asciiHtml, setAsciiHtml] = useState('');
   const [plainAscii, setPlainAscii] = useState('');
   const [ansiAscii, setAnsiAscii] = useState('');
-  const [charSet, setCharSet] = useState('');
+  const [charSet, setCharSet] = useState(presetCharSets.standard);
+  const [message, setMessage] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const [paletteName, setPaletteName] = useState('grayscale');
   const [cellSize, setCellSize] = useState(8);
   const [useColor, setUseColor] = useState(true);
@@ -55,34 +59,45 @@ export default function AsciiArt() {
   const [colors, setColors] = useState(null);
   const canvasRef = useRef(null);
   const editorRef = useRef(null);
-  const fileRef = useRef(null);
+  const [imageFile, setImageFile] = useState(null);
+  const frameRef = useRef(null);
   const prefersReducedMotion = useRef(false);
   const fonts = ['monospace', 'Courier New', 'Fira Code'];
 
   // Load saved preferences
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const savedSet = window.localStorage.getItem('ascii_char_set');
-    const savedPalette = window.localStorage.getItem('ascii_palette');
-    setCharSet(savedSet || presetCharSets.standard);
-    setPaletteName(savedPalette || 'grayscale');
-    prefersReducedMotion.current = window
-      .matchMedia('(prefers-reduced-motion: reduce)')
-      .matches;
+    try {
+      const savedSet = window.localStorage.getItem('ascii_char_set');
+      const savedPalette = window.localStorage.getItem('ascii_palette');
+      if (savedSet) setCharSet(savedSet);
+      if (savedPalette && Object.hasOwn(palettes, savedPalette)) setPaletteName(savedPalette);
+      setLoaded(true);
+    } catch {
+      setMessage('Preferences are unavailable. Changes will last for this session.');
+    }
+    prefersReducedMotion.current = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   }, []);
 
-  // Persist preferences
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (!loaded) return;
+    try {
       window.localStorage.setItem('ascii_char_set', charSet);
       window.localStorage.setItem('ascii_palette', paletteName);
+    } catch {
+      setMessage('Could not save preferences on this device.');
     }
-  }, [charSet, paletteName]);
+  }, [charSet, paletteName, loaded]);
 
-  // Update density when charset changes
   useEffect(() => {
-    setDensity((d) => Math.min(d, charSet.length));
-  }, [charSet]);
+    if (!imageFile) {
+      setImgSrc(null);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImgSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
 
   // Preload default font
   useEffect(() => {
@@ -97,30 +112,32 @@ export default function AsciiArt() {
 
   // Canvas will be used for processing and exporting
 
-  const processFile = useCallback(async () => {
-    if (!fileRef.current) return;
-    const file = fileRef.current;
-    if (file.size > 2 * 1024 * 1024) return; // limit 2MB
-    const bitmap = await createImageBitmap(file);
-    if (bitmap.width * bitmap.height > 4_000_000) return; // size limit
-
-    const effectiveCharSet = (() => {
-      const chars = charSet.split('');
-      const step = chars.length / density;
-      let result = '';
-      for (let i = 0; i < density; i += 1) {
-        result += chars[Math.floor(i * step)] || '';
-      }
-      return result;
-    })();
-
-    const width = Math.floor(bitmap.width / cellSize);
-    const height = Math.floor(bitmap.height / cellSize);
+  const processFile = useCallback(async (isCurrent) => {
+    if (!imageFile || !charSet || cellSize < 4 || cellSize > 32 || !Number.isInteger(cellSize)) return;
+    const chars = Array.from(charSet);
+    const count = Math.min(chars.length, Math.max(density, 2));
+    const effectiveCharSet = Array.from({ length: count }, (_, i) =>
+      chars[Math.round(i * (chars.length - 1) / Math.max(count - 1, 1))],
+    );
+    const bitmap = await createImageBitmap(imageFile);
+    const width = Math.max(1, Math.floor(bitmap.width / cellSize));
+    const height = Math.max(1, Math.floor(bitmap.height / cellSize));
     const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    canvas.width = width;
-    canvas.height = height;
-    ctx.drawImage(bitmap, 0, 0, width, height);
+    const ctx = canvas?.getContext('2d');
+    try {
+      if (!isCurrent() || !ctx) return;
+      if (bitmap.width * bitmap.height > 4_000_000) {
+        setMessage('Choose an image up to four megapixels.');
+        return;
+      }
+      canvas.width = width;
+      canvas.height = height;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+    } finally {
+      bitmap.close();
+    }
+    setMessage('');
+    setColors(null);
     const imageData = ctx.getImageData(0, 0, width, height);
     const data = imageData.data;
     const colorsArr = new Uint8ClampedArray(width * height * 3);
@@ -172,9 +189,10 @@ export default function AsciiArt() {
         let ansiRow = '';
         for (let x = 0; x < width; x += 1) {
           const idx = y * width + x;
-          const gx = gray[idx];
-          const charIndex = Math.floor((gx / 255) * (effectiveCharSet.length - 1));
-          const newPixel = (charIndex / (effectiveCharSet.length - 1)) * 255;
+          // Diffused error can push a channel outside the valid intensity range.
+          const gx = Math.max(0, Math.min(255, gray[idx]));
+          const charIndex = Math.round((gx / 255) * (effectiveCharSet.length - 1));
+          const newPixel = (charIndex / Math.max(1, effectiveCharSet.length - 1)) * 255;
           const error = gx - newPixel;
           if (x + 1 < width) gray[idx + 1] += error * (7 / 16);
           if (y + 1 < height) {
@@ -194,10 +212,10 @@ export default function AsciiArt() {
           const ch = effectiveCharSet[effectiveCharSet.length - 1 - charIndex];
           plainRow += ch;
           if (useColor) {
-            htmlRow += `<span style="color: rgb(${r},${g},${b})">${ch}</span>`;
+            htmlRow += `<span style="color: rgb(${r},${g},${b})">${escapeText(ch)}</span>`;
             ansiRow += `\u001b[38;2;${r};${g};${b}m${ch}`;
           } else {
-            htmlRow += ch;
+            htmlRow += escapeText(ch);
             ansiRow += ch;
           }
         }
@@ -212,7 +230,7 @@ export default function AsciiArt() {
         setAnsiAscii((a) => a + ansiChunk);
       }
       if (y < height) {
-        requestAnimationFrame(step);
+        frameRef.current = requestAnimationFrame(step);
       } else {
         const update = () => {
           setColors({ data: colorsArr, width, height });
@@ -221,32 +239,46 @@ export default function AsciiArt() {
         if (prefersReducedMotion.current) {
           update();
         } else {
-          requestAnimationFrame(update);
+          frameRef.current = requestAnimationFrame(update);
         }
       }
     };
-    requestAnimationFrame(step);
-  }, [charSet, density, cellSize, paletteName, useColor, contrast, brightness]);
+    frameRef.current = requestAnimationFrame(step);
+  }, [imageFile, charSet, density, cellSize, paletteName, useColor, contrast, brightness]);
 
-  const handleFile = useCallback(
-    (e) => {
-      const file = e.target.files[0];
-      if (!file || !file.type.startsWith('image/')) return;
-      fileRef.current = file;
-      setImgSrc(URL.createObjectURL(file));
-      processFile();
-    },
-    [processFile],
-  );
+  const handleFile = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    if (!file.type.startsWith('image/') || file.size > 2 * 1024 * 1024) {
+      setMessage('Choose an image up to 2 MB.');
+      return;
+    }
+    undoStack.current = [];
+    redoStack.current = [];
+    setTypingMode(false);
+    setImageFile(file);
+  };
 
   useEffect(() => {
-    processFile();
-  }, [processFile, contrast, brightness, density, cellSize, charSet, paletteName, useColor]);
+    let active = true;
+    void processFile(() => active).catch(() => {
+      if (active) setMessage('This image could not be processed. Choose a different image.');
+    });
+    return () => {
+      active = false;
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    };
+  }, [processFile]);
 
-  const copyAscii = useCallback(() => {
-    const text = useColor ? ansiAscii : plainAscii;
-    if (text) navigator.clipboard.writeText(text);
-  }, [useColor, ansiAscii, plainAscii]);
+  const copyAscii = async () => {
+    try {
+      await navigator.clipboard.writeText(plainAscii);
+      setMessage('Copied text.');
+    } catch {
+      setMessage('Clipboard unavailable. Select the output and copy manually.');
+    }
+  };
 
   const downloadAnsi = useCallback(() => {
     if (!ansiAscii) return;
@@ -271,10 +303,14 @@ export default function AsciiArt() {
   }, [plainAscii]);
 
   const downloadPng = useCallback(async () => {
-    if (!plainAscii || !colors) return;
-    const lines = plainAscii.trimEnd().split('\n');
-    const width = colors.width;
-    const height = colors.height;
+    if (!plainAscii || cellSize < 4 || cellSize > 32) return;
+    const lines = plainAscii.replace(/\n$/, '').split('\n').map(line => Array.from(line));
+    const width = colors?.width ?? lines.reduce((max, line) => Math.max(max, line.length), 1);
+    const height = colors?.height ?? lines.length;
+    if (width * height * cellSize * cellSize > 16_000_000) {
+      setMessage('This image is too large to export. Reduce the cell size or text length.');
+      return;
+    }
     const canvas = canvasRef.current;
     canvas.width = width * cellSize;
     canvas.height = height * cellSize;
@@ -290,11 +326,10 @@ export default function AsciiArt() {
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
         const cIdx = (y * width + x) * 3;
-        const r = colors.data[cIdx];
-        const g = colors.data[cIdx + 1];
-        const b = colors.data[cIdx + 2];
-        ctx.fillStyle = useColor ? `rgb(${r},${g},${b})` : '#FFFFFF';
-        const ch = lines[y][x];
+        ctx.fillStyle = useColor && colors
+          ? `rgb(${colors.data[cIdx]},${colors.data[cIdx + 1]},${colors.data[cIdx + 2]})`
+          : '#FFFFFF';
+        const ch = lines[y]?.[x] ?? ' ';
         ctx.fillText(ch, x * cellSize, y * cellSize);
       }
     }
@@ -324,27 +359,32 @@ export default function AsciiArt() {
     setAltText('Custom ASCII art typing mode');
   };
 
+  const applyText = (text) => {
+    setImageFile(null);
+    setColors(null);
+    setPlainAscii(text);
+    setAnsiAscii(text);
+    setAsciiHtml(escapeText(text).replace(/\n/g, '<br/>'));
+  };
+
   const handleEditorChange = (e) => {
     undoStack.current.push(plainAscii);
     redoStack.current = [];
-    setPlainAscii(e.target.value);
-    setAsciiHtml(DOMPurify.sanitize(e.target.value.replace(/\n/g, '<br/>')));
+    applyText(e.target.value);
   };
 
   const undo = () => {
     if (!undoStack.current.length) return;
     redoStack.current.push(plainAscii);
     const prev = undoStack.current.pop();
-    setPlainAscii(prev);
-    setAsciiHtml(DOMPurify.sanitize(prev.replace(/\n/g, '<br/>')));
+    applyText(prev);
   };
 
   const redo = () => {
     if (!redoStack.current.length) return;
     undoStack.current.push(plainAscii);
     const next = redoStack.current.pop();
-    setPlainAscii(next);
-    setAsciiHtml(DOMPurify.sanitize(next.replace(/\n/g, '<br/>')));
+    applyText(next);
   };
 
   const handleEditorKeyDown = (e) => {
@@ -365,6 +405,10 @@ export default function AsciiArt() {
 
   const playAltText = () => {
     if (!altText) return;
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      setMessage(altText);
+      return;
+    }
     const utter = new SpeechSynthesisUtterance(altText);
     window.speechSynthesis.speak(utter);
   };
@@ -375,6 +419,7 @@ export default function AsciiArt() {
         <input
           type="file"
           accept="image/*"
+          aria-label="Choose an image"
           onChange={handleFile}
           className="mb-2"
         />
@@ -382,9 +427,10 @@ export default function AsciiArt() {
           Charset:
           <input
             type="text"
+            aria-label="Charset"
             value={charSet}
             onChange={(e) =>
-              setCharSet(DOMPurify.sanitize(e.target.value).slice(0, 256))
+              setCharSet(e.target.value.slice(0, 256))
             }
             className="px-1 bg-gray-700"
           />
@@ -392,7 +438,11 @@ export default function AsciiArt() {
         <label className="flex items-center gap-2">
           Preset:
           <select
-            onChange={(e) => setCharSet(presetCharSets[e.target.value])}
+            onChange={(e) => {
+              const chars = presetCharSets[e.target.value];
+              setCharSet(chars);
+              setDensity(chars.length);
+            }}
             className="bg-gray-700"
             defaultValue="standard"
           >
@@ -409,8 +459,10 @@ export default function AsciiArt() {
             type="number"
             min="4"
             max="32"
+            aria-label="Cell size"
             value={cellSize}
             onChange={(e) => setCellSize(Number(e.target.value))}
+            onBlur={() => setCellSize(Math.max(4, Math.min(32, Math.round(cellSize))))}
             className="w-16 px-1 bg-gray-700"
           />
         </label>
@@ -445,8 +497,8 @@ export default function AsciiArt() {
           <input
             type="range"
             min="2"
-            max={charSet.length || 2}
-            value={density}
+            max={Math.max(2, Array.from(charSet).length)}
+            value={Math.min(density, Math.max(2, Array.from(charSet).length))}
             onChange={(e) => setDensity(Number(e.target.value))}
             className="w-24"
             aria-label="Character density"
@@ -484,6 +536,7 @@ export default function AsciiArt() {
           Color
           <input
             type="checkbox"
+            aria-label="Color"
             checked={useColor}
             onChange={(e) => setUseColor(e.target.checked)}
           />
@@ -491,6 +544,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={copyAscii}
+          disabled={!plainAscii}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           Copy Text
@@ -498,6 +552,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={downloadAnsi}
+          disabled={!plainAscii}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           ANSI
@@ -505,6 +560,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={downloadTxt}
+          disabled={!plainAscii}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           TXT
@@ -512,6 +568,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={downloadPng}
+          disabled={!plainAscii}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           Export PNG
@@ -549,6 +606,8 @@ export default function AsciiArt() {
           Alt
         </button>
       </div>
+      {message && <p role="status" className="mb-2">{message}</p>}
+      {!charSet && <p role="alert">Enter at least one character to convert an image.</p>}
       {imgSrc && !typingMode && (
         <img
           src={imgSrc}
@@ -559,6 +618,7 @@ export default function AsciiArt() {
       {typingMode ? (
         <textarea
           ref={editorRef}
+          aria-label="ASCII editor"
           value={plainAscii}
           onChange={handleEditorChange}
           onKeyDown={handleEditorKeyDown}
@@ -573,11 +633,12 @@ export default function AsciiArt() {
         />
       ) : (
         <pre
-          className="font-mono whitespace-pre overflow-auto flex-1"
+          aria-label="ASCII preview"
+          className="min-h-32 font-mono whitespace-pre overflow-auto flex-1"
           dangerouslySetInnerHTML={{ __html: asciiHtml }}
         />
       )}
-      <canvas ref={canvasRef} className="hidden w-full h-full" />
+      <canvas aria-label="ASCII conversion canvas" ref={canvasRef} className="hidden w-full h-full" />
       <div className="sr-only" aria-live="polite">
         {altText}
       </div>
