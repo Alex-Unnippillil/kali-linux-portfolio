@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import useOPFSJson from '../../../hooks/useOPFSJson';
 import FormError from '../../ui/FormError';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { openMailto } from '../../../utils/mailto';
@@ -20,6 +21,8 @@ const sanitize = (str: string) =>
   }[c]!));
 
 const errorMap: Record<string, string> = {
+  storage_failed: 'Your message was not stored. Retry or use email.',
+  server_not_configured: 'Message storage is unavailable. Use email instead.',
   rate_limit: 'Too many requests. Please try again later.',
   invalid_input: 'Please check your input and try again.',
   invalid_csrf: 'Security token mismatch. Refresh and retry.',
@@ -86,64 +89,15 @@ const getRecaptchaToken = (siteKey: string): Promise<string> =>
     });
   });
 
-const writeDraft = async (draft: {
-  name: string;
-  email: string;
-  message: string;
-}) => {
-  try {
-    const dir = await (navigator as any).storage?.getDirectory?.();
-    if (!dir) return;
-    const handle = await dir.getFileHandle(DRAFT_FILE, { create: true });
-    const writable = await handle.createWritable();
-    await writable.write(JSON.stringify(draft));
-    await writable.close();
-  } catch {
-    /* ignore */
-  }
-};
-
-const readDraft = async () => {
-  try {
-    const dir = await (navigator as any).storage?.getDirectory?.();
-    if (!dir) return null;
-    const handle = await dir.getFileHandle(DRAFT_FILE);
-    const file = await handle.getFile();
-    const text = await file.text();
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
-
-const deleteDraft = async () => {
-  try {
-    const dir = await (navigator as any).storage?.getDirectory?.();
-    if (!dir) return;
-    await dir.removeEntry(DRAFT_FILE);
-  } catch {
-    /* ignore */
-  }
-};
-
-const uploadAttachments = async (files: File[]) => {
-  if (!files.length) return;
-  const form = new FormData();
-  files.forEach((f) => form.append('files', f));
-  try {
-    await fetch('/api/contact/attachments', {
-      method: 'POST',
-      body: form,
-    });
-  } catch {
-    /* ignore */
-  }
-};
-
 const ContactApp: React.FC = () => {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [message, setMessage] = useState('');
+  const [draft, saveDraft, ready] = useOPFSJson(DRAFT_FILE, { name: '', email: '', message: '' });
+  const name = typeof draft?.name === 'string' ? draft.name : '';
+  const email = typeof draft?.email === 'string' ? draft.email : '';
+  const message = typeof draft?.message === 'string' ? draft.message : '';
+  const [draftWarning, setDraftWarning] = useState(false);
+  const updateDraft = (change: Partial<{ name: string; email: string; message: string }>) => {
+    void saveDraft({ name, email, message, ...change }).then((ok: boolean) => setDraftWarning(!ok));
+  };
   const [honeypot, setHoneypot] = useState('');
   const [attachments, setAttachments] = useState<File[]>([]);
   const [error, setError] = useState('');
@@ -157,39 +111,27 @@ const ContactApp: React.FC = () => {
   const [messageError, setMessageError] = useState('');
 
   useEffect(() => {
-    (async () => {
-      const draft = await readDraft();
-      if (draft) {
-        setName(draft.name || '');
-        setEmail(draft.email || '');
-        setMessage(draft.message || '');
-      }
-    })();
-    (async () => {
+    if (process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true' || (!DEMO_MODE && !process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY)) {
+      setFallback(true);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
       try {
-        const res = await fetch('/api/contact', { credentials: 'same-origin' });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.csrfToken) {
-            setCsrfToken(data.csrfToken);
-            return;
-          }
+        const res = await fetch('/api/contact', { credentials: 'same-origin', signal });
+        const data = res.ok && await res.json();
+        if (!signal.aborted && data?.csrfToken) {
+          setCsrfToken(data.csrfToken);
+          return;
         }
       } catch {
-        /* ignore */
+        // Keep the draft and offer a local email handoff.
       }
-      setFallback(true);
-      setError('Form unavailable in this static preview. Use the options above.');
+      if (!signal.aborted) setFallback(true);
     })();
-    const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || '';
-    if (!DEMO_MODE && (!siteKey || !(window as any).grecaptcha)) {
-      setFallback(true);
-    }
+    return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    void writeDraft({ name, email, message });
-  }, [name, email, message]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,9 +169,14 @@ const ContactApp: React.FC = () => {
       setSubmitting(false);
       return;
     }
+    if (fallback || attachments.length) {
+      setSubmitting(false);
+      openMailto(EMAIL, 'Portfolio enquiry', message);
+      return;
+    }
     let recaptchaToken = '';
     const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || '';
-    let shouldFallback = fallback;
+    let shouldFallback = false;
     if (DEMO_MODE) {
       recaptchaToken = 'demo';
       shouldFallback = false;
@@ -254,21 +201,18 @@ const ContactApp: React.FC = () => {
       csrfToken,
       recaptchaToken,
     });
-    if (result.success) {
+    if (result.success && DEMO_MODE) {
+      setBanner({ type: 'success', message: 'Demo complete. Nothing was sent or stored.' });
+    } else if (result.success) {
       setBanner({ type: 'success', message: 'Message sent' });
-      setName('');
-      setEmail('');
-      setMessage('');
+      updateDraft({ name: '', email: '', message: '' });
       setHoneypot('');
-      await uploadAttachments(attachments);
-      setAttachments([]);
-      void deleteDraft();
     } else {
       const msg = result.error || 'Submission failed';
       setError(msg);
       setBanner({ type: 'error', message: msg });
       if (
-        result.code === 'server_not_configured' ||
+        result.code === 'server_not_configured' || result.code === 'storage_failed' ||
         result.error?.toLowerCase().includes('captcha') ||
         result.error === 'Submission failed'
       ) {
@@ -296,7 +240,7 @@ const ContactApp: React.FC = () => {
       </p>
       {fallback && (
         <p className="mb-6 text-sm">
-          Service unavailable in this mode. You can{' '}
+          Direct submission is unavailable. You can{' '}
           <button
             type="button"
             onClick={() => copyToClipboard(EMAIL)}
@@ -320,14 +264,16 @@ const ContactApp: React.FC = () => {
           </button>
         </p>
       )}
+      {draftWarning && <p role="status">Draft storage unavailable. Copy your message before closing.</p>}
       <form onSubmit={handleSubmit} className="space-y-6 max-w-md">
         <div className="relative">
           <input
+            disabled={!ready || submitting}
             id="contact-name"
             aria-label="Name"
             className="peer w-full rounded border border-gray-700 bg-gray-800 px-3 py-3 text-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => updateDraft({ name: e.target.value })}
             required
             placeholder=" "
           />
@@ -340,12 +286,13 @@ const ContactApp: React.FC = () => {
         </div>
         <div className="relative">
           <input
+            disabled={!ready || submitting}
             id="contact-email"
             aria-label="Email"
             type="email"
             className="peer w-full rounded border border-gray-700 bg-gray-800 px-3 py-3 text-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => updateDraft({ email: e.target.value })}
             required
             aria-invalid={!!emailError}
             aria-describedby={emailError ? 'contact-email-error' : undefined}
@@ -365,12 +312,13 @@ const ContactApp: React.FC = () => {
         </div>
         <div className="relative">
           <textarea
+            disabled={!ready || submitting}
             id="contact-message"
             aria-label="Message"
             className="peer w-full rounded border border-gray-700 bg-gray-800 px-3 py-3 text-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
             rows={4}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => updateDraft({ message: e.target.value })}
             required
             aria-invalid={!!messageError}
             aria-describedby={messageError ? 'contact-message-error' : undefined}
@@ -388,6 +336,7 @@ const ContactApp: React.FC = () => {
             </FormError>
           )}
         </div>
+        <p className="text-sm text-gray-300">Files are previewed locally. Attach them in your email app before sending.</p>
         <AttachmentUploader
           attachments={attachments}
           setAttachments={setAttachments}
@@ -412,13 +361,13 @@ const ContactApp: React.FC = () => {
         {error && <FormError className="mt-3">{error}</FormError>}
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || !ready || (!fallback && !csrfToken)}
           className="flex items-center justify-center rounded bg-blue-600 px-4 py-2 disabled:opacity-50"
         >
           {submitting ? (
             <div className="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
           ) : (
-            'Send'
+            fallback || attachments.length ? 'Compose email' : DEMO_MODE ? 'Test form' : 'Send'
           )}
         </button>
       </form>

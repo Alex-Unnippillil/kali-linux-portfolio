@@ -132,19 +132,22 @@ export default async function handler(req, res) {
     return;
   }
 
+  // A demo validates the form without logging or storing visitor content.
+  if (demoMode) {
+    res.status(200).json({ ok: true, demo: true });
+    return;
+  }
   try {
     const supabase = getServiceSupabase();
-    if (supabase) {
-      await supabase.from('contact_messages').insert([sanitized]);
-    } else if (demoMode) {
-      console.info('Contact submission (demo)', { ip, ...sanitized });
-    } else {
-      console.warn('Supabase client not configured; contact message not stored', { ip });
+    if (!supabase) {
+      res.status(503).json({ ok: false, code: 'server_not_configured' });
+      return;
     }
+    const { error } = await supabase.from('contact_messages').insert([sanitized]);
+    if (error) throw error;
   } catch {
-    console.warn('Failed to store contact message', { ip });
+    res.status(503).json({ ok: false, code: 'storage_failed' });
+    return;
   }
-
-
-  res.status(200).json({ ok: true, demo: demoMode });
+  res.status(200).json({ ok: true, demo: false });
 }

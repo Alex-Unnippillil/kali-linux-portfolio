@@ -54,7 +54,8 @@ const ContactApp: React.FC = () => {
   const [messageError, setMessageError] = useState("");
 
   useEffect(() => {
-    const saved = localStorage.getItem(DRAFT_KEY);
+    let saved;
+    try { saved = localStorage.getItem(DRAFT_KEY); } catch { saved = null; }
     if (saved) {
       try {
         const draft = JSON.parse(saved);
@@ -64,6 +65,10 @@ const ContactApp: React.FC = () => {
       } catch {
         /* ignore */
       }
+    }
+    if (process.env.NEXT_PUBLIC_STATIC_EXPORT === "true" || (!DEMO_MODE && !process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY)) {
+      setFallback(true);
+      return;
     }
     const metaToken =
       typeof document !== "undefined"
@@ -75,6 +80,7 @@ const ContactApp: React.FC = () => {
       setCsrfToken(metaToken);
       return;
     }
+    const controller = new AbortController();
     (async () => {
       const meta = document.querySelector<HTMLMetaElement>(
         'meta[name="csrf-token"]'
@@ -84,7 +90,7 @@ const ContactApp: React.FC = () => {
         return;
       }
       try {
-        const res = await fetch("/api/contact", { credentials: "same-origin" });
+        const res = await fetch("/api/contact", { credentials: "same-origin", signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
           if (data?.csrfToken) {
@@ -95,12 +101,14 @@ const ContactApp: React.FC = () => {
       } catch {
         /* ignore */
       }
+      if (!controller.signal.aborted) setFallback(true);
     })();
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
     const draft = { name, email, message };
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { setError("Draft could not be saved on this device."); }
   }, [name, email, message]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -154,16 +162,18 @@ const ContactApp: React.FC = () => {
         csrfToken,
         recaptchaToken,
       });
-      if (result.success) {
+      if (result.success && DEMO_MODE) {
+        setSuccessMessage("Demo complete. No message was sent or stored.");
+      } else if (result.success) {
         const confirmation =
-          "Your message is on its way. Expect a reply within 24 hours.";
+          "Message sent. Thank you for getting in touch.";
         setToast("Message sent");
         setSuccessMessage(confirmation);
         setName("");
         setEmail("");
         setMessage("");
         setHoneypot("");
-        localStorage.removeItem(DRAFT_KEY);
+        try { localStorage.removeItem(DRAFT_KEY); } catch { setError("Clear the local draft manually."); }
         trackEvent("contact_submit", { method: "form" });
       } else {
         setError(result.error || "Submission failed");
@@ -412,7 +422,7 @@ const ContactApp: React.FC = () => {
             <div className="space-y-3">
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || fallback}
                 className="flex h-12 w-full items-center justify-center rounded-lg bg-[color:var(--kali-control)] px-4 text-sm font-semibold uppercase tracking-wide text-[color:var(--color-inverse)] shadow-[0_12px_38px_color-mix(in_srgb,var(--kali-control)_35%,transparent)] transition hover:bg-[color:color-mix(in_srgb,var(--kali-control)_92%,var(--kali-text)_8%)] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--kali-control)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {submitting ? "Sending..." : "Send message"}
