@@ -1,17 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
+import QRCode, { type QRCodeRenderersOptions } from 'qrcode';
+import useQrPreview from '../../../hooks/useQrPreview';
 
 type Mode = 'scan' | 'generate';
 type ErrorLevel = 'L' | 'M' | 'Q' | 'H';
-type EncodeOptions = NonNullable<Parameters<typeof QRCode.toDataURL>[1]>;
-
-interface EncodeResponse {
-  png: string;
-  svg: string;
-}
-
 const errorLevels: ErrorLevel[] = ['L', 'M', 'Q', 'H'];
 
 const QRTool: React.FC = () => {
@@ -19,7 +13,6 @@ const QRTool: React.FC = () => {
   const trackRef = useRef<MediaStreamTrack | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanFrameRef = useRef<number | null>(null);
-  const workerRef = useRef<Worker | null>(null);
 
   const [mode, setMode] = useState<Mode>('scan');
 
@@ -33,10 +26,6 @@ const QRTool: React.FC = () => {
   const [genText, setGenText] = useState('');
   const [genLevel, setGenLevel] = useState<ErrorLevel>('M');
   const [genInvert, setGenInvert] = useState(false);
-  const [genPng, setGenPng] = useState('');
-  const [genSvg, setGenSvg] = useState('');
-  const [genError, setGenError] = useState('');
-
   const stopCamera = useCallback(() => {
     if (scanFrameRef.current !== null) {
       cancelAnimationFrame(scanFrameRef.current);
@@ -87,6 +76,7 @@ const QRTool: React.FC = () => {
           await videoEl.play();
         }
 
+        if (!active) return;
         if ('BarcodeDetector' in window) {
           const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
           const scan = async () => {
@@ -95,7 +85,7 @@ const QRTool: React.FC = () => {
               const target = videoRef.current;
               if (target) {
                 const codes = await detector.detect(target);
-                if (codes[0]?.rawValue) setResult(codes[0].rawValue);
+                if (active && codes[0]?.rawValue) setResult(codes[0].rawValue);
               }
             } catch {
               /* ignore */
@@ -105,15 +95,15 @@ const QRTool: React.FC = () => {
           scan();
         } else {
           const jsQR = (await import('jsqr')).default;
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
           const scanFrame = async () => {
             if (!active || mode !== 'scan') return;
             try {
               const videoElLocal = videoRef.current;
               if (videoElLocal && videoElLocal.readyState === videoElLocal.HAVE_ENOUGH_DATA) {
-                const canvas = document.createElement('canvas');
-                canvas.width = videoElLocal.videoWidth;
-                canvas.height = videoElLocal.videoHeight;
-                const ctx = canvas.getContext('2d');
+                if (canvas.width !== videoElLocal.videoWidth) canvas.width = videoElLocal.videoWidth;
+                if (canvas.height !== videoElLocal.videoHeight) canvas.height = videoElLocal.videoHeight;
                 if (ctx) {
                   ctx.drawImage(videoElLocal, 0, 0, canvas.width, canvas.height);
                   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -129,6 +119,8 @@ const QRTool: React.FC = () => {
           scanFrame();
         }
       } catch (err) {
+        if (!active) return;
+        stopCamera();
         if (err instanceof DOMException && err.name === 'NotAllowedError') {
           setError('Camera access was denied');
         } else {
@@ -162,69 +154,19 @@ const QRTool: React.FC = () => {
     }
   }, [result]);
 
-  const initWorker = useCallback(() => {
-    if (!workerRef.current) {
-      workerRef.current = new Worker(
-        new URL('../../../workers/qrEncode.worker.ts', import.meta.url),
-      );
-    }
-    return workerRef.current;
-  }, []);
-
-  const encodeQr = useCallback(
-    (text: string, opts: EncodeOptions) =>
-      new Promise<EncodeResponse>((resolve, reject) => {
-        const worker = initWorker();
-        worker.onmessage = (event: MessageEvent<EncodeResponse>) => {
-          resolve(event.data);
-        };
-        worker.onerror = () => {
-          reject(new Error('Worker encode failed'));
-        };
-        worker.postMessage({ text, opts });
-      }),
-    [initWorker],
-  );
-
-  useEffect(() => {
-    return () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-    };
-  }, []);
-
-  const genOpts = useMemo<EncodeOptions>(
+  const genOpts = useMemo<QRCodeRenderersOptions>(
     () => ({
       errorCorrectionLevel: genLevel,
       color: {
         dark: genInvert ? '#ffffff' : '#000000',
         light: genInvert ? '#000000' : '#ffffff',
       },
-      margin: 1,
+      margin: 4,
     }),
     [genInvert, genLevel],
   );
 
-  useEffect(() => {
-    if (mode !== 'generate') return;
-
-    const timeoutId = setTimeout(() => {
-      const value = genText || ' ';
-      encodeQr(value, genOpts)
-        .then(({ png, svg }) => {
-          setGenPng(png);
-          setGenSvg(svg);
-          setGenError('');
-        })
-        .catch(() => {
-          setGenPng('');
-          setGenSvg('');
-          setGenError('Could not generate QR');
-        });
-    }, 200);
-
-    return () => clearTimeout(timeoutId);
-  }, [encodeQr, genOpts, genText, mode]);
+  const { png: genPng, svg: genSvg, error: genError } = useQrPreview(genText, genOpts, mode === 'generate');
 
   const copyResult = () => {
     if (result) navigator.clipboard?.writeText(result).catch(() => {});

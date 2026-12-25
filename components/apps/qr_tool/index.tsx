@@ -1,5 +1,6 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import useQrPreview from '../../../hooks/useQrPreview';
 import QRCode from 'qrcode';
 
 interface BatchItem {
@@ -16,41 +17,9 @@ const QRTool: React.FC = () => {
   const [text, setText] = useState('');
   const [level, setLevel] = useState<ErrorLevel>('M');
   const [invert, setInvert] = useState(false);
-  const [png, setPng] = useState('');
-  const [svg, setSvg] = useState('');
+  const [batchError, setBatchError] = useState('');
   const [csv, setCsv] = useState('');
   const [batch, setBatch] = useState<BatchItem[]>([]);
-  const workerRef = React.useRef<Worker | null>(null);
-
-  const initWorker = React.useCallback(() => {
-    if (
-      !workerRef.current &&
-      typeof window !== 'undefined' &&
-      typeof Worker === 'function'
-    ) {
-      workerRef.current = new Worker(
-        new URL('../../../workers/qrEncode.worker.ts', import.meta.url),
-      );
-    }
-    return workerRef.current;
-  }, []);
-
-  const encodeQr = React.useCallback(
-    (text: string) =>
-      new Promise<{ png: string; svg: string }>((resolve) => {
-        const w = initWorker();
-        if (!w) {
-          resolve({ png: '', svg: '' });
-          return;
-        }
-        w.onmessage = (
-          e: MessageEvent<{ png: string; svg: string }>,
-        ) => resolve(e.data);
-        w.postMessage({ text, opts: optsRef.current });
-      }),
-    [initWorker],
-  );
-
   const opts = useMemo(
     () => ({
       errorCorrectionLevel: level,
@@ -58,28 +27,12 @@ const QRTool: React.FC = () => {
         dark: invert ? '#ffffff' : '#000000',
         light: invert ? '#000000' : '#ffffff',
       },
-      margin: 1,
+      margin: 4,
     }),
     [level, invert],
   );
 
-  const optsRef = React.useRef(opts);
-  useEffect(() => {
-    optsRef.current = opts;
-  }, [opts]);
-
-  useEffect(() => {
-    const value = text || ' ';
-    encodeQr(value)
-      .then(({ png: p, svg: s }) => {
-        setPng(p);
-        setSvg(s);
-      })
-      .catch(() => {
-        setPng('');
-        setSvg('');
-      });
-  }, [text, opts, encodeQr]);
+  const { png, svg, error } = useQrPreview(text, opts);
 
   const downloadDataUrl = (dataUrl: string, filename: string) => {
     const link = document.createElement('a');
@@ -111,17 +64,23 @@ const QRTool: React.FC = () => {
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
-    const items = await Promise.all(
-      lines.map(async (line, i) => {
-        const [val, nameCol] = line.split(',');
-        const value = val.trim();
-        const name = nameCol ? nameCol.trim() : `code-${i + 1}`;
-        const pngData = await QRCode.toDataURL(value, opts);
-        const svgText = await QRCode.toString(value, { ...opts, type: 'svg' });
-        return { name, png: pngData, svg: svgText };
-      }),
-    );
-    setBatch(items);
+    setBatchError('');
+    try {
+      const items = await Promise.all(
+        lines.map(async (line, i) => {
+          const [val, nameCol] = line.split(',');
+          const value = val.trim();
+          if (!value) throw new Error('Empty QR payload');
+          const name = nameCol?.trim() || `code-${i + 1}`;
+          const pngData = await QRCode.toDataURL(value, opts);
+          const svgText = await QRCode.toString(value, { ...opts, type: 'svg' });
+          return { name, png: pngData, svg: svgText };
+        }),
+      );
+      setBatch(items);
+    } catch {
+      setBatchError('Could not generate this batch. Check for empty or oversized rows.');
+    }
   };
 
   return (
@@ -131,6 +90,7 @@ const QRTool: React.FC = () => {
           <span className="text-sm">Text</span>
           <input
             id="qr-input"
+            aria-label="Text"
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -156,6 +116,7 @@ const QRTool: React.FC = () => {
           <label htmlFor="qr-invert" className="flex items-center gap-1 text-sm">
             <input
               id="qr-invert"
+              aria-label="Invert"
               type="checkbox"
               checked={invert}
               onChange={(e) => setInvert(e.target.checked)}
@@ -165,6 +126,7 @@ const QRTool: React.FC = () => {
           <button
             type="button"
             onClick={downloadPng}
+            disabled={!png}
             className="px-2 py-1 bg-blue-600 rounded"
           >
             PNG
@@ -172,11 +134,13 @@ const QRTool: React.FC = () => {
           <button
             type="button"
             onClick={downloadSvg}
+            disabled={!svg}
             className="px-2 py-1 bg-blue-600 rounded"
           >
             SVG
           </button>
         </div>
+        {error && <p role="alert">{error}</p>}
         {png && <img src={png} alt="QR preview" className="h-48 w-48 bg-white" />}
       </div>
       <div className="space-y-2">
@@ -184,6 +148,7 @@ const QRTool: React.FC = () => {
           <span className="text-sm">Batch CSV (text,name)</span>
           <textarea
             id="qr-csv"
+            aria-label="Batch CSV (text,name)"
             rows={4}
             value={csv}
             onChange={(e) => setCsv(e.target.value)}
@@ -197,10 +162,11 @@ const QRTool: React.FC = () => {
         >
           Generate Batch
         </button>
+        {batchError && <p role="alert">{batchError}</p>}
         {batch.length > 0 && (
           <div className="grid grid-cols-2 gap-4 pt-2 sm:grid-cols-3">
-            {batch.map((item) => (
-              <div key={item.name} className="flex flex-col items-center space-y-1">
+            {batch.map((item, index) => (
+              <div key={`${index}-${item.name}`} className="flex flex-col items-center space-y-1">
                 <img src={item.png} alt={item.name} className="w-32 h-32 bg-white" />
                 <div className="text-center text-xs break-all">{item.name}</div>
                 <div className="flex gap-1">
