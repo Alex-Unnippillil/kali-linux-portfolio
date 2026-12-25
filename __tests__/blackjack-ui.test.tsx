@@ -1,10 +1,45 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import Blackjack from '../components/apps/blackjack';
+import { Shoe } from '../components/apps/blackjack/engine';
+import PracticeCount from '../components/apps/blackjack/PracticeCount';
 
 const card = (value: string) => ({ suit: '\u2660', value });
 
 describe('Blackjack UI', () => {
+  test('history explains when the first result will appear', () => {
+    render(<Blackjack windowMeta={{ isFocused: true }} />);
+    fireEvent.click(screen.getByText('Show History'));
+    expect(screen.getByText(/Finish a hand/)).toBeVisible();
+    fireEvent.click(screen.getByText('Hide History'));
+    expect(screen.queryByText(/Finish a hand/)).toBeNull();
+  });
+
+  test('practice allows one whole-number guess per card and cancels pending draws on reset', () => {
+    jest.useFakeTimers();
+    const draw = jest.spyOn(Shoe.prototype, 'draw');
+    try {
+      render(<React.StrictMode><PracticeCount /></React.StrictMode>);
+      const input = screen.getByLabelText('Enter running count guess');
+      const submit = screen.getByText('Submit');
+      fireEvent.change(input, { target: { value: '0.5' } });
+      expect(submit).toBeDisabled();
+      fireEvent.change(input, { target: { value: '0' } });
+      fireEvent.click(submit);
+      expect(input).toHaveAttribute('readonly');
+      fireEvent.change(input, { target: { value: '1' } });
+      expect(submit).toBeDisabled();
+      fireEvent.click(screen.getByText('New Shoe'));
+      expect(input).toHaveValue(null);
+      draw.mockClear();
+      act(() => { jest.advanceTimersByTime(1500); });
+      expect(draw).not.toHaveBeenCalled();
+    } finally {
+      draw.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   test('keyboard shortcuts do not fire while typing in inputs', () => {
     render(<Blackjack windowMeta={{ isFocused: true }} />);
     const penetrationInput = screen.getByLabelText('Penetration');

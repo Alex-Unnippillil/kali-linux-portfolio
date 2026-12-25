@@ -1,13 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import usePersistentState from '../../../hooks/usePersistentState';
-import { Shoe } from './engine';
-
-const getHiLoDelta = (card) => {
-  if (!card) return 0;
-  if (['2', '3', '4', '5', '6'].includes(card.value)) return 1;
-  if (['10', 'J', 'Q', 'K', 'A'].includes(card.value)) return -1;
-  return 0;
-};
+import { getHiLoDelta, Shoe } from './engine';
 
 const getDeltaLabel = (delta) => {
   if (delta > 0) return `+${delta}`;
@@ -25,7 +18,8 @@ const PracticeCount = ({
   title = 'Practice Count',
   onBestStreakChange,
 }) => {
-  const shoeRef = useRef(new Shoe(1));
+  const [shoe] = useState(() => new Shoe(1));
+  const started = useRef(false);
   const [card, setCard] = useState(null);
   const [guess, setGuess] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -40,33 +34,35 @@ const PracticeCount = ({
     false,
     (v) => typeof v === 'boolean',
   );
-  const [showAnswer, setShowAnswer] = useState(false);
+  const [newShoe, setNewShoe] = useState(true);
   const [answer, setAnswer] = useState(null);
-  const [runningCount, setRunningCount] = useState(shoeRef.current.runningCount);
-  const [composition, setComposition] = useState({ ...shoeRef.current.composition });
+  const [runningCount, setRunningCount] = useState(shoe.runningCount);
+  const [composition, setComposition] = useState({ ...shoe.composition });
   const revealTimeoutRef = useRef(null);
 
   const drawCard = useCallback(() => {
-    setCard(shoeRef.current.draw());
-    setRunningCount(shoeRef.current.runningCount);
-    setComposition({ ...shoeRef.current.composition });
-  }, []);
+    const previous = shoe.shuffleCount;
+    setCard(shoe.draw());
+    setNewShoe(previous !== shoe.shuffleCount || shoe.dealt === 2);
+    setRunningCount(shoe.runningCount);
+    setComposition({ ...shoe.composition });
+  }, [shoe]);
 
   const resetShoe = useCallback(() => {
-    shoeRef.current.shuffle();
+    clearTimeout(revealTimeoutRef.current);
+    setGuess('');
+    shoe.shuffle();
     setStreak(0);
     setFeedback('');
-    setShowAnswer(false);
     setAnswer(null);
     drawCard();
-  }, [drawCard]);
+  }, [drawCard, shoe]);
 
   const scheduleNextCard = useCallback(() => {
     if (revealTimeoutRef.current) {
       clearTimeout(revealTimeoutRef.current);
     }
     revealTimeoutRef.current = setTimeout(() => {
-      setShowAnswer(false);
       setAnswer(null);
       setFeedback('');
       drawCard();
@@ -74,7 +70,11 @@ const PracticeCount = ({
   }, [drawCard]);
 
   useEffect(() => {
-    drawCard();
+    // Strict Mode restarts effects. The player must see every counted card.
+    if (!started.current) {
+      started.current = true;
+      drawCard();
+    }
     return () => {
       if (revealTimeoutRef.current) {
         clearTimeout(revealTimeoutRef.current);
@@ -88,18 +88,17 @@ const PracticeCount = ({
     }
   }, [bestStreak, onBestStreakChange]);
 
-  const submitGuess = useCallback(() => {
-    if (!card) return;
-    const parsedGuess = parseInt(guess, 10);
-    const actual = shoeRef.current.runningCount;
+  const canSubmit = card && !answer && guess.trim() !== '' && Number.isSafeInteger(Number(guess));
+  const submitGuess = () => {
+    if (!canSubmit) return;
+    const parsedGuess = Number(guess);
+    const actual = shoe.runningCount;
     const delta = getHiLoDelta(card);
     const correct = parsedGuess === actual;
     if (correct) {
-      setStreak((prev) => {
-        const next = prev + 1;
-        setBestStreak((best) => (next > best ? next : best));
-        return next;
-      });
+      const next = streak + 1;
+      setStreak(next);
+      setBestStreak((best) => Math.max(best, next));
       setFeedback(`Correct! Count is ${actual}.`);
     } else {
       setStreak(0);
@@ -111,21 +110,28 @@ const PracticeCount = ({
       delta,
       cardLabel: `${card.value}${card.suit}`,
     });
-    setShowAnswer(true);
     scheduleNextCard();
-  }, [card, guess, scheduleNextCard, setBestStreak]);
+  };
 
-  const shouldReveal = revealEnabled || showAnswer;
+  const shouldReveal = revealEnabled || answer;
 
   return (
     <div
-      className={`flex h-full w-full flex-col items-center justify-center gap-4 bg-[color:color-mix(in_srgb,var(--color-surface)_65%,transparent)] p-4 text-kali-text select-none ${className}`}
+      className={`flex h-full w-full flex-col items-center overflow-y-auto gap-2 bg-[color:color-mix(in_srgb,var(--color-surface)_65%,transparent)] p-4 text-kali-text select-none ${className}`}
     >
       <div className="text-xs uppercase tracking-[0.2em] text-kali-control">{title}</div>
-      {card && <div className="text-4xl">{`${card.value}${card.suit}`}</div>}
+      <p className="text-center text-sm text-kali-muted">
+        {newShoe && <strong>New shoe. Start at 0. </strong>}
+        Add 1 for 2–6, subtract 1 for 10 to ace. Keep the count for 7–9.
+      </p>
+      {card && <div className="text-4xl" aria-label="Current card">{`${card.value}${card.suit}`}</div>}
       <input
         type="number"
         value={guess}
+        readOnly={Boolean(answer)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.repeat) submitGuess();
+        }}
         onChange={(e) => setGuess(e.target.value)}
         className="w-28 rounded border border-[color:var(--kali-border)] bg-[var(--kali-surface)] px-2 py-1 text-center text-kali-text transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
         aria-label="Enter running count guess"
@@ -135,7 +141,7 @@ const PracticeCount = ({
           type="button"
           className="rounded bg-kali-muted px-3 py-1 text-sm font-medium text-kali-text transition-colors hover:bg-kali-primary hover:text-kali-inverse focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus disabled:cursor-not-allowed disabled:opacity-50"
           onClick={submitGuess}
-          disabled={guess.trim() === ''}
+          disabled={!canSubmit}
         >
           Submit
         </button>
@@ -172,9 +178,9 @@ const PracticeCount = ({
           {feedback}
         </div>
       )}
-      {showAnswer && answer && (
+      {answer && (
         <div className="text-center text-xs text-kali-text">
-          Hi-Lo impact for {answer.cardLabel}: {getDeltaLabel(answer.delta)} (2-6:+1, 7-9:0, 10-A:-1)
+          Hi-Lo impact for {answer.cardLabel}: {getDeltaLabel(answer.delta)}
         </div>
       )}
       <div className="text-sm sm:text-base">Streak: {streak}</div>

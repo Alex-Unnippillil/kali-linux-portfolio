@@ -207,15 +207,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
     return `${prefix}${value.toFixed(digits)}`;
   }, []);
 
-  const totalCardsRemaining = useMemo(
-    () => Object.values(shoeComposition).reduce((sum, count) => sum + count, 0),
-    [shoeComposition],
-  );
-
-  const decksRemaining = useMemo(() => {
-    if (totalCardsRemaining <= 0) return 0;
-    return totalCardsRemaining / 52;
-  }, [totalCardsRemaining]);
+  const decksRemaining = gameRef.current.shoe.cards.length / 52;
 
   const trueCountRaw = useMemo(() => {
     if (decksRemaining <= 0) return 0;
@@ -1087,6 +1079,11 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                 <span>{(penetration * 100).toFixed(0)}%</span>
               </label>
             </div>
+            {showHistory && recentHistory.length === 0 && (
+              <p role="status" className="text-sm text-kali-muted">
+                Finish a hand to see your last five results here.
+              </p>
+            )}
             {showHistory && recentHistory.length > 0 && (
               <div className="w-full max-w-xl rounded border border-[color:color-mix(in_srgb,var(--kali-control)_35%,var(--kali-border))] bg-[color:color-mix(in_srgb,var(--color-surface)_85%,transparent)] px-4 py-3 text-xs text-kali-text">
                 <div className="mb-2 text-xs uppercase tracking-wide text-kali-control">
@@ -1111,9 +1108,14 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                 </ul>
               </div>
             )}
-            <div className="mt-2 sm:hidden">
+            <details className="text-center text-sm sm:hidden">
+              <summary className="cursor-pointer rounded px-3 py-2 text-kali-muted">Touch gamepad</summary>
+              <p className="mb-2 text-xs text-kali-muted">
+                {roundActive ? 'A to hit · B to stand · → to double · ← to surrender'
+                  : '← or → to change your bet · B adds 5 · A deals'}
+              </p>
               <VirtualPad onDirection={handlePadDirection} onButton={handlePadButton} />
-            </div>
+            </details>
           </div>
         </div>
       )}

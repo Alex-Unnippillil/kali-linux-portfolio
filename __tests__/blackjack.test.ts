@@ -3,6 +3,19 @@ import { Shoe, BlackjackGame, basicStrategy, calculateBustProbability, isSoft } 
 const card = (v: string) => ({ suit: '\u2660', value: v });
 
 describe('Shoe mechanics', () => {
+  test('the count and hints only include exposed cards, even after settlement is retried', () => {
+    const game = new BlackjackGame({ decks: 1, bankroll: 100 });
+    expect(game.shoe.runningCount).toBe(0);
+    expect(Object.values<number>(game.shoe.composition).reduce((a, b) => a + b, 0)).toBe(52);
+    game.startRound(10, ['2', '3', '9', 'K'].map(card));
+    expect(game.shoe.runningCount).toBe(2);
+    expect(game.shoe.composition.K).toBe(4);
+    game.stand();
+    game.dealerPlayAndSettle();
+    expect(game.shoe.runningCount).toBe(1);
+    expect(game.shoe.composition.K).toBe(3);
+  });
+
   test('burn card and cut card shuffle', () => {
     const shoe = new Shoe(2, 0.5);
     expect(shoe.cards.length).toBe(2 * 52 - 1); // burn card removed

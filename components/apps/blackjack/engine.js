@@ -20,6 +20,12 @@ const shuffleArray = (array) => {
   }
 };
 
+export const getHiLoDelta = (card) => {
+  if (['2', '3', '4', '5', '6'].includes(card.value)) return 1;
+  if (['10', 'J', 'Q', 'K', 'A'].includes(card.value)) return -1;
+  return 0;
+};
+
 export class Shoe {
   constructor(decks = 6, penetration = 0.75) {
     if (!Number.isSafeInteger(decks) || decks < 1 || decks > 8) throw new Error('Invalid deck count');
@@ -46,22 +52,26 @@ export class Shoe {
     RANKS.forEach((r) => {
       this.composition[r] = this.decks * 4;
     });
-    // burn one card
-    this.draw();
+    // The burn card is removed from the shoe but never seen by the player.
+    this.draw(false, false);
   }
 
-  draw(inRound = false) {
+  draw(inRound = false, faceUp = true) {
     // The cut card calls for a shuffle before the next round, never mid-hand.
     if ((!inRound && this.dealt >= this.shufflePoint) || this.cards.length === 0) {
       this.shuffle();
     }
     this.dealt += 1;
     const card = this.cards.pop();
-    const v = card.value;
-    if (this.composition[v] !== undefined) this.composition[v] -= 1;
-    if (['2', '3', '4', '5', '6'].includes(v)) this.runningCount += 1;
-    else if (['10', 'J', 'Q', 'K', 'A'].includes(v)) this.runningCount -= 1;
+    if (faceUp) this.reveal(card);
     return card;
+  }
+
+  reveal(card) {
+    // Hints sample all unseen ranks. Counting a face-down card here would
+    // leak its value through the count and through the bust probability.
+    this.composition[card.value] -= 1;
+    this.runningCount += getHiLoDelta(card);
   }
 }
 
@@ -206,7 +216,8 @@ export class BlackjackGame {
       doubled: false,
       surrendered: false,
     }));
-    const dealer = [this.shoe.draw(true), this.shoe.draw(true)];
+    const dealer = [this.shoe.draw(true), this.shoe.draw(true, false)];
+    this.dealShuffle = this.shoe.shuffleCount;
     this.playerHands = players;
     this.dealerHand = dealer;
     this.dealerBlackjack = handValue(dealer) === 21;
@@ -303,6 +314,7 @@ export class BlackjackGame {
   dealerPlayAndSettle() {
     if (this.settled || !this.playerHands.length || this.playerHands.some((hand) => !hand.finished)) return;
     this.settled = true;
+    if (this.dealShuffle === this.shoe.shuffleCount) this.shoe.reveal(this.dealerHand[1]);
     const needsComparison = this.playerHands.some((hand) => !hand.busted && !hand.surrendered);
     if (!this.dealerBlackjack && needsComparison) {
       while (
