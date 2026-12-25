@@ -14,14 +14,18 @@ test('a custom word search survives reload, records a drag and starts another pu
   await page.mouse.down();
   await cell(positions[positions.length - 1]).hover();
   await page.mouse.up();
-  await expect(page.getByText('RAIN', { exact: true })).toHaveClass(/word-found/);
+  // A live region also announces the word immediately after the drag.
+  const rain = page.getByRole('list').getByText('RAIN', { exact: true });
+  await expect(rain).toHaveClass(/word-found/);
+  await expect(page.getByRole('status').filter({ hasText: 'Found word RAIN' })).toBeAttached();
   await page.reload();
-  await expect(page.getByText('RAIN', { exact: true })).toHaveClass(/word-found/);
+  await expect(rain).toHaveClass(/word-found/);
   await expect(page.getByLabel('Allow diagonal words')).not.toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(grid).toBeInViewport({ ratio: 0.99 });
   const original = await grid.innerText();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect.poll(() => grid.innerText()).not.toEqual(original);
-  await expect(page.getByText('RAIN', { exact: true })).not.toHaveClass(/word-found/);
+  await expect(rain).toBeVisible();
+  await expect(rain).not.toHaveClass(/word-found/);
 });

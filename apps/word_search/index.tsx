@@ -98,11 +98,12 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
   const protectSave = useRef(false);
   const clock = useRef(0);
   const finished = words.length > 0 && found.size === words.length;
-  const drag = useRef<Position | null>(null);
+  const drag = useRef<{ anchor: Position; pointerId: number } | null>(null);
   const elapsedNow = () => Math.floor((clock.current + (startRef.current ? Date.now() - startRef.current : 0)) / 1000);
 
   const clearSelection = useCallback(() => {
     setStart(null);
+    setAnnounce('');
     setSelecting(false);
     setSelection([]);
     drag.current = null;
@@ -232,26 +233,6 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
     return () => window.removeEventListener('pagehide', save);
   }, [seed, words, pack, allowBackwards, allowDiagonal, grid, placements, found, foundCells, hintCells, firstHints, lastHints]);
 
-  useEffect(() => {
-    if (selection.length) {
-      const letters = selection.map((p) => grid[p.row][p.col]).join('');
-      setAnnounce(letters);
-    }
-  }, [selection, grid]);
-
-  const handleMouseDown = (r: number, c: number) => {
-    setSelecting(true);
-    const s = { row: r, col: c };
-    setStart(s);
-    setSelection([s]);
-  };
-
-  const handleMouseEnter = (r: number, c: number) => {
-    if (!selecting || !start) return;
-    const path = computePath(start, { row: r, col: c });
-    setSelection(path);
-  };
-
   const finalizeSelection = (path = selection) => {
     clearSelection();
     if (!path.length || finished) return;
@@ -286,14 +267,10 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
     }
   };
 
-  const touchCell = (event: React.PointerEvent<HTMLDivElement>) => {
+  const pointerCell = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const index = (n: number) => Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(n * GRID_SIZE)));
     return { row: index((event.clientY - box.top) / box.height), col: index((event.clientX - box.left) / box.width) };
-  };
-
-  const handleMouseUp = () => {
-    if (selecting) finalizeSelection();
   };
 
   const handleKeyDown = (
@@ -452,7 +429,7 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
     <div className="search h-full w-full overflow-auto select-none">
       <div className="layout">
       <div aria-live="polite" role="status" className="sr-only">
-        {announce}
+        {selection.length ? selection.map(p => grid[p.row][p.col]).join('') : announce}
       </div>
       <div className="controls flex flex-wrap gap-2 print:hidden items-center">
         <svg viewBox="0 0 36 36" className="w-10 h-10">
@@ -597,7 +574,6 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
       <div
         className="field relative"
         style={{ width: Math.min(100, Math.max(50, quality * 100)) + '%' }}
-        onMouseLeave={handleMouseUp}
       >
         <div
           style={{
@@ -608,20 +584,33 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
           role="grid"
           aria-label="Word search grid"
           onPointerDown={event => {
-            if (event.pointerType === 'mouse' || !event.isPrimary) return;
+            if (!event.isPrimary || event.button !== 0 || drag.current || finished || paused) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
-            const point = touchCell(event);
-            drag.current = point;
-            handleMouseDown(point.row, point.col);
+            const anchor = pointerCell(event);
+            drag.current = { anchor, pointerId: event.pointerId };
+            cellRefs.current[anchor.row]?.[anchor.col]?.focus({ preventScroll: true });
+            setSelection([anchor]);
           }}
           onPointerMove={event => {
-            if (drag.current && event.isPrimary) setSelection(computePath(drag.current, touchCell(event)));
+            const active = drag.current;
+            if (active?.pointerId === event.pointerId) {
+              setSelection(computePath(active.anchor, pointerCell(event)));
+            }
           }}
           onPointerUp={event => {
-            if (drag.current && event.isPrimary) finalizeSelection(computePath(drag.current, touchCell(event)));
+            const active = drag.current;
+            if (active?.pointerId !== event.pointerId) return;
+            // A fast drag can end before the last hover has rendered in WebKit.
+            // Sample both endpoints directly, including releases outside the grid.
+            finalizeSelection(computePath(active.anchor, pointerCell(event)));
           }}
-          onPointerCancel={clearSelection}
+          onLostPointerCapture={event => {
+            if (drag.current?.pointerId === event.pointerId) clearSelection();
+          }}
+          onPointerCancel={event => {
+            if (drag.current?.pointerId === event.pointerId) clearSelection();
+          }}
         >
           {grid.map((row, r) =>
             row.map((letter, c) => {
@@ -639,9 +628,6 @@ const WordSearchInner: React.FC<WordSearchInnerProps> = ({ getDailySeed, paused 
               return (
                 <div
                   key={posKey}
-                  onMouseDown={() => handleMouseDown(r, c)}
-                  onMouseEnter={() => handleMouseEnter(r, c)}
-                  onMouseUp={handleMouseUp}
                   ref={(el) => {
                     if (!cellRefs.current[r]) cellRefs.current[r] = [];
                     cellRefs.current[r][c] = el;

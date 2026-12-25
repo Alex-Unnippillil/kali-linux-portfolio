@@ -20,11 +20,18 @@ export default defineConfig({
     '**/tabletop-landscape.spec.ts', '**/portfolio/puzzle-windows.spec.ts',
     '**/portfolio/word-search-page.spec.ts',
     '**/portfolio/arcade.spec.ts', '**/portfolio/puzzle-arcade.spec.ts',
+    '**/blackjack.smoke.spec.ts', '**/game2048-settings.spec.ts',
+    '**/phaser-matter.spec.ts', '**/pong.spec.ts', '**/reversi.spec.ts',
+    '**/tetris.spec.ts', '**/tower-defense.spec.ts',
+    '**/portfolio/connect-four-series.spec.ts', '**/portfolio/hangman-round.spec.ts',
+    '**/portfolio/pinball-app-polish.spec.ts', '**/portfolio/folder-layout.spec.ts',
   ],
   grep: new RegExp([
+    // Include every test in the dedicated suites, even when a title changes.
+    '^(?!.*(?:apps\\.smoke|desktop-workflows|folder-layout)\\.spec\\.ts )',
+    'folder-layout\\.spec\\.ts ' + folder.title.replace(/[.*+?^$()|[\]\\]/g, '\\$&') + ' ',
     '(?:desktop workflow for|restores and reopens) (' + names.join('|') + ')$',
     'each registered launch target has an interaction scenario',
-    '(?:arcade|arcade-touch|solitaire-variants|tabletop-landscape|puzzle-windows|word-search-page)\\.spec\\.ts ',
   ].join('|')),
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
