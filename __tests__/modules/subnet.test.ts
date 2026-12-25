@@ -12,6 +12,11 @@ import {
 } from '../../modules/networking/subnet';
 
 describe('modules/networking/subnet', () => {
+  it.each(['1e2.0.0.1', '0x7f.0.0.1', '10.+1.0.1', '10. 1.0.1', '0100.0.0.1'])(
+    'rejects non-decimal or malformed octets in %s',
+    ip => expect(() => getNetworkAddress(ip, 24)).toThrow('Invalid IPv4 address'),
+  );
+
   it('derives network and broadcast addresses for typical prefixes', () => {
     expect(getNetworkAddress('192.168.1.42', 26)).toBe('192.168.1.0');
     expect(getBroadcastAddress('192.168.1.42', 26)).toBe('192.168.1.63');

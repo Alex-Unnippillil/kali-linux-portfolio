@@ -23,63 +23,78 @@ const SerialTerminalApp: React.FC = () => {
   const [bytesReceived, setBytesReceived] = useState(0);
   const [autoScroll, setAutoScroll] = useState(true);
   const [error, setError] = useState('');
-  const readerRef = useRef<ReadableStreamDefaultReader<string> | null>(null);
+  const mounted = useRef(false);
+  const opening = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const outputRef = useRef<HTMLPreElement | null>(null);
-
   const maxLogChars = 8000;
 
   useEffect(() => {
-    if (!supported) return;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void readerRef.current?.cancel().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supported || !port) return;
     const handleDisconnect = (e: Event & { readonly target: SerialPort }) => {
-      if (e.target === port) {
-        setError('Device disconnected.');
-        setPort(null);
-      }
+      if (e.target !== port) return;
+      setError('Device disconnected.');
+      void readerRef.current?.cancel().catch(() => {});
     };
     const nav = navigator as NavigatorSerial;
     nav.serial.addEventListener('disconnect', handleDisconnect);
-    return () => {
-      nav.serial.removeEventListener('disconnect', handleDisconnect);
-    };
+    return () => nav.serial.removeEventListener('disconnect', handleDisconnect);
   }, [supported, port]);
 
   const readLoop = async (p: SerialPort) => {
-    const textDecoder = new TextDecoderStream();
-    const readableClosed = p.readable?.pipeTo(textDecoder.writable as WritableStream<Uint8Array>);
-    const reader = textDecoder.readable.getReader();
-    readerRef.current = reader;
+    // The same task owns the read lock and port, including during cancellation.
+    // Decode across chunk boundaries and count bytes before converting to text.
     try {
-      while (true) {
+      if (!mounted.current) return;
+      if (!p.readable) throw new Error('The port does not provide a readable stream.');
+      const decoder = new TextDecoder();
+      const reader = p.readable.getReader();
+      readerRef.current = reader;
+      setPort(p);
+      setBusy(false);
+      while (mounted.current) {
         const { value, done } = await reader.read();
+        if (!mounted.current) break;
+        const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
+        if (text) setLogs(previous => (previous + text).slice(-maxLogChars));
         if (done) break;
-        if (value) {
-          setLogs((currentLogs) => {
-            const nextLogs = currentLogs + value;
-            if (nextLogs.length <= maxLogChars) {
-              return nextLogs;
-            }
-            return nextLogs.slice(nextLogs.length - maxLogChars);
-          });
-          setBytesReceived((currentCount) => currentCount + value.length);
-        }
+        setBytesReceived(previous => previous + value.byteLength);
       }
     } catch {
-      // ignored
+      if (mounted.current) setError('Unable to read from this port. Check the connection.');
     } finally {
-      reader.releaseLock();
-      await readableClosed?.catch(() => {});
+      readerRef.current?.releaseLock();
+      readerRef.current = null;
+      try {
+        await p.close();
+      } catch {
+        if (mounted.current) setError('Could not close the serial port cleanly.');
+      }
+      if (mounted.current) setPort(null);
     }
   };
 
   const connect = async () => {
-    if (!supported) return;
+    if (!supported || opening.current) return;
+    opening.current = true;
+    setBusy(true);
     setError('');
     try {
       const p = await (navigator as NavigatorSerial).serial.requestPort();
+      if (!mounted.current) return;
       await p.open({ baudRate });
-      setPort(p);
-      readLoop(p);
+      await readLoop(p);
     } catch (err) {
+      if (!mounted.current) return;
       const e = err as DOMException;
       if (e.name === 'NotAllowedError') {
         setError('Permission to access serial port was denied.');
@@ -88,17 +103,18 @@ const SerialTerminalApp: React.FC = () => {
       } else {
         setError(e.message || 'Failed to open serial port.');
       }
+    } finally {
+      opening.current = false;
+      if (mounted.current) setBusy(false);
     }
   };
 
   const disconnect = async () => {
+    setBusy(true);
     try {
       await readerRef.current?.cancel();
-      await port?.close();
     } catch {
-      // ignore
-    } finally {
-      setPort(null);
+      if (mounted.current) setError('Unable to stop reading the port.');
     }
   };
 
@@ -114,19 +130,20 @@ const SerialTerminalApp: React.FC = () => {
   };
 
   return (
-    <div className="relative h-full w-full bg-black p-4 text-green-400 font-mono">
+    <div className="relative h-full w-full overflow-auto bg-black p-4 text-green-400 font-mono">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {!port ? (
           <button
             onClick={connect}
-            disabled={!supported}
+            disabled={!supported || busy}
             className="rounded bg-gray-700 px-2 py-1 text-white disabled:opacity-50"
           >
-            Connect
+            {busy ? 'Connecting…' : 'Connect'}
           </button>
         ) : (
           <button
             onClick={disconnect}
+            disabled={busy}
             className="rounded bg-red-700 px-2 py-1 text-white"
           >
             Disconnect
@@ -145,7 +162,7 @@ const SerialTerminalApp: React.FC = () => {
           id="baudRate"
           value={baudRate}
           onChange={(event) => setBaudRate(Number(event.target.value))}
-          disabled={Boolean(port)}
+          disabled={busy || Boolean(port)}
           className="rounded border border-green-700 bg-black px-2 py-1 text-xs text-green-200 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {[9600, 19200, 38400, 57600, 115200].map((rate) => (

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SerialTerminalApp from '../components/apps/serial-terminal';
 
@@ -22,5 +22,76 @@ describe('SerialTerminalApp', () => {
     await user.selectOptions(screen.getByLabelText(/baud/i), '115200');
 
     expect(screen.getByText(/baud: 115200/i)).toBeInTheDocument();
+  });
+});
+
+describe('SerialTerminalApp stream lifetime', () => {
+  const previousSerial = Object.getOwnPropertyDescriptor(navigator, 'serial');
+
+  afterEach(() => {
+    if (previousSerial) Object.defineProperty(navigator, 'serial', previousSerial);
+    else Reflect.deleteProperty(navigator, 'serial');
+  });
+
+  function installPort() {
+    let end: () => void;
+    const pending = new Promise(resolve => { end = () => resolve({ done: true }); });
+    const reader = {
+      read: jest.fn()
+        .mockResolvedValueOnce({ value: new Uint8Array([0xe2]), done: false })
+        .mockResolvedValueOnce({ value: new Uint8Array([0x82, 0xac]), done: false })
+        .mockReturnValue(pending),
+      cancel: jest.fn(async () => end()),
+      releaseLock: jest.fn(),
+    };
+    const port = {
+      open: jest.fn(async () => {}),
+      close: jest.fn(async () => {
+        expect(reader.releaseLock).toHaveBeenCalled();
+      }),
+      readable: { getReader: () => reader },
+    };
+    const serial = Object.assign(new EventTarget(), { requestPort: jest.fn(async () => port) });
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+    return { port, reader, serial };
+  }
+
+  it('counts raw bytes even when a UTF-8 character spans multiple reads', async () => {
+    const { reader, port } = installPort();
+    const user = userEvent.setup();
+    render(<SerialTerminalApp />);
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(await screen.findByText('€')).toBeInTheDocument();
+    expect(screen.getByText('Bytes received: 3')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(port.close).toHaveBeenCalledTimes(1));
+    expect(reader.cancel).toHaveBeenCalledTimes(1);
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
+  });
+
+  it('cancels a pending read and closes its port on unmount', async () => {
+    const { reader, port } = installPort();
+    const user = userEvent.setup();
+    const { unmount } = render(<SerialTerminalApp />);
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    await screen.findByText('€');
+    unmount();
+    await waitFor(() => expect(port.close).toHaveBeenCalledTimes(1));
+    expect(reader.cancel).toHaveBeenCalledTimes(1);
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never opens a port selected after close', async () => {
+    const { serial, port } = installPort();
+    let grant!: (port: Awaited<ReturnType<typeof serial.requestPort>>) => void;
+    serial.requestPort.mockReturnValueOnce(new Promise(resolve => { grant = resolve; }));
+    const user = userEvent.setup();
+    const { unmount } = render(<SerialTerminalApp />);
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled();
+    unmount();
+    await act(async () => grant(port));
+    expect(port.open).not.toHaveBeenCalled();
   });
 });

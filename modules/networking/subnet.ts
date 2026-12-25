@@ -19,7 +19,7 @@ const parseIPv4 = (address: string): number => {
   }
 
   return parts.reduce((acc, part) => {
-    if (part.trim() === '') {
+    if (!/^\d{1,3}$/.test(part)) {
       throw new Error('Invalid IPv4 address');
     }
 
