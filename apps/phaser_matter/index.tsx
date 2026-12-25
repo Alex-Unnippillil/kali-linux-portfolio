@@ -162,9 +162,8 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
       coyoteTime = 100; // ms
       jumpBufferTimer = 0;
       padJumpWasPressed = false;
-      parallax: Phaser.GameObjects.Rectangle[] = [];
       checkpointFlags: { body: MatterJS.BodyType; flag: Phaser.GameObjects.Rectangle }[] = [];
-      coins: { body: MatterJS.BodyType; sprite: Phaser.GameObjects.Rectangle }[] = [];
+      coins: { body: MatterJS.BodyType; sprite: Phaser.GameObjects.Container }[] = [];
       coinText!: Phaser.GameObjects.Text;
 
       constructor() {
@@ -185,25 +184,55 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
         const CAT_SCENERY = 0x0002;
         const CAT_INTERACTIVE = 0x0004;
 
-        // Parallax background layers
-        data.parallaxLayers?.forEach((l: any) => {
-          const color = Phaser.Display.Color.HexStringToColor(l.color).color;
-          const rect = this.add
-            .rectangle(
-              data.bounds.width / 2,
-              data.bounds.height / 2,
-              data.bounds.width,
-              data.bounds.height,
-              color,
-            )
-            .setScrollFactor(l.scrollFactor)
-            .setDepth(-100);
-          this.parallax.push(rect);
+        // Render a dusk landscape once per round. Each ridge uses a different
+        // scroll factor while the sky stays anchored to the camera.
+        const sky = this.add.graphics().setScrollFactor(0).setDepth(-100);
+        const colors = [0x182650, 0x273770, 0x414784, 0x65558f, 0x905f92, 0xc77691, 0xf59b83, 0xffce92];
+        colors.forEach((color, index) => {
+          sky.fillStyle(color).fillRect(0, index * 60, 800, index === 7 ? 180 : 60);
         });
+        for (let i = 1; i < 80; i += 1) {
+          sky.fillStyle(0xffffff, 0.25 + (i % 6) / 10).fillCircle((i * 109) % 800, (i * i + 31) % 230, 1 + i % 2);
+        }
+        sky.fillStyle(0xffdda5, 0.14).fillCircle(606, 209, 98);
+        sky.fillStyle(0xffdfa7, 0.24).fillCircle(606, 209, 80);
+        sky.fillStyle(0xffecbd).fillCircle(606, 209, 64);
+        for (let i = 0; i < 12; i += 1) {
+          const x = (i * 223) % 800;
+          const y = 182 + (i * 81) % 128;
+          sky.fillStyle(0xffe8d9, 0.34).fillRoundedRect(x, y, 38 + (i % 3) * 35, 6, 3);
+        }
+        data.parallaxLayers.forEach((layer, index) => {
+          const color = Phaser.Display.Color.HexStringToColor(layer.color).color;
+          const peaks = this.add.graphics().setScrollFactor(layer.scrollFactor).setDepth(-80 + index);
+          for (let i = 0; i < 10; i += 1) {
+            const x = i * 190 - 40 + index * 90;
+            const y = 237 + index * 88 + (i * 73) % 101;
+            peaks.fillStyle(color).fillTriangle(x - 254, 600, x, y, x + 254, 600);
+            peaks.fillStyle(0x273152, 0.34).fillTriangle(x, y, x + 254, 600, x - 35, 600);
+            if (!index) peaks.fillStyle(0xffdfce, 0.76).fillTriangle(x - 26, y + 37, x, y, x + 23, y + 33);
+          }
+        });
+        const woods = this.add.graphics().setScrollFactor(0.76).setDepth(-45);
+        woods.fillStyle(0x1a3752).fillRect(0, 516, data.bounds.width, 84);
+        for (let i = 0; i < 65; i += 1) {
+          const x = i * 26;
+          const y = 400 + ((i * 37) % 90);
+          woods.fillStyle(i % 3 ? 0x1a3752 : 0x224165);
+          woods.fillTriangle(x - 34, 532, x, y, x + 34, 532);
+          woods.fillTriangle(x - 21, y + 48, x, y - 14, x + 21, y + 48);
+        }
 
-        // Platforms (collide only with player)
+        const terrain = this.add.graphics();
         data.platforms.forEach((p) => {
-          this.add.rectangle(p.x, p.y, p.width, p.height, 0x1e293b);
+          const x = p.x - p.width / 2;
+          const y = p.y - p.height / 2;
+          terrain.fillStyle(0x0c1c31).fillRect(x, y, p.width, p.height);
+          terrain.fillStyle(0x278a8a).fillRect(x, y, p.width, 9);
+          terrain.fillStyle(0x68f2ca).fillRect(x, y, p.width, 4);
+          for (let i = 0; i < p.width - 15; i += 27) {
+            terrain.fillStyle(0x205168).fillRect(x + i + 5, y + 11, 13, 5);
+          }
           this.matter.add.rectangle(p.x, p.y, p.width, p.height, {
             isStatic: true,
             collisionFilter: { category: CAT_SCENERY, mask: CAT_PLAYER },
@@ -212,7 +241,15 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
 
         // Hazards and other interactive bodies collide only with player
         data.hazards.forEach((h) => {
-          this.add.rectangle(h.x, h.y, h.width, h.height, 0xe11d48);
+          const top = h.y - h.height / 2;
+          const left = h.x - h.width / 2;
+          terrain.fillStyle(0xd8274f).fillRect(left, top, h.width, h.height);
+          terrain.fillStyle(0xff8992).fillRect(left, top, h.width, 4);
+          terrain.fillStyle(0xffcbd6);
+          for (let i = 0; i < 3; i += 1) {
+            const x = left + i * 12 + 2;
+            terrain.fillTriangle(x, top + 21, x + 6, top + 10, x + 12, top + 21);
+          }
           this.matter.add.rectangle(h.x, h.y, h.width, h.height, {
             isStatic: true,
             label: 'hazard',
@@ -228,9 +265,12 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             label: 'coin',
             collisionFilter: { category: CAT_INTERACTIVE, mask: CAT_PLAYER },
           });
-          const sprite = this.add
-            .rectangle(c.x, c.y, c.width, c.height, 0xffd700)
-            .setOrigin(0.5);
+          const sprite = this.add.container(c.x, c.y, [
+            this.add.circle(0, 0, 16, 0xffc84e, 0.2),
+            this.add.circle(0, 0, 11, 0xf59e0b).setStrokeStyle(2, 0xfff1a6),
+            this.add.rectangle(0, 0, 5, 13, 0xfff3ae),
+            this.add.rectangle(-5, -5, 3, 3, 0xffffff),
+          ]);
           this.coins.push({ body, sprite });
         });
 
@@ -242,9 +282,9 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             label: 'checkpoint',
             collisionFilter: { category: CAT_INTERACTIVE, mask: CAT_PLAYER },
           });
-          const flag = this.add
-            .rectangle(c.x, c.y - c.height / 2, 10, 30, 0xff0000)
-            .setOrigin(0.5, 1);
+          terrain.fillStyle(0xcbd5e1).fillRect(c.x - 2, c.y - c.height, 4, c.height + 20);
+          const flag = this.add.rectangle(c.x, c.y - c.height, 28, 18, 0x60a5fa).setOrigin(0);
+          terrain.fillStyle(0xf8fafc).fillCircle(c.x, c.y - c.height - 4, 4);
           this.checkpointFlags.push({ body, flag });
         });
 
@@ -256,7 +296,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
 
         this.player.setFixedRotation();
         this.coinText = this.add
-          .text(16, 16, 'Coins: 0', { color: '#ffffff' })
+          .text(16, 16, 'Coins  0 / 2', { fontSize: '24px', color: '#ffedaa', backgroundColor: '#112340', padding: { x: 12, y: 8 } })
           .setScrollFactor(0);
 
         // Camera dead-zone
@@ -270,7 +310,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             const body = bodyA === this.player.body ? bodyB : bodyA;
             if (body.label === 'checkpoint') {
               const cp = this.checkpointFlags.find((c) => c.body === body);
-              cp?.flag.setFillStyle(0x00ff00);
+              cp?.flag.setFillStyle(0x34d399);
               this.gameState.setCheckpoint(body.position);
             } else if (body.label === 'hazard') {
               this.respawn();
@@ -281,7 +321,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
               coin.sprite.destroy();
               this.matter.world.remove(coin.body);
               const count = this.gameState.addCoin();
-              this.coinText.setText('Coins: ' + count);
+              this.coinText.setText('Coins  ' + count + ' / ' + level.coins.length);
               setCoins(count);
               if (!this.coins.length) setCompleted(true);
             }
@@ -320,6 +360,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
         if (jump && !this.padJumpWasPressed) ctrl.jumpPressed = true;
         this.padJumpWasPressed = jump;
         this.player.setVelocityX(left ? -5 : right ? 5 : 0);
+        if (left || right) this.player.setFlipX(!!left);
 
         // A stationary vertical velocity also occurs at the apex of a jump.
         // Test contact with platform tops before granting another jump.
@@ -367,10 +408,10 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
     const handleVisibility = () => { if (document.hidden) pause(); };
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('blur', pause);
-    const resize = new ResizeObserver(() => game.scale?.refresh());
-    resize.observe(containerRef.current);
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => game.scale?.refresh());
+    resize?.observe(containerRef.current);
     return () => {
-      resize.disconnect();
+      resize?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', pause);
       game.destroy(true);
@@ -386,6 +427,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
       onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
         if (pausedRef.current) return;
         event.preventDefault();
+        containerRef.current?.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
         if (key === 'jump') {
           controls.current.jumpPressed = true;
@@ -399,41 +441,38 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
   };
 
   return (
-    <div className="flex h-full flex-wrap content-start gap-4 overflow-auto text-white">
-      <div
-        ref={containerRef}
-        className="relative min-w-0 grow basis-96 aspect-[4/3] self-start overflow-hidden rounded-2xl border border-kali-border/80 bg-kali-surface/95 shadow-lg backdrop-blur focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-        tabIndex={0}
-      >
-        <div className="pointer-events-none absolute inset-0 rounded-2xl border border-kali-border/60" aria-hidden="true" />
-        <div className="absolute inset-x-3 bottom-2 z-10 touch-none flex items-center justify-between gap-4 pointer-events-none">
-          <button
-            type="button"
-            aria-label="Move left"
-            className="pointer-events-auto rounded-full border border-[color:var(--kali-border)] bg-kali-surface/85 px-4 py-3 text-xl font-semibold text-[color:var(--kali-text)] shadow transition-colors hover:border-[color:var(--color-control-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-control-accent)_22%,var(--kali-surface))] hover:text-[color:var(--color-inverse)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-            {...bind('left')}
-          >
-            ◀
-          </button>
-          <button
-            type="button"
-            aria-label="Move right"
-            className="pointer-events-auto rounded-full border border-[color:var(--kali-border)] bg-kali-surface/85 px-4 py-3 text-xl font-semibold text-[color:var(--kali-text)] shadow transition-colors hover:border-[color:var(--color-control-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-control-accent)_22%,var(--kali-surface))] hover:text-[color:var(--color-inverse)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-            {...bind('right')}
-          >
-            ▶
-          </button>
-          <button
-            type="button"
-            aria-label="Jump"
-            className="pointer-events-auto rounded-full border border-[color:var(--kali-border)] bg-kali-surface/85 px-4 py-3 text-xl font-semibold text-[color:var(--kali-text)] shadow transition-colors hover:border-[color:var(--color-control-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-control-accent)_22%,var(--kali-surface))] hover:text-[color:var(--color-inverse)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]"
-            {...bind('jump')}
-          >
-            ⇧
-          </button>
+    <div className="flex h-full flex-wrap content-start gap-3 overflow-auto bg-slate-950 p-2 text-white">
+      <div className="min-w-0 grow basis-[360px] self-start">
+        <div
+          ref={containerRef}
+          className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#182650] focus-visible:ring-2 focus-visible:ring-cyan-300"
+          tabIndex={0}
+          role="group"
+          aria-label="Physics Lab playfield"
+        >
+          {(paused || completed) && (
+            <div className="absolute inset-0 z-10 grid place-content-center bg-slate-950/60 text-center">
+              <strong className="text-lg text-cyan-100">{completed ? 'Both coins collected!' : 'Paused'}</strong>
+            </div>
+          )}
+        </div>
+        <div className="mt-2 flex touch-none items-center gap-2">
+          {actions.map(({ action, label }) => (
+            <button
+              key={action}
+              type="button"
+              aria-label={action === 'jump' ? label : 'Move ' + action}
+              className={action === 'jump'
+                ? 'ml-auto h-12 rounded-lg bg-cyan-300 px-6 font-bold text-slate-950 active:bg-cyan-100'
+                : 'h-12 w-16 rounded-lg border border-slate-600 bg-slate-800 text-xl active:bg-slate-600'}
+              {...bind(action)}
+            >
+              {action === 'left' ? '◀' : action === 'right' ? '▶' : 'Jump ↑'}
+            </button>
+          ))}
         </div>
       </div>
-      <aside className="w-full space-y-4 rounded-2xl border border-kali-border/80 bg-kali-surface/95 p-4 text-sm leading-relaxed text-white shadow-lg backdrop-blur grow basis-64">
+      <aside className="w-full grow basis-60 space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-white">
         <p role="status">{completed ? 'Level complete!' : 'Collect both coins. Jump over the red barrier.'} {coins}/{level.coins.length}</p>
         <div className="flex gap-3">
           <button className="rounded bg-slate-700 px-3 py-2" disabled={completed} onClick={() => { setPaused(!paused); containerRef.current?.focus(); }}>{paused ? 'Resume' : 'Pause'}</button>
@@ -445,9 +484,9 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             Press a {waiting.device === 'key' ? 'key' : 'button'}...
           </div>
         )}
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-kali-control/80">Keyboard</h2>
-          <div className="space-y-2">
+        <section className="space-y-1">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-cyan-200">Keyboard</h2>
+          <div className="space-y-1">
             {actions.map((entry) => (
               <div key={`key-${entry.action}`} className="flex items-center justify-between gap-2">
                 <span>{entry.label}</span>
@@ -462,9 +501,9 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             ))}
           </div>
         </section>
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-kali-control/80">Gamepad</h2>
-          <div className="space-y-2">
+        <section className="space-y-1">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-cyan-200">Gamepad</h2>
+          <div className="space-y-1">
             {actions.map((entry) => (
               <div key={`pad-${entry.action}`} className="flex items-center justify-between gap-2">
                 <span>{entry.label}</span>
@@ -479,8 +518,8 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
             ))}
           </div>
         </section>
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-kali-control/80">Jump Buffer</h2>
+        <section className="space-y-1">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-cyan-200">Jump Buffer</h2>
           <label htmlFor="jump-buffer" className="block space-y-2 text-xs text-white/70">
             <span>Control how long a jump input remains buffered after pressing the button.</span>
             <input

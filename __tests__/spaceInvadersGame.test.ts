@@ -6,6 +6,32 @@ import {
 } from '../apps/games/space-invaders';
 
 describe('space-invaders logic', () => {
+  test('late waves start above the shields and clear missiles before play resumes', () => {
+    const game = createGame();
+    game.stage = 12;
+    game.invaders.forEach((invader) => { invader.alive = false; });
+    game.bullets.push({ x: game.player.x, y: game.player.y, dx: 0, dy: 0, active: true, owner: 'enemy' });
+    advanceWave(game);
+    expect(game.invaders.every((invader) => invader.y + invader.h < game.shields[0].y)).toBe(true);
+    expect(game.bullets.filter((bullet) => bullet.active)).toHaveLength(0);
+    stepGame(game, { left: false, right: false, fire: false }, 1 / 60);
+    expect(game.lives).toBe(3);
+    expect(game.gameOver).toBe(false);
+  });
+
+  test('overlapping enemy fire ends the run only once and never starts a new wave', () => {
+    const game = createGame();
+    game.lives = 1;
+    game.invaders.forEach((invader) => { invader.alive = false; });
+    for (let i = 0; i < 2; i += 1) {
+      game.bullets.push({ x: game.player.x + 1, y: game.player.y + 1, dx: 0, dy: 0, active: true, owner: 'enemy' });
+    }
+    const { events } = stepGame(game, { left: false, right: false, fire: false }, 1 / 60);
+    expect(game.lives).toBe(0);
+    expect(game.stage).toBe(1);
+    expect(events.filter((event) => event.type === 'game-over')).toHaveLength(1);
+  });
+
   test('initializes with shields and inactive ufo', () => {
     const game = createGame();
     expect(game.shields).toHaveLength(3);

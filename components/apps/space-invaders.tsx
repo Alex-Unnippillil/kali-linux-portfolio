@@ -8,6 +8,7 @@ import {
   readBestScore,
   writeBestScore,
 } from './space-invaders/storage';
+import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { useGameLoop, useGamepad, useLeaderboard, VirtualPad } from './Games/common';
 import { consumeGameKey } from '../../utils/gameInput';
@@ -24,7 +25,7 @@ const BASE_HEIGHT = 360;
 const STAR_COUNT = 48;
 const STAR_LAYERS = 3;
 const MAX_PARTICLES = 80;
-const COUNTDOWN_START = 3;
+const COUNTDOWN_START = 2;
 
 const DEFAULT_KEY_MAP = {
   left: 'ArrowLeft',
@@ -128,54 +129,44 @@ const createStarfield = () => {
   });
 };
 
-const drawPixelSprite = (
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  pixels: number[][],
-  color: string,
-  scale = 1,
-) => {
-  ctx.fillStyle = color;
-  for (let row = 0; row < pixels.length; row += 1) {
-    for (let col = 0; col < pixels[row].length; col += 1) {
-      if (!pixels[row][col]) continue;
-      ctx.fillRect(x + col * scale, y + row * scale, scale, scale);
-    }
-  }
+// Each drone fits the engine's 20 × 14 hitbox. The outer arms articulate
+// inside that box so the target stays aligned with the collision geometry.
+const drawDrone = (ctx: CanvasRenderingContext2D, x: number, y: number, points: number, frame: number) => {
+  const hull = getInvaderColor(points);
+  const arm = points >= 30 ? 0 : points >= 20 ? 3 : 5;
+  ctx.fillStyle = hull;
+  ctx.fillRect(x + 4, y + 3, 12, 8);
+  ctx.fillRect(x + 6, y + 1, 8, 2);
+  ctx.fillRect(x + 1, y + arm + frame, 3, 8);
+  ctx.fillRect(x + 16, y + arm + frame, 3, 8);
+  ctx.fillStyle = '#d9fbff';
+  ctx.fillRect(x + 6, y + 2, 8, 1);
+  ctx.fillRect(x, y + arm + frame + 2, 2, 3);
+  ctx.fillRect(x + 18, y + arm + frame + 2, 2, 3);
+  ctx.fillStyle = '#172445';
+  ctx.fillRect(x + 5, y + 4, 10, 5);
+  ctx.fillStyle = hull;
+  ctx.fillRect(x + (frame ? 9 : 7), y + 5, 4, 3);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x + (frame ? 10 : 8), y + 5, 2, 2);
+  ctx.fillStyle = '#a5f3fc';
+  ctx.fillRect(x + 8, y + 11, 4, 1 + frame * 2);
 };
 
-const INVADER_SPRITES = {
-  top: [
-    [0, 0, 1, 0, 0, 0, 0, 1, 0, 0],
-    [0, 0, 0, 1, 1, 1, 1, 0, 0, 0],
-    [0, 0, 1, 1, 1, 1, 1, 1, 0, 0],
-    [0, 1, 1, 0, 1, 1, 0, 1, 1, 0],
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    [1, 0, 1, 1, 1, 1, 1, 1, 0, 1],
-    [1, 0, 1, 0, 0, 0, 0, 1, 0, 1],
-    [0, 0, 0, 1, 1, 0, 1, 1, 0, 0],
-  ],
-  middle: [
-    [0, 0, 0, 1, 1, 1, 1, 0, 0, 0],
-    [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    [1, 1, 0, 1, 1, 1, 1, 0, 1, 1],
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    [0, 0, 1, 1, 0, 0, 1, 1, 0, 0],
-    [0, 1, 1, 0, 1, 1, 0, 1, 1, 0],
-    [1, 1, 0, 0, 0, 0, 0, 0, 1, 1],
-  ],
-  bottom: [
-    [0, 0, 1, 1, 0, 0, 1, 1, 0, 0],
-    [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    [1, 1, 0, 1, 1, 1, 1, 0, 1, 1],
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    [0, 0, 1, 1, 0, 0, 1, 1, 0, 0],
-    [0, 1, 1, 0, 0, 0, 0, 1, 1, 0],
-    [1, 1, 0, 0, 0, 0, 0, 0, 1, 1],
-  ],
+const drawShip = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(x, y + 7, 26, 5);
+  ctx.fillRect(x + 4, y + 5, 18, 5);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(x + 8, y + 3, 10, 8);
+  ctx.fillRect(x + 11, y, 4, 4);
+  ctx.fillRect(x + 1, y + 4, 2, 5);
+  ctx.fillRect(x + 23, y + 4, 2, 5);
+  ctx.fillStyle = '#155e75';
+  ctx.fillRect(x + 10, y + 5, 6, 4);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x + 3, y + 10, 4, 2);
+  ctx.fillRect(x + 19, y + 10, 4, 2);
 };
 
 const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ windowMeta }) => {
@@ -183,7 +174,9 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   const canvasRef = useCanvasResize(BASE_WIDTH, BASE_HEIGHT);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const stateRef = useRef<GameState>(createGame({ width: BASE_WIDTH, height: BASE_HEIGHT }));
+  const [initialGame] = useState(() => createGame({ width: BASE_WIDTH, height: BASE_HEIGHT }));
+  const stateRef = useRef<GameState>(initialGame);
+  const fireTapRef = useRef(false);
   const inputRef = useRef<InputState>({ left: false, right: false, fire: false });
   const replayInputRef = useRef<InputState | null>(null);
   const replayTimeoutRef = useRef<number | null>(null);
@@ -193,7 +186,8 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     fire: false,
   });
   const particlesRef = useRef<Particle[]>([]);
-  const starsRef = useRef<Star[]>(createStarfield());
+  const [initialStars] = useState(createStarfield);
+  const starsRef = useRef<Star[]>(initialStars);
   const shakeRef = useRef({ time: 0, intensity: 0, phase: 0 });
   const [stage, setStage] = useState(1);
   const [lives, setLives] = useState(3);
@@ -203,18 +197,20 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   const [difficulty, setDifficulty] = usePersistentState(
     'space-invaders-difficulty',
     1,
-    (value): value is number => typeof value === 'number',
+    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 3,
   );
   const [soundEnabled, setSoundEnabled] = usePersistentState(
     'space-invaders-sound',
     true,
     (value): value is boolean => typeof value === 'boolean',
   );
-  const [touchControls, setTouchControls] = usePersistentState(
+  const isTouch = useIsTouchDevice();
+  const [touchPreference, setTouchPreference] = usePersistentState(
     'space-invaders-touch',
-    false,
-    (value): value is boolean => typeof value === 'boolean',
+    null as boolean | null,
+    (value): value is boolean | null => value === null || typeof value === 'boolean',
   );
+  const touchControls = touchPreference ?? isTouch;
   const [gamepadEnabled, setGamepadEnabled] = usePersistentState(
     'space-invaders-gamepad',
     true,
@@ -291,6 +287,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   );
 
   const resetInput = useCallback(() => {
+    fireTapRef.current = false;
     inputRef.current = { left: false, right: false, fire: false };
     lastRecordedInputRef.current = { left: false, right: false, fire: false };
   }, []);
@@ -343,7 +340,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     const ctx = audioCtxRef.current;
     if (!ctx) return;
     if (ctx.state === 'suspended') {
-      ctx.resume();
+      void ctx.resume().catch(() => setSoundEnabled(false));
     }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -447,7 +444,8 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     const keyboard = inputRef.current;
     let left = keyboard.left;
     let right = keyboard.right;
-    let fire = keyboard.fire;
+    let fire = keyboard.fire || fireTapRef.current;
+    fireTapRef.current = false;
     if (gamepadEnabled && gamepadState.connected) {
       const axisX = gamepadState.axes[0] ?? 0;
       const deadZone = 0.25;
@@ -561,8 +559,10 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     }
 
     const gradient = ctx.createLinearGradient(0, 0, 0, BASE_HEIGHT);
-    gradient.addColorStop(0, '#020617');
-    gradient.addColorStop(1, '#0b1120');
+    gradient.addColorStop(0, '#0a142e');
+    gradient.addColorStop(0.55, '#102043');
+    gradient.addColorStop(0.82, '#34295a');
+    gradient.addColorStop(1, '#0b142c');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
 
@@ -573,20 +573,21 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     });
     ctx.globalAlpha = 1;
 
-    drawPixelSprite(
-      ctx,
-      Math.floor(state.player.x),
-      Math.floor(state.player.y),
-      [
-        [0, 0, 0, 1, 1, 1, 1, 0, 0, 0],
-        [0, 0, 1, 1, 1, 1, 1, 1, 0, 0],
-        [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
-        [1, 1, 1, 0, 1, 1, 0, 1, 1, 1],
-        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-      ],
-      '#f8fafc',
-      2,
-    );
+    // A distant planetary limb and a stationary skyline frame the play area.
+    ctx.fillStyle = '#59427f';
+    ctx.fillRect(0, 275, BASE_WIDTH, 2);
+    for (let i = 0; i < 32; i += 1) {
+      const top = 275 - (i * 29) % 32;
+      ctx.fillStyle = '#201f45';
+      ctx.fillRect(i * 15, top, 14, BASE_HEIGHT - top);
+      ctx.fillStyle = '#625699';
+      ctx.fillRect(i * 15 + 3, top + 4, 4, 2);
+    }
+    ctx.fillStyle = '#0a1430';
+    ctx.fillRect(0, 309, BASE_WIDTH, 51);
+    ctx.fillStyle = '#3b749b';
+    ctx.fillRect(0, 347, BASE_WIDTH, 2);
+    drawShip(ctx, Math.round(state.player.x), Math.round(state.player.y));
 
     if (state.player.shield) {
       ctx.strokeStyle = '#22d3ee';
@@ -608,18 +609,16 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
 
     state.invaders.forEach((invader) => {
       if (!invader.alive) return;
-      ctx.fillStyle = getInvaderColor(invader.points);
-      const bob = prefersReducedMotion ? 0 : Math.sin(invader.phase) * 1.5;
-      const key = invader.points >= 30 ? 'top' : invader.points >= 20 ? 'middle' : 'bottom';
-      const sprite = INVADER_SPRITES[key];
-      const offsetY = state.invaderFrame === 0 ? 0 : 1;
-      drawPixelSprite(ctx, invader.x, invader.y + bob + offsetY, sprite, ctx.fillStyle as string, 2);
+      drawDrone(ctx, Math.round(invader.x), Math.round(invader.y), invader.points,
+        prefersReducedMotion ? 0 : state.invaderFrame);
     });
 
     ctx.fillStyle = '#facc15';
     state.bullets.forEach((bullet) => {
       if (!bullet.active) return;
-      ctx.fillStyle = bullet.owner === 'player' ? '#facc15' : '#fb7185';
+      ctx.fillStyle = bullet.owner === 'player' ? '#facc154d' : '#fb71854d';
+      ctx.fillRect(bullet.x - 2, bullet.y - 2, 6, 10);
+      ctx.fillStyle = bullet.owner === 'player' ? '#fef08a' : '#ff7788';
       ctx.fillRect(bullet.x, bullet.y, 2, 6);
     });
 
@@ -634,13 +633,15 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
           if (hp <= 0) continue;
           const intensity = hp / shield.segmentHp;
           ctx.fillStyle =
-            intensity > 0.66 ? '#94a3b8' : intensity > 0.33 ? '#64748b' : '#475569';
+            intensity > 0.66 ? '#258bad' : intensity > 0.33 ? '#475780' : '#354364';
           ctx.fillRect(
             shield.x + col * segW,
             shield.y + row * segH,
             segW - 1,
             segH - 1,
           );
+          ctx.fillStyle = intensity > 0.66 ? '#a5f3fc' : '#94a3b8';
+          ctx.fillRect(shield.x + col * segW, shield.y + row * segH, segW - 1, 2);
         }
       }
     });
@@ -664,20 +665,15 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     ctx.globalAlpha = 1;
 
     if (state.ufo.active) {
-      drawPixelSprite(
-        ctx,
-        state.ufo.x,
-        state.ufo.y,
-        [
-          [0, 0, 1, 1, 1, 1, 1, 1, 0, 0],
-          [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
-          [1, 1, 0, 1, 1, 1, 1, 0, 1, 1],
-          [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-          [0, 0, 1, 0, 0, 0, 0, 1, 0, 0],
-        ],
-        '#fb7185',
-        3,
-      );
+      const { x, y } = state.ufo;
+      ctx.fillStyle = '#c4b5fd';
+      ctx.fillRect(x + 7, y, 16, 10);
+      ctx.fillStyle = '#f472b6';
+      ctx.fillRect(x, y + 4, 30, 6);
+      ctx.fillStyle = '#a21caf';
+      ctx.fillRect(x + 5, y + 10, 20, 2);
+      ctx.fillStyle = '#fdf4ff';
+      for (let i = 0; i < 4; i += 1) ctx.fillRect(x + 3 + i * 7, y + 5, 3, 3);
       ctx.fillStyle = '#fef08a';
       ctx.font = '10px monospace';
       ctx.fillText(`${state.ufo.value}`, state.ufo.x + 6, state.ufo.y - 4);
@@ -781,7 +777,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
         difficulty,
       });
       handleEvents(step.events);
-      updateStars(delta);
+      if (!prefersReducedMotion) updateStars(delta);
       updateParticles(delta);
       if (shakeRef.current.time > 0) {
         shakeRef.current.time = Math.max(0, shakeRef.current.time - delta);
@@ -806,7 +802,12 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
 
   useEffect(() => {
     renderFrame();
-  }, [renderFrame, paused, status]);
+    const canvas = canvasRef.current;
+    if (!canvas || typeof MutationObserver === 'undefined') return undefined;
+    const observer = new MutationObserver(renderFrame);
+    observer.observe(canvas, { attributeFilter: ['height', 'width'] });
+    return () => observer.disconnect();
+  }, [canvasRef, renderFrame, paused, status]);
 
   useEffect(() => {
     resetInput();
@@ -847,7 +848,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
       if (!hasInteractedRef.current) hasInteractedRef.current = true;
       if (event.repeat) return;
       if (status === 'ready' && matchesAction('fire', key)) {
-        startGame();
+        startGame({ skipCountdown: true });
         return;
       }
       if (status === 'countdown' && matchesAction('fire', key)) {
@@ -863,6 +864,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
         inputRef.current.right = true;
       }
       if (matchesAction('fire', key)) {
+        fireTapRef.current = true;
         inputRef.current.fire = true;
       }
     },
@@ -904,6 +906,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
             setStatus('playing');
             return;
           }
+          fireTapRef.current = true;
           inputRef.current.fire = true;
         }
       },
@@ -960,7 +963,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
         <input
           type="checkbox"
           checked={touchControls}
-          onChange={() => setTouchControls((value) => !value)}
+          onChange={() => setTouchPreference(!touchControls)}
           aria-label="Touch controls"
         />
         <span>Touch controls</span>
@@ -988,7 +991,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
 
   const overlayLabel =
     status === 'ready'
-      ? 'Press Space or Enter to start.'
+      ? touchControls ? 'Move with the arrows · Hold Fire to shoot' : '← → to move · Hold Space or Enter to fire'
       : status === 'wave'
         ? 'Wave complete!'
         : status === 'gameover'
@@ -1015,7 +1018,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
     >
       <div
         ref={containerRef}
-        className="relative flex flex-col items-center justify-center h-full min-h-44 w-full bg-black text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+        className="relative flex flex-col items-center justify-center h-full min-h-44 w-full bg-slate-950 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
@@ -1030,7 +1033,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
         <div className="flex min-h-0 w-full flex-1 items-center justify-center">
           <canvas
             ref={canvasRef}
-            className="h-full w-full"
+            className="h-full w-full rounded ring-1 ring-slate-700"
             aria-label="Space Invaders game canvas"
           />
         </div>
@@ -1038,8 +1041,8 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
           status === 'wave' ||
           status === 'gameover' ||
           status === 'countdown') && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/70 z-20">
-            <div className="text-center space-y-3 px-4">
+          <div className="absolute inset-0 z-20 flex flex-col overflow-auto bg-slate-950/40 p-2">
+            <div className="m-auto max-w-full space-y-3 rounded-xl border border-cyan-300/30 bg-slate-950/95 px-5 py-4 text-center shadow-lg">
               <h2 className="text-xl font-semibold">
                 {status === 'ready'
                   ? 'Space Invaders'
@@ -1106,13 +1109,13 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
               {(status === 'ready' || status === 'wave' || status === 'gameover') && (
                 <button
                   type="button"
-                  className="px-4 py-2 rounded bg-emerald-500 text-black font-semibold focus:outline-none focus:ring"
+                  className="min-w-28 rounded-lg bg-cyan-300 px-4 py-2 font-bold text-slate-950 hover:bg-cyan-200 focus-visible:ring"
                   onClick={() => {
                     if (status === 'wave') {
                       beginCountdown();
                       return;
                     }
-                    startGame();
+                    startGame({ skipCountdown: true });
                   }}
                 >
                   {status === 'gameover'

@@ -273,6 +273,17 @@ export default function Pinball({ windowMeta }: PinballProps) {
   }, [canRun, applyFlipper, finishCharge, nudge, startCharge]);
 
   const controlDisabled = !canRun || state.tilted;
+  const releaseTable = (pointerId: number, cancelled = false) => {
+    const source = `table:${pointerId}`;
+    if (chargeRef.current?.source === source) {
+      if (cancelled) cancelCharge();
+      else finishCharge(source);
+    }
+    // Capture owns one flipper until release even when the finger crosses
+    // the center of the table or leaves the canvas.
+    applyFlipper('left', source, false);
+    applyFlipper('right', source, false);
+  };
   const flipperButton = (side: Side) => <button type="button" className={styles.flipperButton}
     aria-label={`${side === 'left' ? 'Left' : 'Right'} flipper`} aria-pressed={pressed[side]} disabled={controlDisabled}
     onPointerDown={(event) => {
@@ -322,9 +333,29 @@ export default function Pinball({ windowMeta }: PinballProps) {
     <div className={styles.body}>
       <div ref={stageRef} className={styles.stage}>
         <div className={styles.tableFrame} style={{ width: size.width, height: size.height }}>
-          <canvas ref={canvasRef} width={constants.WIDTH} height={constants.HEIGHT} aria-label="Pinball playfield" role="img">
+          <canvas ref={canvasRef} width={constants.WIDTH} height={constants.HEIGHT} aria-label="Pinball playfield" role="img"
+            onPointerDown={(event) => {
+              if (event.button !== 0 || controlDisabled) return;
+              event.preventDefault();
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              const source = `table:${event.pointerId}`;
+              if (stateRef.current.phase === 'ready') {
+                startCharge(source);
+                return;
+              }
+              const rect = event.currentTarget.getBoundingClientRect();
+              applyFlipper(event.clientX < rect.left + rect.width / 2 ? 'left' : 'right', source, true);
+            }}
+            onPointerUp={(event) => releaseTable(event.pointerId)}
+            onPointerCancel={(event) => releaseTable(event.pointerId, true)}
+            onLostPointerCapture={(event) => releaseTable(event.pointerId, true)}>
             Pinball table. Use the left and right flipper buttons or A and D. Hold and release Space to launch.
           </canvas>
+          {charge > 0 && (
+            <div className={styles.plunger} aria-hidden="true">
+              <div style={{ height: `${charge * 100}%` }} />
+            </div>
+          )}
         </div>
         {(!ready || error) && <div className={styles.boardOverlay}><h2>{error ? 'Table unavailable' : 'Preparing table…'}</h2><p>{error || 'Loading the playfield'}</p></div>}
         {paused && state.phase !== 'over' && !dialog && !error && <div className={styles.boardOverlay}><small>SIMULATION PAUSED</small><h2>Paused.</h2><p>{isFocused ? 'Your ball is right where you left it.' : 'Focus this window to continue.'}</p><button type="button" disabled={!isFocused} onClick={resume}>Continue</button></div>}
@@ -340,7 +371,7 @@ export default function Pinball({ windowMeta }: PinballProps) {
         <div className={styles.keyHint}><kbd>A</kbd><kbd>D</kbd> flippers <span><kbd>SPACE</kbd> launch</span><span><kbd>N</kbd> nudge · <kbd>P</kbd> pause</span></div>
       </aside>
     </div>
-    <div className={styles.status} data-testid="pinball-status-banner" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true" data-warning={state.tilted || state.warnings > 0} />{state.message}</div>
+    <div className={styles.status} data-testid="pinball-status-banner" role="status" aria-live="polite" aria-atomic="true"><span aria-hidden="true" data-warning={state.tilted || state.warnings > 0} />{state.message === 'Launch to begin' ? 'Tap the table to launch · Tap each side to flip' : state.message}</div>
     <div className={styles.controls} role="group" aria-label="Pinball controls">
       {flipperButton('left')}
       <div className={styles.centerControls}>
@@ -359,7 +390,7 @@ export default function Pinball({ windowMeta }: PinballProps) {
     </div>
     {dialog && <GameDialog title={dialog === 'help' ? 'How to play' : dialog === 'settings' ? 'Table settings' : 'Start a new game?'} onClose={() => setDialog(null)}>
       {dialog === 'help' ? <div className={styles.help}>
-        <p><strong>Launch.</strong> Tap Launch for a standard shot, or hold and release Launch / Space to charge the plunger.</p>
+        <p><strong>Launch.</strong> Tap the table or Launch for a standard shot. Hold and release to charge the plunger. In play, tap the left or right half to flip.</p>
         <p><strong>Flip.</strong> Hold A / ← for the left flipper and D / → for the right. Touch supports both flippers at once.</p>
         <p><strong>Build a run.</strong> Hit targets 1–2–3, then the upper bumper, for a 5,000-point jackpot and three-ball multiball. Light all N–E–O lanes to increase the multiplier, up to 5×. Different shots within two seconds chain up to a 4× combo.</p>
         <p><strong>Save & tilt.</strong> Each new ball has one seven-second save. N / ↑ nudges; three nudges in three seconds disable flippers and scoring until the next ball. P / Esc pauses. Focus loss always pauses; resuming is explicit.</p>

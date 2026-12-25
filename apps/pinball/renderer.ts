@@ -76,6 +76,31 @@ function drawStatic(ctx: CanvasRenderingContext2D, theme: ThemeConfig): void {
     ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = theme.secondary || '#df83ff'; ctx.lineWidth = 4; ctx.stroke();
     ctx.restore();
   });
+  // Etched guides sit behind the action. Only the lights and hit reactions
+  // need to change after the playfield has been cached.
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(197, 0);
+    ctx.scale(side, 1);
+    ctx.strokeStyle = '#30536b'; ctx.lineWidth = 2;
+    for (const inset of [0, 12, 24]) {
+      ctx.beginPath();
+      ctx.moveTo(164 - inset, 225);
+      ctx.lineTo(164 - inset, 339);
+      ctx.lineTo(99 - inset, 404);
+      ctx.lineTo(99 - inset, 446);
+      ctx.stroke();
+      circle(ctx, 99 - inset, 446, 3); ctx.fillStyle = accent; ctx.fill();
+    }
+    ctx.fillStyle = '#35546a';
+    for (let i = 0; i < 3; i += 1) {
+      const y = 542 + i * 18;
+      ctx.beginPath();
+      ctx.moveTo(143 - i * 9, y); ctx.lineTo(149 - i * 9, y + 9);
+      ctx.lineTo(137 - i * 9, y + 9); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
   text(ctx, 'DROP BANK', 197, 451, 9, '#7896aa');
   text(ctx, '01', 45, 585, 8, '#617d91'); text(ctx, '02', 349, 585, 8, '#617d91');
   rounded(ctx, 134, 480, 126, 81, 15); ctx.fillStyle = '#071522'; ctx.fill();
@@ -117,6 +142,27 @@ export function createPinballRenderer(canvas: HTMLCanvasElement) {
       const { state, theme } = scene;
       const accent = theme.accent || '#68e8f2';
       const secondary = theme.secondary || '#df83ff';
+      if (!scene.reducedMotion) SLINGS.forEach((points, i) => {
+        if (!scene.flashes.has(`sling:${i}`)) return;
+        ctx.save();
+        ctx.fillStyle = secondary;
+        ctx.shadowColor = secondary; ctx.shadowBlur = 12;
+        ctx.beginPath();
+        points.forEach((point, index) => {
+          if (index === 0) ctx.moveTo(point.x, point.y);
+          else ctx.lineTo(point.x, point.y);
+        });
+        ctx.closePath(); ctx.fill(); ctx.restore();
+      });
+      if (state.phase === 'ready') {
+        const active = scene.reducedMotion ? -1 : Math.floor(scene.time * 6) % 5;
+        for (let i = 0; i < 5; i += 1) {
+          const y = 653 - i * 24;
+          ctx.strokeStyle = i === active || scene.reducedMotion ? accent : '#3e687e';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(387, y); ctx.lineTo(394, y - 7); ctx.lineTo(401, y); ctx.stroke();
+        }
+      }
       LANES.forEach((p, index) => {
         const lit = Boolean(state.laneMask & (1 << index));
         rounded(ctx, p.x - 28, p.y - 11, 56, 22, 9);
@@ -135,8 +181,15 @@ export function createPinballRenderer(canvas: HTMLCanvasElement) {
         const metal = ctx.createLinearGradient(b.x, b.y - b.r, b.x, b.y + b.r);
         metal.addColorStop(0, flashing ? '#f1fdff' : '#809eaf'); metal.addColorStop(0.3, '#344e63'); metal.addColorStop(1, '#102034');
         circle(ctx, b.x, b.y, b.r); ctx.fillStyle = metal; ctx.fill();
-        circle(ctx, b.x, b.y, b.r - 8); ctx.strokeStyle = '#829cae'; ctx.lineWidth = 1; ctx.stroke();
-        text(ctx, jackpot ? 'JACK' : '100', b.x, b.y, jackpot ? 10 : 12, '#eefbff');
+        for (let stop = 0; stop < 12; stop += 1) {
+          const angle = stop * Math.PI / 6;
+          circle(ctx, b.x + Math.cos(angle) * (b.r - 4), b.y + Math.sin(angle) * (b.r - 4), 1.7);
+          ctx.fillStyle = flashing || stop % 2 ? color : '#183e52'; ctx.fill();
+        }
+        circle(ctx, b.x, b.y, b.r - 8);
+        ctx.fillStyle = flashing ? color : '#112036'; ctx.fill();
+        ctx.strokeStyle = '#829cae'; ctx.lineWidth = 1; ctx.stroke();
+        text(ctx, jackpot ? 'JACK' : '100', b.x, b.y, jackpot ? 11 : 14, flashing ? '#091629' : '#eefbff');
         ctx.restore();
       });
       text(ctx, state.jackpotLit ? 'J A C K P O T  L I T' : 'COMPLETE TARGETS → JACKPOT', 197, 168, 8, state.jackpotLit ? secondary : '#92a9bd');
@@ -145,7 +198,11 @@ export function createPinballRenderer(canvas: HTMLCanvasElement) {
         rounded(ctx, p.x - 11, p.y - 17, 22, 34, 5);
         ctx.fillStyle = down ? '#0a1d2d' : secondary; ctx.fill();
         ctx.strokeStyle = down ? '#36667a' : '#f2d9ff'; ctx.lineWidth = 1.5; ctx.stroke();
-        text(ctx, down ? '✓' : String(index + 1), p.x, p.y, 13, down ? accent : '#21142e');
+        if (!down) {
+          ctx.fillStyle = '#ffffff99'; ctx.fillRect(p.x - 7, p.y - 14, 14, 2);
+          ctx.fillStyle = '#1e153c66'; ctx.fillRect(p.x - 7, p.y + 12, 14, 3);
+        }
+        text(ctx, down ? '✓' : String(index + 1), p.x, p.y, 16, down ? accent : '#21142e');
       });
       const spinning = !scene.reducedMotion && scene.flashes.has('spinner:0');
       ctx.save(); ctx.translate(197, 342);

@@ -8,7 +8,8 @@ export const physics = {
   gravity: 2400,
   maxFallSpeed: 900,
   jumpVelocity: -720,
-  jumpCutMultiplier: 0.45,
+  // A quick tap should still clear the first two-tile step.
+  jumpCutMultiplier: 0.8,
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
 };
@@ -219,7 +220,7 @@ export function resolveCollisionsAABB(player: PlayerState, level: LevelParse, pl
   };
 }
 
-export function step(state: GameState, input: InputState, dt: number): GameState {
+export function step(state: GameState, input: InputState, dt: number, followLerp = cameraDefaults.followLerp): GameState {
   if (state.status === 'complete') {
     return { ...state, time: state.time };
   }
@@ -346,6 +347,9 @@ export function step(state: GameState, input: InputState, dt: number): GameState
   for (let y = minTileY; y <= maxTileY; y += 1) {
     for (let x = minTileX; x <= maxTileX; x += 1) {
       if (next.level.tiles[y]?.[x] === 3) {
+        // Preserve earlier snapshots for interpolation and replay.
+        if (next.level.tiles === state.level.tiles) next.level.tiles = [...state.level.tiles];
+        if (next.level.tiles[y] === state.level.tiles[y]) next.level.tiles[y] = [...state.level.tiles[y]];
         next.level.tiles[y][x] = 0;
         next.coinsCollected += 1;
       }
@@ -377,8 +381,8 @@ export function step(state: GameState, input: InputState, dt: number): GameState
   const halfHeight = cameraDefaults.deadZoneHeight * 1.5;
   camTargetX = Math.max(halfWidth, Math.min(levelPxWidth - halfWidth, camTargetX));
   camTargetY = Math.max(halfHeight, Math.min(levelPxHeight - halfHeight, camTargetY));
-  next.camera.x += (camTargetX - next.camera.x) * cameraDefaults.followLerp;
-  next.camera.y += (camTargetY - next.camera.y) * cameraDefaults.followLerp;
+  next.camera.x += (camTargetX - next.camera.x) * followLerp;
+  next.camera.y += (camTargetY - next.camera.y) * followLerp;
 
   // shake decay
   if (next.shake.time > 0) {

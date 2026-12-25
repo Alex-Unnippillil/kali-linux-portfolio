@@ -193,9 +193,11 @@ const getInvaderPoints = (row: number) => {
   return 10;
 };
 
-export const createWave = (stage: number, width: number): InvaderState[] => {
-  const rows = 4 + (stage - 1);
-  const gridWidth = (INVADER_COLS - 1) * INVADER_SPACING;
+export const createWave = (stage: number, width: number, height = DEFAULT_HEIGHT): InvaderState[] => {
+  // Reserve room for several descents before reaching the shield line.
+  const maxRows = Math.max(1, Math.floor((height - 70 - 40 - INVADER_SIZE.h) / INVADER_SPACING) - 1);
+  const rows = Math.min(maxRows, 4 + (stage - 1));
+  const gridWidth = (INVADER_COLS - 1) * INVADER_SPACING + INVADER_SIZE.w;
   const startX = (width - gridWidth) / 2;
   const invaders: InvaderState[] = [];
   for (let r = 0; r < rows; r += 1) {
@@ -244,7 +246,7 @@ export const createGame = (options?: {
     highScore: options?.highScore ?? 0,
     gameOver: false,
     player,
-    invaders: createWave(1, width),
+    invaders: createWave(1, width, height),
     shields: createShields(width, height),
     bullets: [],
     powerUps: [],
@@ -263,11 +265,15 @@ export const createGame = (options?: {
 };
 
 export const advanceWave = (state: GameState) => {
-  if (state.invaders.every((inv) => !inv.alive)) {
+  if (!state.gameOver && state.invaders.every((inv) => !inv.alive)) {
     state.stage += 1;
-    state.invaders = createWave(state.stage, state.width);
+    state.invaders = createWave(state.stage, state.width, state.height);
     state.shields = createShields(state.width, state.height);
     state.ufo.active = false;
+    state.ufoTimer = 0;
+    state.bullets.length = 0;
+    state.enemyCooldown = 1;
+    state.player.cooldown = 0;
     state.invaderDir = 1;
     state.invaderStepTimer = 0;
     state.invaderFrame = 0;
@@ -404,7 +410,7 @@ export const stepGame = (
   }
 
   const delta = Math.min(dt, 0.05);
-  const difficulty = options?.difficulty ?? 1;
+  const difficulty = clamp(options?.difficulty ?? 1, 1, 3);
   const player = state.player;
 
   const moveDir = (input.left ? -1 : 0) + (input.right ? 1 : 0);
@@ -502,9 +508,9 @@ export const stepGame = (
 
   state.waveTime += delta;
   const aliveRatio = aliveInvaders / (state.invaders.length || 1);
-  const interval =
-    (0.65 * Math.max(0.2, aliveRatio)) /
-    (state.stage * difficulty * (1 + state.waveTime * 0.04));
+  // Stay slower than the player's lateral speed even at high stages.
+  const interval = Math.max(0.09, (0.65 * Math.max(0.2, aliveRatio)) /
+    ((1 + (state.stage - 1) * 0.28) * difficulty * (1 + state.waveTime * 0.04)));
   state.invaderStepTimer += delta;
   let marched = false;
   while (state.invaderStepTimer >= interval && aliveInvaders > 0) {
@@ -685,6 +691,7 @@ export const stepGame = (
             state.gameOver = true;
             state.highScore = updateHighScore(state.score, state.highScore);
             events.push({ type: 'game-over' });
+            return { events };
           }
         }
       }
@@ -692,15 +699,7 @@ export const stepGame = (
   }
 
   if (state.invaders.every((inv) => !inv.alive)) {
-    state.stage += 1;
-    state.invaders = createWave(state.stage, state.width);
-    state.shields = createShields(state.width, state.height);
-    state.invaderDir = 1;
-    state.invaderStepTimer = 0;
-    state.waveTime = 0;
-    state.invaderFrame = 0;
-    state.ufo.active = false;
-    state.frontLine.fill(-1);
+    advanceWave(state);
     events.push({ type: 'wave-complete' });
   }
 

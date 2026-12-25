@@ -1,8 +1,8 @@
 {
   "spawn": { "x": 100, "y": 100 },
   "parallaxLayers": [
-    { "color": "#99ccff", "scrollFactor": 0.2 },
-    { "color": "#6699cc", "scrollFactor": 0.5 }
+    { "color": "#746b9f", "scrollFactor": 0.2 },
+    { "color": "#394e7a", "scrollFactor": 0.5 }
   ],
   "platforms": [
     { "x": 800, "y": 580, "width": 1600, "height": 40 },

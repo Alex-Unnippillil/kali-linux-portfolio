@@ -21,6 +21,27 @@ describe('Pinball input ownership and lifecycle', () => {
     jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
   });
   afterEach(() => jest.restoreAllMocks());
+  it('taps the playfield to launch, then controls each half independently', () => {
+    render(<Pinball />);
+    const table = screen.getByLabelText('Pinball playfield');
+    jest.spyOn(table, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 400 } as DOMRect);
+    fireEvent.pointerDown(table, { pointerId: 1, clientX: 155 });
+    fireEvent.pointerCancel(table, { pointerId: 1 });
+    expect(__world().launchBall).not.toHaveBeenCalled();
+    fireEvent.pointerDown(table, { pointerId: 2, clientX: 155 });
+    fireEvent.pointerUp(table, { pointerId: 2 });
+    expect(__world().launchBall).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(table, { pointerId: 3, clientX: 155 });
+    fireEvent.pointerDown(table, { pointerId: 4, clientX: 460 });
+    const app = screen.getByTestId('pinball-app');
+    expect(app).toHaveAttribute('data-left-active', 'true');
+    expect(app).toHaveAttribute('data-right-active', 'true');
+    fireEvent.pointerUp(table, { pointerId: 3, clientX: 460 });
+    expect(app).toHaveAttribute('data-left-active', 'false');
+    expect(app).toHaveAttribute('data-right-active', 'true');
+    fireEvent.lostPointerCapture(table, { pointerId: 4 });
+    expect(app).toHaveAttribute('data-right-active', 'false');
+  });
   it('does not accept keys or run physics while unfocused', () => {
     render(<Pinball windowMeta={{ isFocused: false }} />);
     fireEvent.keyDown(window, { code: 'ArrowLeft' });

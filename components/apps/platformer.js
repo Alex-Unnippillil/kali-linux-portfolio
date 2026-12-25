@@ -16,10 +16,10 @@ const LEVELS = [
       '#....................#',
       '#.....C......###.....#',
       '#..................G.#',
-      '#.........###........#',
+      '#.........###.....####',
       '#....................#',
       '#..S..###......C.....#',
-      '#....................#',
+      '#.............###....#',
       '######################',
     ],
   },
@@ -45,7 +45,7 @@ const PLAYER_SIZE = { w: 20, h: 28 };
 const FIXED_DT = 1 / 60;
 const RENDER_SCALE = 1; // canvas is scaled via CSS; internal resolution stays stable.
 
-function createInitialState(levelIndex) {
+export function createInitialState(levelIndex) {
   const levelDef = LEVELS[levelIndex % LEVELS.length];
   const parsed = parseLevel(levelDef.grid);
   return {
@@ -167,71 +167,150 @@ export default function PlatformerApp({ windowMeta } = {}) {
     shake: { ...state.shake },
   }), []);
 
-  const drawBackdrop = useCallback((ctx, level) => {
+  const drawBackdrop = useCallback((ctx, level, camX, factory) => {
+    const width = level.width * TILE_SIZE;
+    const height = level.height * TILE_SIZE;
+    // Use the same pixel grid as the level and keep the silhouettes subdued
+    // so every solid landing surface can have a bright, uninterrupted edge.
+    const colors = factory
+      ? ['#131d35', '#233757', '#414775', '#785279', '#b06376', '#e08e72']
+      : ['#101534', '#182453', '#273c6e', '#38568a', '#387699', '#479da5'];
     ctx.save();
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, level.width * TILE_SIZE, level.height * TILE_SIZE);
-    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-    for (let x = 0; x <= level.width; x += 1) {
-      ctx.beginPath();
-      ctx.moveTo(x * TILE_SIZE, 0);
-      ctx.lineTo(x * TILE_SIZE, level.height * TILE_SIZE);
-      ctx.stroke();
+    ctx.translate(Math.round((camX - 240) * 0.45), 0);
+    colors.forEach((color, i) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, i * 48, width, height - i * 48);
+    });
+    ctx.fillStyle = '#cbeafe';
+    for (let i = 0; i < 42; i += 1) {
+      ctx.fillRect((i * 113) % width, 40 + (i * i * 3) % 136, 2, i % 3 ? 1 : 2);
     }
-    for (let y = 0; y <= level.height; y += 1) {
-      ctx.beginPath();
-      ctx.moveTo(0, y * TILE_SIZE);
-      ctx.lineTo(level.width * TILE_SIZE, y * TILE_SIZE);
-      ctx.stroke();
+    const mx = factory ? 167 : 315;
+    ctx.fillStyle = factory ? '#ffc896' : '#d5f4fa';
+    ctx.beginPath();
+    ctx.arc(mx, 126, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = factory ? '#e3a073' : '#b2d7eb';
+    for (let i = 0; i < 3; i += 1) ctx.fillRect(mx - 32, 132 + i * 7, 64, i + 1);
+    for (let i = 0; i < 22; i += 1) {
+      const x = i * 38;
+      const y = 176 + (i * 47) % 98;
+      ctx.fillStyle = factory ? '#523962' : '#294670';
+      ctx.fillRect(x, y, 36, height - y);
+      ctx.fillRect(x + 8, y - 9, 19, 9);
+      ctx.fillStyle = factory ? '#ffc79780' : '#85e5f557';
+      for (let j = 0; j < 6; j += 1) {
+        ctx.fillRect(x + 4 + (j % 3) * 10, y + 8 + Math.floor(j / 3) * 10, 5, 4);
+      }
     }
     ctx.restore();
+    for (let i = 0; i < 16; i += 1) {
+      const x = i * 52;
+      const y = 242 + (i * 37) % 52;
+      ctx.fillStyle = factory ? '#302748' : '#19304d';
+      ctx.fillRect(x, y, 52, height - y);
+      ctx.fillRect(x + 8, y - 8, 4, 8);
+      ctx.fillStyle = '#93a6ce';
+      ctx.fillRect(x + 8, y - 10, 4, 2);
+    }
   }, []);
 
-  const drawTiles = useCallback((ctx, level) => {
+  const drawTiles = useCallback((ctx, level, time, factory) => {
     for (let y = 0; y < level.height; y += 1) {
       for (let x = 0; x < level.width; x += 1) {
         const tile = level.tiles[y][x];
         const px = x * TILE_SIZE;
         const py = y * TILE_SIZE;
         if (tile === 1) {
-          ctx.fillStyle = '#1f2937';
+          ctx.fillStyle = '#0b1226';
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = '#111827';
-          ctx.strokeRect(px, py, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = '#202e48';
+          ctx.fillRect(px + 1, py + 1, 30, 27);
+          ctx.fillStyle = '#354769';
+          ctx.fillRect(px + 4, py + 11, 24, 2);
+          ctx.fillRect(px + 4, py + 16, 12, 2);
+          if (y > 0 && level.tiles[y - 1][x] !== 1) {
+            ctx.fillStyle = factory ? '#aa4a25' : '#0f766e';
+            ctx.fillRect(px, py, 32, 8);
+            ctx.fillStyle = factory ? '#fbbf24' : '#5eead4';
+            ctx.fillRect(px, py, 32, 4);
+          }
         } else if (tile === 2) {
-          ctx.fillStyle = '#ef4444';
-          ctx.beginPath();
-          ctx.moveTo(px + TILE_SIZE / 2, py);
-          ctx.lineTo(px + TILE_SIZE, py + TILE_SIZE);
-          ctx.lineTo(px, py + TILE_SIZE);
-          ctx.closePath();
-          ctx.fill();
+          for (const sign of [-1, 1]) {
+            ctx.fillStyle = sign === -1 ? '#fecdd3' : '#f43f5e';
+            ctx.beginPath();
+            ctx.moveTo(px + 16, py);
+            ctx.lineTo(px + 16 + sign * 16, py + 32);
+            ctx.lineTo(px + 16, py + 32);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.fillStyle = '#be123c';
+          ctx.fillRect(px, py + 28, 32, 4);
         } else if (tile === 3) {
-          ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(px + 8, py + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+          const lift = Math.round(Math.sin(time * 4 + x) * 2);
+          ctx.fillStyle = '#b45309';
+          ctx.beginPath();
+          ctx.arc(px + 16, py + 17 + lift, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(px + 16, py + 15 + lift, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fff6bd';
+          ctx.fillRect(px + 13, py + 8 + lift, 6, 2);
+          ctx.fillRect(px + 14, py + 11 + lift, 4, 9);
         } else if (tile === 4) {
-          ctx.fillStyle = '#34d399';
-          ctx.fillRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+          ctx.fillStyle = '#052f36';
+          ctx.fillRect(px, py, 32, 32);
+          ctx.fillStyle = '#5cffac';
+          ctx.fillRect(px, py, 32, 3);
+          ctx.fillRect(px, py, 3, 32);
+          ctx.fillRect(px + 29, py, 3, 32);
+          ctx.fillRect(px + 8, py + 14, 12, 4);
+          ctx.beginPath();
+          ctx.moveTo(px + 17, py + 8);
+          ctx.lineTo(px + 25, py + 16);
+          ctx.lineTo(px + 17, py + 24);
+          ctx.fill();
         }
       }
     }
   }, []);
 
   const drawPlatforms = useCallback((ctx, platforms) => {
-    ctx.fillStyle = '#6b7280';
     platforms.forEach((p) => {
+      ctx.fillStyle = '#312e81';
       ctx.fillRect(p.x, p.y, p.width, p.height);
-      ctx.strokeStyle = '#111827';
-      ctx.strokeRect(p.x, p.y, p.width, p.height);
+      ctx.fillStyle = '#d8b4fe';
+      ctx.fillRect(p.x, p.y, p.width, 4);
+      for (let i = 4; i < p.width; i += 12) ctx.fillRect(p.x + i, p.y + 8, 6, 3);
     });
   }, []);
 
-  const drawPlayer = useCallback((ctx, x, y, facing) => {
-    ctx.fillStyle = '#e5e7eb';
-    ctx.fillRect(x, y, PLAYER_SIZE.w, PLAYER_SIZE.h);
-    ctx.fillStyle = '#111827';
-    const eyeX = facing === 1 ? x + PLAYER_SIZE.w - 6 : x + 2;
-    ctx.fillRect(eyeX, y + 8, 4, 4);
+  const drawPlayer = useCallback((ctx, x, y, player, time) => {
+    ctx.save();
+    ctx.translate(Math.round(x) + (player.facing < 0 ? PLAYER_SIZE.w : 0), Math.round(y));
+    if (player.facing < 0) ctx.scale(-1, 1);
+    const stride = player.onGround && Math.abs(player.vx) > 8 ? Math.round(Math.sin(time * 22) * 2) : 0;
+    ctx.fillStyle = '#0c1836';
+    ctx.fillRect(2, 1, 16, 24);
+    ctx.fillRect(1 + stride, 23, 7, 5);
+    ctx.fillRect(12 - stride, player.onGround ? 23 : 20, 7, 5);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(3, 15, 14, 8);
+    ctx.fillStyle = '#ff6474';
+    ctx.fillRect(-6, 14 + stride, 8, 3);
+    ctx.fillRect(1, 13, 16, 4);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(0, 3, 20, 10);
+    ctx.fillRect(3, 0, 14, 14);
+    ctx.fillStyle = '#132540';
+    ctx.fillRect(5, 4, 15, 7);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(9, 6, 2, 3);
+    ctx.fillRect(16, 6, 2, 3);
+    ctx.restore();
   }, []);
 
   const draw = useCallback((ctx, alpha) => {
@@ -255,10 +334,12 @@ export default function PlatformerApp({ windowMeta } = {}) {
     ctx.translate(-camX + ctx.canvas.width / (2 * scale), -camY + ctx.canvas.height / (2 * scale));
     ctx.translate(shakeX, shakeY);
 
-    drawBackdrop(ctx, current.level);
-    drawTiles(ctx, current.level);
+    const clock = reduceMotionRef.current ? 0 : current.time;
+    const factory = sessionRef.current.levelIndex === 1;
+    drawBackdrop(ctx, current.level, camX, factory);
+    drawTiles(ctx, current.level, clock, factory);
     drawPlatforms(ctx, current.level.platforms);
-    drawPlayer(ctx, playerX, playerY, current.player.facing);
+    drawPlayer(ctx, playerX, playerY, current.player, clock);
     ctx.restore();
   }, [drawBackdrop, drawPlatforms, drawPlayer, drawTiles]);
 
@@ -297,11 +378,10 @@ export default function PlatformerApp({ windowMeta } = {}) {
   const restartLevel = useCallback(() => {
     const currentLevel = sessionRef.current.levelIndex;
     const fresh = createInitialState(currentLevel);
-    fresh.state.deaths = sessionRef.current.state.deaths;
     pausedRef.current = false;
     prevSnapshotRef.current = null;
     sessionRef.current = fresh;
-    setUi((prev) => ({ ...prev, paused: false, status: 'running', time: 0 }));
+    setUi((prev) => ({ ...prev, paused: false, status: 'running', time: 0, deaths: 0, coins: { collected: 0, total: fresh.state.level.coins } }));
     levelIndexRef.current = currentLevel;
     lastStatusRef.current = fresh.state.status;
     setLastRunSummary(null);
@@ -413,11 +493,10 @@ export default function PlatformerApp({ windowMeta } = {}) {
 
       const fixedInput = inputRef.current;
       const followLerp = reduceMotionRef.current ? 0.06 : 0.12;
-      cameraDefaults.followLerp = followLerp;
 
       while (accumulatorRef.current + 1e-10 >= FIXED_DT) {
         prevSnapshotRef.current = snapshot(sessionRef.current.state);
-        sessionRef.current.state = step(sessionRef.current.state, fixedInput, FIXED_DT);
+        sessionRef.current.state = step(sessionRef.current.state, fixedInput, FIXED_DT, followLerp);
         syncCompletion(sessionRef.current.state);
         accumulatorRef.current -= FIXED_DT;
         fixedInput.jumpPressed = false;
@@ -460,8 +539,9 @@ export default function PlatformerApp({ windowMeta } = {}) {
     }
   }, [isFocused]);
 
-  const handleJumpTap = () => {
+  const handleJumpTap = (event) => {
     if (!isFocused || pausedRef.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
     inputRef.current.jumpPressed = true;
     inputRef.current.jumpHeld = true;
   };
@@ -522,8 +602,8 @@ export default function PlatformerApp({ windowMeta } = {}) {
             onPointerUp={isTouch ? handleJumpRelease : undefined}
             onPointerCancel={isTouch ? handleJumpRelease : undefined}
           />
-          <div className="pointer-events-none absolute bottom-1 left-1 max-w-full text-[10px] text-slate-300 bg-slate-900/70 px-2 py-1 rounded">
-            Controls: ←/A + →/D to move • Space/W/↑ to jump • R restart • P/Esc pause
+          <div className="pointer-events-none absolute bottom-1 left-1 max-w-full rounded bg-slate-950/90 px-2 py-1 text-xs text-slate-100">
+            {isTouch ? 'Jump to the green exit →' : '← → or A/D to move · Space, W or ↑ to jump · Reach the green exit →'}
           </div>
           {ui.status === 'complete' && lastRunSummary && (
             <div className="absolute inset-0 grid place-items-center overflow-auto bg-slate-950/70 p-3">
@@ -582,10 +662,10 @@ export default function PlatformerApp({ windowMeta } = {}) {
               onPointerDown={handleJumpTap}
               onPointerUp={handleJumpRelease}
               onPointerCancel={handleJumpRelease}
-              className="order-last h-12 w-12 rounded bg-slate-800 shadow-sm transition hover:bg-slate-700 focus:outline-none focus:ring"
+              className="order-last ml-6 h-12 rounded-lg bg-cyan-300 px-6 font-semibold text-slate-950 active:bg-cyan-100 focus-visible:ring"
               aria-label="Jump"
             >
-              ⤒
+              Jump ↑
             </button>
             <button
               type="button"
