@@ -73,7 +73,7 @@ const BOARD_THEME = {
   lastMove: 'rgba(255, 215, 0, 0.55)',
 };
 
-const Reversi = () => {
+const Reversi = ({ windowMeta } = {}) => {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const boardWrapperRef = useRef(null);
@@ -83,6 +83,9 @@ const Reversi = () => {
   const playerRef = useRef('B');
   const pausedRef = useRef(false);
   const animRef = useRef(0);
+  const redrawRef = useRef(null);
+  const finishedBoardRef = useRef(null);
+  const creditedWinRef = useRef(null);
   const audioRef = useRef(null);
   const workerRef = useRef(null);
   const aiSearchIdRef = useRef(0);
@@ -107,6 +110,8 @@ const Reversi = () => {
   const [sound, setSound] = useState(true);
   const [message, setMessage] = useState('Your turn');
   const [wins, setWins] = useState({ player: 0, ai: 0 });
+  const [loaded, setLoaded] = useState(false);
+  const [saveWarning, setSaveWarning] = useState(false);
   const [mobility, setMobility] = useState({ player: 0, ai: 0 });
   const [tip, setTip] = useState('Tip: Control the corners to gain an advantage.');
   const [difficulty, setDifficulty] = useState('medium');
@@ -123,9 +128,9 @@ const Reversi = () => {
   const [gameOver, setGameOver] = useState(false);
   const [gameResult, setGameResult] = useState(null);
   const [pendingAiMove, setPendingAiMove] = useState(null);
-  const [isPageVisible, setIsPageVisible] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
+  const isPageVisible = tabVisible && !windowMeta?.isMinimized;
   const themeRef = useRef('dark');
-  const bookEnabled = React.useMemo(() => useBook, [useBook]);
 
   useEffect(() => {
     boardSizeRef.current = boardSize;
@@ -174,7 +179,7 @@ const Reversi = () => {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const handleVisibility = () => {
-      setIsPageVisible(!document.hidden);
+      setTabVisible(!document.hidden);
     };
     handleVisibility();
     document.addEventListener('visibilitychange', handleVisibility);
@@ -208,25 +213,35 @@ const Reversi = () => {
     };
   }, []);
 
-  // load settings from storage
+  // Hydrate both records before any write, including Strict Mode's second mount.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const saved = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-      if (!saved) return;
-      const parsed = JSON.parse(saved);
-      if (parsed?.difficulty) setDifficulty(parsed.difficulty);
+      const parsed = saved && JSON.parse(saved);
+      if (typeof parsed?.difficulty === 'string' && Object.hasOwn(DIFFICULTIES, parsed.difficulty)) {
+        setDifficulty(parsed.difficulty);
+      }
       if (typeof parsed?.useBook === 'boolean') setUseBook(parsed.useBook);
-      if (parsed?.diskTheme) setDiskTheme(parsed.diskTheme);
+      if (['dark', 'light'].includes(parsed?.diskTheme)) setDiskTheme(parsed.diskTheme);
       if (typeof parsed?.sound === 'boolean') setSound(parsed.sound);
     } catch {
-      /* ignore */
+      setSaveWarning(true);
     }
+    try {
+      const saved = window.localStorage.getItem(WINS_STORAGE_KEY);
+      const parsed = saved && JSON.parse(saved);
+      const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+      setWins({ player: count(parsed?.player), ai: count(parsed?.ai) });
+    } catch {
+      setSaveWarning(true);
+    }
+    setLoaded(true);
   }, []);
 
   // persist settings
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!loaded || saveWarning) return;
     try {
       window.localStorage.setItem(
         SETTINGS_STORAGE_KEY,
@@ -238,32 +253,19 @@ const Reversi = () => {
         }),
       );
     } catch {
-      /* ignore */
+      setSaveWarning(true);
     }
-  }, [difficulty, useBook, diskTheme, sound]);
-
-  // load wins from storage
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const saved = window.localStorage.getItem(WINS_STORAGE_KEY);
-      if (saved) {
-        setWins(JSON.parse(saved));
-      }
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  }, [loaded, saveWarning, difficulty, useBook, diskTheme, sound]);
 
   // persist wins
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!loaded || saveWarning) return;
     try {
       window.localStorage.setItem(WINS_STORAGE_KEY, JSON.stringify(wins));
     } catch {
-      /* ignore */
+      setSaveWarning(true);
     }
-  }, [wins]);
+  }, [loaded, saveWarning, wins]);
 
   const playSound = React.useCallback(() => {
     if (!soundRef.current || typeof window === 'undefined') return;
@@ -327,7 +329,7 @@ const Reversi = () => {
 
   const startAiTurn = useCallback(() => {
     if (pausedRef.current || gameOverRef.current || !isPageVisibleRef.current) return;
-    const bookMove = bookEnabled ? getBookMove(boardRef.current, 'W') : null;
+    const bookMove = useBook ? getBookMove(boardRef.current, 'W') : null;
     if (bookMove) {
       const [r, c] = bookMove;
       commitMove(r, c, 'W');
@@ -384,7 +386,7 @@ const Reversi = () => {
       return;
     }
     commitMove(r, c, 'W');
-  }, [bookEnabled, commitMove, difficulty]);
+  }, [useBook, commitMove, difficulty]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -439,13 +441,20 @@ const Reversi = () => {
         }
       }
     }
-    return () => workerRef.current?.terminate();
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+      const audio = audioRef.current;
+      audioRef.current = null;
+      if (audio && audio.state !== 'closed') void audio.close().catch(() => {});
+    };
   }, [commitMove]);
 
-  // draw loop
+  // Most frames are identical. Redraw on input or state changes and keep
+  // requesting frames only while a flip or the AI progress pulse is active.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !isPageVisible) return;
     const ctx = canvas.getContext('2d');
     const draw = () => {
       const size = boardSizeRef.current;
@@ -525,7 +534,7 @@ const Reversi = () => {
           ) return;
           const cx = c * cellSize + cellSize / 2;
           const cy = r * cellSize + cellSize / 2;
-          const pulse = 0.92 + Math.sin(now / 180) * 0.08;
+          const pulse = reduceMotionRef.current ? 1 : 0.92 + Math.sin(now / 180) * 0.08;
           const ringRadius = (cellSize / 2 - 7) * pulse;
           ctx.save();
           if (type === 'best') {
@@ -712,12 +721,28 @@ const Reversi = () => {
       }
     };
     const loop = () => {
+      animRef.current = 0;
       draw();
-      animRef.current = requestAnimationFrame(loop);
+      if (!pausedRef.current && !gameOverRef.current && !reduceMotionRef.current
+        && (flippingRef.current.length || (aiThinkingRef.current && aiProgressRef.current))) {
+        animRef.current = requestAnimationFrame(loop);
+      }
     };
-    animRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(animRef.current);
-  }, []);
+    redrawRef.current = () => {
+      if (!animRef.current) animRef.current = requestAnimationFrame(loop);
+    };
+    redrawRef.current();
+    return () => {
+      cancelAnimationFrame(animRef.current);
+      animRef.current = 0;
+      redrawRef.current = null;
+    };
+  }, [isPageVisible]);
+
+  useEffect(() => {
+    redrawRef.current?.();
+  }, [board, boardSize, player, paused, gameOver, focusedCell, isBoardFocused,
+    diskTheme, hintMove, lastMove, aiProgress, isAiThinking]);
 
   // handle turn logic and AI
   useEffect(() => {
@@ -743,7 +768,13 @@ const Reversi = () => {
     );
 
     if (resolution.kind === 'gameover') {
+      // Settings and visibility also rerun this effect. Only a new final
+      // board can award a win. Resetting the counter must not re-award it.
+      if (finishedBoardRef.current === board) return;
+      finishedBoardRef.current = board;
+      flippingRef.current = [];
       const { score: finalScore, winner } = resolution;
+      creditedWinRef.current = winner === 'B' ? 'player' : winner === 'W' ? 'ai' : null;
       setIsAiThinking(false);
       aiThinkingRef.current = false;
       setAiProgress(null);
@@ -857,10 +888,15 @@ const Reversi = () => {
 
   const handleMouseLeave = () => {
     previewRef.current = null;
+    redrawRef.current?.();
   };
 
   const reset = () => {
     clearTimeout(passTimeoutRef.current);
+    finishedBoardRef.current = null;
+    creditedWinRef.current = null;
+    previewRef.current = null;
+    flippingRef.current = [];
     const fresh = createBoard();
     setBoard(fresh);
     setPlayer('B');
@@ -884,16 +920,22 @@ const Reversi = () => {
       const confirmed = window.confirm('Reset win counters for this device?');
       if (!confirmed) return;
     }
+    creditedWinRef.current = null;
     setWins({ player: 0, ai: 0 });
   };
 
   const undo = useCallback(() => {
     if (!history.length) return;
     clearTimeout(passTimeoutRef.current);
-    const last = history[history.length - 1];
-    const stepCount = last.player === 'W' && history.length >= 2 ? 2 : 1;
-    const targetEntry = history[history.length - stepCount];
-    const nextHistory = history.slice(0, -stepCount);
+    // A forced pass can give the computer several moves in succession.
+    let index = history.length - 1;
+    while (index > 0 && history[index].player !== 'B') index--;
+    const targetEntry = history[index];
+    const nextHistory = history.slice(0, index);
+    const credit = creditedWinRef.current;
+    if (credit) setWins(w => ({ ...w, [credit]: Math.max(0, w[credit] - 1) }));
+    creditedWinRef.current = null;
+    finishedBoardRef.current = null;
     setBoard(targetEntry.board.map((row) => row.slice()));
     setPlayer(targetEntry.player);
     setHistory(nextHistory);
@@ -958,8 +1000,10 @@ const Reversi = () => {
   }, [difficulty, paused, player, gameOver]);
 
   const handleKeyDown = (e) => {
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
     const { key } = e;
     if (key === 'p' || key === 'P') {
+      if (gameOver) return;
       e.preventDefault();
       setPaused((prev) => !prev);
       return;
@@ -1153,6 +1197,7 @@ const Reversi = () => {
         <div className="flex w-full max-w-md flex-col gap-4 rounded-lg bg-slate-950/70 p-4 text-slate-100 shadow-lg">
           <div className="space-y-2">
             <div className="text-lg font-semibold tracking-wide text-slate-50">Reversi Control Center</div>
+            {saveWarning && <p role="alert" className="text-sm text-amber-200">Storage unavailable. Wins and settings will only last for this session.</p>}
             <div className="text-sm" role="status" aria-live="polite">
               {message}
             </div>
@@ -1198,7 +1243,7 @@ const Reversi = () => {
                 Wins • You {wins.player} / AI {wins.ai}
               </span>
               <span className="rounded border border-slate-700/70 bg-slate-900/60 px-2 py-1 font-semibold uppercase tracking-widest">
-                Turn • {player === 'B' ? 'You' : 'AI'}
+                {gameOver ? 'Match complete' : player === 'B' ? 'Your move' : 'AI move'}
               </span>
             </div>
           </div>
@@ -1225,6 +1270,7 @@ const Reversi = () => {
               className="flex items-center justify-center gap-2 rounded border border-slate-700 bg-slate-900/70 px-3 py-2 font-semibold transition hover:border-emerald-400 hover:text-emerald-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               onClick={() => setPaused((p) => !p)}
               aria-pressed={paused}
+              disabled={gameOver}
             >
               {paused ? 'Resume' : 'Pause'}
             </button>
@@ -1245,7 +1291,7 @@ const Reversi = () => {
             <button
               className="flex items-center justify-center gap-2 rounded border border-slate-700 bg-slate-900/70 px-3 py-2 font-semibold transition hover:border-sky-400 hover:text-sky-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               onClick={requestHint}
-              disabled={player !== 'B' || paused || gameOver}
+              disabled={player !== 'B' || paused || gameOver || !mobility.player}
             >
               Hint
             </button>
