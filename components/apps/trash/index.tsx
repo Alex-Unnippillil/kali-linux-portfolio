@@ -2,12 +2,12 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
-interface TrashItem {
-  id: string;
-  title: string;
-  icon?: string;
-  image?: string;
-  closedAt: number;
+import type { TrashItem } from '../../../apps/trash/state';
+import { readWindowTrash, writeWindowTrash } from '../../../utils/windowTrash';
+
+interface TrashProps {
+  openApp: (id: string) => void;
+  windowMeta?: { isFocused: boolean; isMinimized: boolean };
 }
 
 type SortMode = 'newest' | 'oldest' | 'title';
@@ -25,37 +25,36 @@ const formatAge = (closedAt: number): string => {
 
 const getItemKey = (item: TrashItem): string => `${item.id}-${item.closedAt}`;
 
-export default function Trash({ openApp }: { openApp: (id: string) => void }) {
+export default function Trash({ openApp, windowMeta }: TrashProps) {
   const [items, setItems] = useState<TrashItem[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const [storageError, setStorageError] = useState('');
+
   useEffect(() => {
-    const purgeDays = parseInt(localStorage.getItem('trash-purge-days') || '30', 10);
-    const ms = purgeDays * 24 * 60 * 60 * 1000;
-    const now = Date.now();
-    let data: TrashItem[] = [];
-    try {
-      data = JSON.parse(localStorage.getItem('window-trash') || '[]');
-    } catch {
-      data = [];
-    }
-    data = data.filter((item) => now - item.closedAt <= ms);
-    localStorage.setItem('window-trash', JSON.stringify(data));
-    setItems(data);
+    const refresh = () => {
+      const next = readWindowTrash();
+      setStorageError(next ? '' : 'Could not read Trash. Saved history was left unchanged.');
+      setItems(next ?? []);
+    };
+    refresh();
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === 'window-trash' || event.key === 'trash-purge-days') refresh();
+    };
+    window.addEventListener('trash-change', refresh);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('trash-change', refresh);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
-  const persist = (next: TrashItem[]) => {
-    setItems(next);
-    localStorage.setItem('window-trash', JSON.stringify(next));
-  };
-
-  const selectedItem = useMemo(
-    () => items.find((item) => getItemKey(item) === selectedKey) ?? null,
-    [items, selectedKey]
-  );
+  const persist = useCallback((next: TrashItem[]) => {
+    if (!writeWindowTrash(next)) setStorageError('Could not save changes. Check browser storage space and permissions.');
+  }, []);
 
   const visibleItems = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -70,6 +69,8 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
     });
   }, [items, searchQuery, sortMode]);
 
+  const selectedItem = visibleItems.find(item => getItemKey(item) === selectedKey);
+
   const restore = useCallback(() => {
     if (!selectedItem) return;
     if (!window.confirm(`Restore ${selectedItem.title}?`)) return;
@@ -78,7 +79,7 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
     const next = items.filter((item) => getItemKey(item) !== selected);
     persist(next);
     setSelectedKey(null);
-  }, [items, selectedItem, openApp]);
+  }, [items, selectedItem, openApp, persist]);
 
   const remove = useCallback(() => {
     if (!selectedItem) return;
@@ -87,7 +88,7 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
     const next = items.filter((item) => getItemKey(item) !== selected);
     persist(next);
     setSelectedKey(null);
-  }, [items, selectedItem]);
+  }, [items, selectedItem, persist]);
 
   const restoreAll = () => {
     if (items.length === 0) return;
@@ -106,13 +107,16 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
 
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+      if (windowMeta && (!windowMeta.isFocused || windowMeta.isMinimized)) return;
+      if (e.defaultPrevented || e.isComposing) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
 
-      if (!selectedItem) return;
+      if (!selectedItem || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.target instanceof Element && e.target.closest('input,textarea,select,button,[contenteditable="true"]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         remove();
@@ -121,7 +125,7 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
         restore();
       }
     },
-    [selectedItem, remove, restore]
+    [selectedItem, remove, restore, windowMeta]
   );
 
   useEffect(() => {
@@ -130,43 +134,43 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
   }, [handleKey]);
 
   return (
-    <div className="w-full h-full flex flex-col bg-ub-cool-grey text-white select-none">
-      <div className="flex items-center justify-between w-full bg-ub-warm-grey bg-opacity-40 text-sm">
+    <div className="w-full h-full flex flex-col overflow-y-auto bg-ub-cool-grey text-white select-none">
+      <div className="flex flex-wrap shrink-0 gap-1 items-center justify-between w-full bg-ub-warm-grey bg-opacity-40 text-sm">
         <span className="font-bold ml-2">Trash</span>
-        <div className="flex">
+        <div className="flex flex-wrap">
           <button
             onClick={restore}
             disabled={!selectedItem}
-            className="border border-black bg-black bg-opacity-50 px-3 py-1 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
+            className="border border-black bg-black bg-opacity-50 px-2 py-1.5 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
           >
             Restore
           </button>
           <button
             onClick={restoreAll}
             disabled={items.length === 0}
-            className="border border-black bg-black bg-opacity-50 px-3 py-1 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
+            className="border border-black bg-black bg-opacity-50 px-2 py-1.5 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
           >
             Restore All
           </button>
           <button
             onClick={remove}
             disabled={!selectedItem}
-            className="border border-black bg-black bg-opacity-50 px-3 py-1 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
+            className="border border-black bg-black bg-opacity-50 px-2 py-1.5 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
           >
             Delete
           </button>
           <button
             onClick={empty}
             disabled={items.length === 0}
-            className="border border-black bg-black bg-opacity-50 px-3 py-1 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
+            className="border border-black bg-black bg-opacity-50 px-2 py-1.5 my-1 mx-1 rounded hover:bg-opacity-80 focus:outline-none focus:ring-2 focus:ring-ub-orange disabled:opacity-50"
           >
             Empty
           </button>
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 border-b border-black border-opacity-30 text-xs bg-black bg-opacity-20">
-        <label className="flex items-center gap-2">
+      <div className="flex flex-wrap shrink-0 items-center justify-between gap-2 p-2 border-b border-black border-opacity-30 text-xs bg-black bg-opacity-20">
+        <label className="flex min-w-0 items-center gap-2">
           <span className="text-gray-300">Search</span>
           <input
             ref={searchInputRef}
@@ -174,17 +178,17 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Find deleted apps..."
-            className="px-2 py-1 rounded bg-black bg-opacity-50 border border-gray-700 focus:outline-none focus:ring-1 focus:ring-ub-orange"
+            className="min-w-0 px-2 py-1.5 rounded bg-black bg-opacity-50 border border-gray-700 focus:outline-none focus:ring-1 focus:ring-ub-orange"
             aria-label="Search trash items"
           />
         </label>
 
-        <label className="flex items-center gap-2">
+        <label className="flex min-w-0 items-center gap-2">
           <span className="text-gray-300">Sort</span>
           <select
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as SortMode)}
-            className="px-2 py-1 rounded bg-black bg-opacity-50 border border-gray-700 focus:outline-none focus:ring-1 focus:ring-ub-orange"
+            className="min-w-0 px-2 py-1.5 rounded bg-black bg-opacity-50 border border-gray-700 focus:outline-none focus:ring-1 focus:ring-ub-orange"
             aria-label="Sort trash items"
           >
             <option value="newest">Newest first</option>
@@ -193,7 +197,7 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
           </select>
         </label>
 
-        <div className="text-right text-gray-300">
+        <div className="text-right break-words min-w-0 text-gray-300">
           <p>
             Showing {visibleItems.length} of {items.length} item{items.length !== 1 ? 's' : ''}
           </p>
@@ -201,8 +205,9 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap content-start p-2 overflow-auto">
-        {items.length === 0 && <div className="w-full text-center mt-10">Trash is empty</div>}
+      {storageError && <p role="alert" className="px-3 py-2 text-sm text-amber-200">{storageError}</p>}
+      <div className="flex flex-wrap content-start min-h-24 p-2 overflow-auto">
+        {!storageError && items.length === 0 && <div className="w-full text-center mt-10">Trash is empty</div>}
         {items.length > 0 && visibleItems.length === 0 && (
           <div className="w-full text-center mt-10 text-gray-300">No deleted apps match your search.</div>
         )}
@@ -214,19 +219,28 @@ export default function Trash({ openApp }: { openApp: (id: string) => void }) {
           return (
             <div
               key={itemKey}
+              role="button"
+              aria-pressed={isSelected}
               tabIndex={0}
+              onFocus={() => setSelectedKey(itemKey)}
+              onKeyDown={(event) => {
+                if (event.key === ' ') {
+                  event.preventDefault();
+                  setSelectedKey(itemKey);
+                }
+              }}
               onClick={() => setSelectedKey(itemKey)}
               onDoubleClick={() => {
                 setSelectedKey(itemKey);
                 openApp(item.id);
                 persist(items.filter((nextItem) => getItemKey(nextItem) !== itemKey));
               }}
-              className={`m-2 border p-1 w-32 cursor-pointer ${isSelected ? 'bg-ub-drk-abrgn' : ''}`}
+              className={`m-2 border p-1 w-32 cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-300 ${isSelected ? 'bg-ub-drk-abrgn' : ''}`}
             >
               {item.image ? (
-                <img src={item.image} alt={item.title} className="h-20 w-full object-cover" />
+                <img src={item.image} alt="" className="h-20 w-full object-cover" />
               ) : item.icon ? (
-                <img src={item.icon} alt={item.title} className="h-20 w-20 mx-auto object-contain" />
+                <img src={item.icon} alt="" className="h-20 w-20 mx-auto object-contain" />
               ) : null}
               <p className="text-center text-xs truncate mt-1" title={item.title}>
                 {item.title}

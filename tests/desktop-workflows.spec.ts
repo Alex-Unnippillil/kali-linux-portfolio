@@ -220,3 +220,31 @@ for (const [id, interact] of Object.entries(scenarios)) {
     expect(errors).toEqual([]);
   });
 }
+
+test('Trash follows new closures without stealing search keys and restores from a narrow window', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('/?app=trash');
+  const frame = page.locator('#trash[data-window-state]');
+  await expect(frame.getByText('Trash is empty')).toBeVisible();
+  const body = frame.locator('.windowMainScreen');
+  await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await button(frame, 'Window minimize').click();
+  const about = page.locator('#about[data-window-state]');
+  await button(about, 'Window close').click();
+  await expect(about).toHaveCount(0);
+  await page.getByRole('button', { name: 'Applications menu', exact: true }).click();
+  const menu = page.getByTestId('whisker-menu-dropdown');
+  await menu.getByRole('searchbox').fill('Trash');
+  await button(menu.getByTestId('whisker-menu-app-list'), 'Trash').click();
+  const item = button(frame, /About Alex/);
+  await item.click();
+  const search = frame.getByLabel('Search trash items');
+  await search.pressSequentially('r');
+  await expect(search).toHaveValue('r');
+  await search.press('Backspace');
+  await item.focus();
+  page.once('dialog', dialog => dialog.accept());
+  await item.press('Enter');
+  await expect(about).toBeVisible();
+  await expect(frame.getByText('Trash is empty')).toBeVisible();
+});

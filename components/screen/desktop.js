@@ -26,6 +26,7 @@ import TaskbarMenu from '../context-menus/taskbar-menu';
 import { MinimizedWindowShelf, ClosedWindowShelf } from '../desktop/WindowStateShelf';
 import { logEvent, logPageView } from '../../utils/analytics';
 import { buildWindowPreviewFallbackDataUrl, createWindowPreviewFilter } from '../../utils/windowPreview';
+import { readWindowTrash, rememberClosedWindow } from '../../utils/windowTrash';
 import { safeLocalStorage } from '../../utils/safeStorage';
 import { addRecentApp } from '../../utils/recentStorage';
 import { buildPinnedAppsPayload } from '../../utils/taskbarPayload';
@@ -5649,21 +5650,16 @@ export class Desktop extends Component {
 
         // persist in trash with autopurge
         const appMeta = apps.find(a => a.id === objId) || {};
-        const purgeDays = parseInt(safeLocalStorage?.getItem('trash-purge-days') || '30', 10);
-        const ms = purgeDays * 24 * 60 * 60 * 1000;
-        const now = Date.now();
-        let trash = [];
-        try { trash = JSON.parse(safeLocalStorage?.getItem('window-trash') || '[]'); } catch (e) { trash = []; }
-        trash = trash.filter(item => now - item.closedAt <= ms);
-        trash.push({
-            id: objId,
-            title: appMeta.title || objId,
-            icon: appMeta.icon,
-            image,
-            closedAt: now,
-        });
-        safeLocalStorage?.setItem('window-trash', JSON.stringify(trash));
-        this.updateTrashIcon();
+        // A full or unreadable history must not prevent the window from closing.
+        if (objId !== 'trash') {
+            rememberClosedWindow({
+                id: objId,
+                title: appMeta.title || objId,
+                icon: appMeta.icon,
+                image,
+                closedAt: Date.now(),
+            });
+        }
 
         // remove app from the app stack
         const stack = this.getActiveStack();
@@ -5821,8 +5817,7 @@ export class Desktop extends Component {
     }
 
     updateTrashIcon = () => {
-        let trash = [];
-        try { trash = JSON.parse(safeLocalStorage?.getItem('window-trash') || '[]'); } catch (e) { trash = []; }
+        const trash = readWindowTrash() || [];
         const appIndex = apps.findIndex(app => app.id === 'trash');
         if (appIndex !== -1) {
             const icon = trash.length
