@@ -847,10 +847,9 @@ const apps = [
     desktop_shortcut: true,
     screen: displayCalculator,
     category: 'productivity',
-    resizable: false,
-    allowMaximize: false,
-    responsiveWidth: { mobile: 85, desktop: 28 },
-    responsiveHeight: { mobile: 65, desktop: 50 },
+    resizable: true,
+    responsiveWidth: { mobile: 95, desktop: 40 },
+    responsiveHeight: { mobile: 90, desktop: 85 },
   },
   {
     id: 'terminal',

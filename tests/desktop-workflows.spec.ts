@@ -281,3 +281,22 @@ test('Trash follows new closures without stealing search keys and restores from 
   await expect(about).toBeVisible();
   await expect(frame.getByText('Trash is empty')).toBeVisible();
 });
+
+for (const [width, height] of [[1366, 768], [390, 844]]) {
+  test(`Calculator opens with display and keypad in view at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/?app=calculator');
+    const frame = page.locator('#calculator[data-window-state]');
+    const display = frame.getByLabel('Calculator display');
+    await expect(frame.locator('.calculator')).toHaveAttribute('data-ready', 'true');
+    await expect(display).toBeInViewport({ ratio: 1 });
+    for (const key of ['zero', 'seven', 'equals']) {
+      await expect(button(frame, key)).toBeInViewport({ ratio: 1 });
+    }
+    for (const key of ['six', 'multiply', 'seven', 'equals']) {
+      await button(frame, key).click();
+    }
+    await expect(display).toHaveValue('42');
+    await expect(display).toBeInViewport({ ratio: 1 });
+  });
+}

@@ -59,11 +59,11 @@ export default function Calculator() {
   const baseBtnCls =
     'btn flex items-center justify-center font-semibold transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]';
   const keypadBtnCls =
-    `${baseBtnCls} h-14 rounded-xl border border-[color:var(--kali-border)] bg-[var(--kali-panel)] px-0 text-lg text-[color:var(--kali-text)] shadow-sm hover:-translate-y-0.5 hover:bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,rgba(255,255,255,0.08))]`;
+    `${baseBtnCls} h-11 rounded-xl border border-[color:var(--kali-border)] bg-[var(--kali-panel)] px-0 text-lg text-[color:var(--kali-text)] shadow-sm hover:-translate-y-0.5 hover:bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,rgba(255,255,255,0.08))]`;
   const operatorBtnCls =
     'border-[color:color-mix(in_srgb,var(--color-accent)_55%,transparent)] bg-[color:color-mix(in_srgb,var(--color-accent)_16%,transparent)] text-[color:color-mix(in_srgb,var(--color-accent)_92%,white)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_24%,transparent)] hover:text-[color:var(--color-accent)]';
   const pillUtilityBtnCls =
-    `${baseBtnCls} h-11 rounded-full border border-[color:color-mix(in_srgb,var(--kali-border)_65%,transparent)] bg-[var(--kali-overlay)] px-5 text-sm uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_85%,rgba(148,163,184,0.35))] shadow-none hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_82%,transparent)] hover:text-[color:var(--kali-text)]`;
+    `${baseBtnCls} h-11 rounded-xl border border-[color:color-mix(in_srgb,var(--kali-border)_65%,transparent)] bg-[var(--kali-overlay)] flex-1 px-1 text-sm tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_85%,rgba(148,163,184,0.35))] shadow-none hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_82%,transparent)] hover:text-[color:var(--kali-text)]`;
 
   const keypadRows: Array<
     Array<{
@@ -79,7 +79,7 @@ export default function Calculator() {
       { label: '(', value: '(', keyBinding: '(', ariaLabel: 'left parenthesis' },
       { label: ')', value: ')', keyBinding: ')', ariaLabel: 'right parenthesis' },
       {
-        label: <span className="text-xs font-medium uppercase tracking-[0.3em]">mod</span>,
+        label: <span className="text-xs font-medium uppercase tracking-wide">mod</span>,
         value: ' mod ',
         ariaLabel: 'modulus',
         extraClassName: operatorBtnCls,
@@ -542,43 +542,14 @@ export default function Calculator() {
   );
 
   return (
-    <div ref={rootRef} className="calculator mx-auto flex w-full max-w-lg flex-col gap-4 sm:gap-6 rounded-xl sm:rounded-3xl border border-[color:color-mix(in_srgb,var(--kali-border)_55%,transparent)] bg-[var(--kali-panel)] p-3 sm:p-6 text-[color:var(--kali-text)] shadow-[0_35px_80px_-30px_rgba(15,15,20,0.9)]">
-      <header className="flex flex-wrap gap-2 items-center justify-between text-sm text-[color:color-mix(in_srgb,var(--kali-text)_82%,rgba(148,163,184,0.35))]">
-        <button
-          type="button"
-          onClick={() => {
-            const display = rootRef.current?.querySelector<HTMLElement>('#display') as HTMLInputElement | null;
-            if (display) {
-              rootRef.current?.querySelector<HTMLButtonElement>('[data-action="backspace"]')?.click();
-              display.focus();
-            }
-          }}
-          className="inline-flex items-center gap-2 rounded-full border border-[color:color-mix(in_srgb,var(--kali-border)_60%,transparent)] bg-[var(--kali-overlay)] px-4 py-2 text-sm font-medium text-[color:color-mix(in_srgb,var(--kali-text)_88%,rgba(148,163,184,0.35))] transition hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_78%,transparent)] hover:text-[color:var(--kali-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
-        >
-          <svg
-            className="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 6h18" />
-            <path d="M8 6V4h8v2" />
-            <path d="M19 6l-1 14H6L5 6" />
-            <path d="M10 11v6" />
-            <path d="M14 11v6" />
-          </svg>
-          Backspace
-        </button>
+    <div ref={rootRef} className="calculator mx-auto flex w-full max-w-lg flex-col gap-3 rounded-xl border border-[color:color-mix(in_srgb,var(--kali-border)_55%,transparent)] bg-[var(--kali-panel)] p-3 text-[color:var(--kali-text)] shadow-[0_35px_80px_-30px_rgba(15,15,20,0.9)]">
+      <header className="pr-9 flex flex-wrap gap-2 items-center justify-between text-sm text-[color:color-mix(in_srgb,var(--kali-text)_82%,rgba(148,163,184,0.35))]">
         <div className="flex flex-wrap items-center gap-2">
           <ModeSwitcher mode={mode} onChange={(nextMode) => setMode(nextMode)} />
           <div className="flex items-center gap-2 text-[color:color-mix(in_srgb,var(--kali-text)_65%,rgba(148,163,184,0.55))]">
             <button
               id="toggle-history"
-              className="inline-flex items-center gap-2 rounded-full border border-[color:color-mix(in_srgb,var(--kali-border)_45%,transparent)] bg-[var(--kali-overlay)] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_72%,rgba(148,163,184,0.4))] transition hover:border-[color:color-mix(in_srgb,var(--kali-border)_65%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_78%,transparent)] hover:text-[color:var(--kali-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
+              className="inline-flex items-center gap-1 rounded-full border border-[color:color-mix(in_srgb,var(--kali-border)_45%,transparent)] bg-[var(--kali-overlay)] px-2 py-2 text-xs font-semibold uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_72%,rgba(148,163,184,0.4))] transition hover:border-[color:color-mix(in_srgb,var(--kali-border)_65%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_78%,transparent)] hover:text-[color:var(--kali-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
               aria-pressed="false"
               aria-label="toggle history"
               aria-describedby="calculator-history-toggle-desc"
@@ -605,7 +576,7 @@ export default function Calculator() {
             </button>
             <button
               id="toggle-formulas"
-              className="inline-flex items-center gap-2 rounded-full border border-[color:color-mix(in_srgb,var(--kali-border)_45%,transparent)] bg-[var(--kali-overlay)] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_72%,rgba(148,163,184,0.4))] transition hover:border-[color:color-mix(in_srgb,var(--kali-border)_65%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_78%,transparent)] hover:text-[color:var(--kali-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
+              className="inline-flex items-center gap-1 rounded-full border border-[color:color-mix(in_srgb,var(--kali-border)_45%,transparent)] bg-[var(--kali-overlay)] px-2 py-2 text-xs font-semibold uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_72%,rgba(148,163,184,0.4))] transition hover:border-[color:color-mix(in_srgb,var(--kali-border)_65%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--kali-overlay)_78%,transparent)] hover:text-[color:var(--kali-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
               aria-pressed="false"
               aria-label="toggle formulas"
               aria-describedby="calculator-formulas-toggle-desc"
@@ -633,7 +604,7 @@ export default function Calculator() {
         </div>
       </header>
 
-      <div className="space-y-3 rounded-2xl border border-[color:var(--kali-border)] bg-[color:var(--color-dark)] p-4 shadow-inner">
+      <div className="sticky top-0 z-10 space-y-1 rounded-2xl border border-[color:var(--kali-border)] bg-[color:var(--color-dark)] p-2 shadow-inner">
         <div className="flex items-center justify-between text-xs uppercase tracking-[0.3em] text-[color:color-mix(in_srgb,var(--kali-text)_55%,rgba(148,163,184,0.65))]">
           <span>Expression</span>
           <span>Result</span>
@@ -643,10 +614,55 @@ export default function Calculator() {
         </label>
         <input
           id="display"
-          className="display w-full rounded-2xl border border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,var(--color-dark)_92%,transparent)] px-4 py-4 text-right text-3xl font-semibold tracking-tight text-[color:var(--kali-text)] shadow-inner placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_48%,rgba(148,163,184,0.75))] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
+          className="display w-full rounded-2xl border border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,var(--color-dark)_92%,transparent)] px-3 py-2 text-right text-3xl font-semibold tracking-tight text-[color:var(--kali-text)] shadow-inner placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_48%,rgba(148,163,184,0.75))] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--kali-bg)]"
           placeholder="0"
           aria-labelledby="calculator-display-label"
         />
+      </div>
+
+      <div className="flex flex-wrap items-stretch gap-2">
+        <div className="flex w-full items-center justify-between gap-2">
+          <button
+            className={pillUtilityBtnCls}
+            data-action="clear"
+            data-key="Escape c"
+            aria-label="clear"
+          >
+            Clear
+          </button>
+          <button
+            className={pillUtilityBtnCls}
+            data-action="backspace"
+            data-key="Backspace"
+            aria-label="backspace"
+          >
+            Backspace
+          </button>
+        </div>
+        <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5" aria-label="calculator keypad">
+          {keypadRows.map((row, rowIndex) =>
+            row.map((btn, columnIndex) => (
+              <button
+                key={`${rowIndex}-${columnIndex}`}
+                className={`${keypadBtnCls} ${btn.extraClassName ?? ''}`.trim()}
+                {...(btn.value ? { 'data-value': btn.value } : {})}
+                {...(btn.action ? { 'data-action': btn.action } : {})}
+                {...(btn.keyBinding ? { 'data-key': btn.keyBinding } : {})}
+                aria-label={btn.ariaLabel}
+              >
+                {btn.label}
+              </button>
+            )),
+          )}
+        </div>
+        <button
+          className={`${baseBtnCls} w-[16%] min-w-11 self-stretch rounded-xl bg-kali-accent text-3xl font-bold text-kali-inverse shadow-lg shadow-[0_12px_30px_color-mix(in_srgb,_var(--color-accent),_transparent_55%)] transition hover:brightness-110`}
+          data-action="equals"
+          data-key="= Enter"
+          aria-label="equals"
+        >
+          =
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-2 text-xs font-medium uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_78%,rgba(148,163,184,0.4))]">
@@ -707,51 +723,6 @@ export default function Calculator() {
             </p>
           </div>
         )}
-      </div>
-
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="flex w-full items-center justify-end gap-2">
-          <button
-            className={pillUtilityBtnCls}
-            data-action="clear"
-            data-key="Escape c"
-            aria-label="clear"
-          >
-            Clear
-          </button>
-          <button
-            className={pillUtilityBtnCls}
-            data-action="backspace"
-            data-key="Backspace"
-            aria-label="backspace"
-          >
-            Back
-          </button>
-        </div>
-        <div className="grid flex-1 grid-cols-4 gap-2 sm:gap-3" aria-label="calculator keypad">
-          {keypadRows.map((row, rowIndex) =>
-            row.map((btn, columnIndex) => (
-              <button
-                key={`${rowIndex}-${columnIndex}`}
-                className={`${keypadBtnCls} ${btn.extraClassName ?? ''}`.trim()}
-                {...(btn.value ? { 'data-value': btn.value } : {})}
-                {...(btn.action ? { 'data-action': btn.action } : {})}
-                {...(btn.keyBinding ? { 'data-key': btn.keyBinding } : {})}
-                aria-label={btn.ariaLabel}
-              >
-                {btn.label}
-              </button>
-            )),
-          )}
-        </div>
-        <button
-          className={`${baseBtnCls} h-full min-h-[7.5rem] rounded-2xl bg-kali-accent text-3xl font-bold text-kali-inverse shadow-lg shadow-[0_12px_30px_color-mix(in_srgb,_var(--color-accent),_transparent_55%)] transition hover:brightness-110`}
-          data-action="equals"
-          data-key="= Enter"
-          aria-label="equals"
-        >
-          =
-        </button>
       </div>
 
       <div
