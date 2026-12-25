@@ -50,6 +50,16 @@ describe('PluginManager', () => {
     });
   });
 
+  test('keeps the reviewed demo available without the API and never runs cached code', async () => {
+    (global.fetch as jest.Mock).mockRejectedValue(new Error('Offline'));
+    localStorage.setItem('installedPlugins', JSON.stringify({ demo: { id: 'demo', code: 'untrusted' } }));
+    render(<PluginManager />);
+    expect(await screen.findByText('Using the bundled catalog.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Run demo' }));
+    await waitFor(() => expect(localStorage.getItem('lastPluginRun')).toContain('content'));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
   test('installs plugin from catalog and shows metadata', async () => {
     render(<PluginManager />);
     expect(await screen.findByText(/Sandbox: Worker/i)).toBeInTheDocument();

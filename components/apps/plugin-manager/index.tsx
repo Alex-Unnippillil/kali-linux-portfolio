@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import demo from '../../../plugins/catalog/demo.json';
 
 interface PluginInfo {
   id: string;
@@ -14,6 +15,13 @@ interface PluginManifest {
   sandbox: 'worker' | 'iframe';
   code: string;
 }
+
+const builtIn: PluginManifest = { ...demo, sandbox: 'worker' };
+const offline: PluginInfo[] = [{
+  id: demo.id, file: 'demo.json', sandbox: 'worker',
+  size: new Blob([JSON.stringify(demo)]).size, description: demo.description,
+}];
+const staticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true';
 
 interface LastRun {
   id: string;
@@ -47,12 +55,18 @@ type FilterOption = 'all' | 'installed' | 'available';
 type SortOption = 'alpha' | 'size';
 
 export default function PluginManager() {
-  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
+  const [plugins, setPlugins] = useState<PluginInfo[]>(offline);
+  const [message, setMessage] = useState('');
+  const [running, setRunning] = useState(false);
+  const cancelRun = useRef<(() => void) | null>(null);
+  const [installing, setInstalling] = useState(false);
   const [installed, setInstalled] = useState<Record<string, PluginManifest>>(
-    () => {
+    (): Record<string, PluginManifest> => {
       if (typeof window !== 'undefined') {
         try {
-          return JSON.parse(localStorage.getItem('installedPlugins') || '{}');
+          const saved = JSON.parse(localStorage.getItem('installedPlugins') || '{}');
+          // Only recognize reviewed packages. Never execute code read from browser storage.
+          return saved?.demo?.id === 'demo' ? { demo: builtIn } : {};
         } catch {
           return {};
         }
@@ -65,7 +79,7 @@ export default function PluginManager() {
     if (typeof window !== 'undefined') {
       try {
         const raw = JSON.parse(localStorage.getItem('lastPluginRun') || 'null');
-        if (!raw) return null;
+        if (!raw || typeof raw.id !== 'string') return null;
         const normalized: LastRun = {
           id: raw.id,
           output: Array.isArray(raw.output) ? raw.output : [],
@@ -91,22 +105,47 @@ export default function PluginManager() {
   });
 
   useEffect(() => {
-    fetch('/api/plugins')
-      .then((res) => res.json())
-      .then(setPlugins)
-      .catch(() => setPlugins([]));
+    let active = true;
+    if (!staticExport) {
+      fetch('/api/plugins')
+        .then((res) => res.json())
+        .then((list) => {
+          if (!active || !Array.isArray(list)) return;
+          const known = list.filter((item) => item?.id === demo.id && item.file === 'demo.json');
+          if (known.length) setPlugins(known);
+        })
+        .catch(() => { if (active) setMessage('Using the bundled catalog.'); });
+    }
+    return () => {
+      active = false;
+      cancelRun.current?.();
+    };
   }, []);
 
   const install = async (plugin: PluginInfo) => {
-    const res = await fetch(`/api/plugins/${plugin.file}`);
-    const manifest: PluginManifest = await res.json();
-    const updated = { ...installed, [plugin.id]: manifest };
+    if (installing) return;
+    setInstalling(true);
+    let notice = '';
+    if (!staticExport) {
+      try {
+        const res = await fetch(`/api/plugins/${plugin.file}`);
+        const manifest = await res.json();
+        if (manifest?.id !== builtIn.id || manifest?.code !== builtIn.code || manifest?.sandbox !== builtIn.sandbox) {
+          notice = 'Using the reviewed, bundled version.';
+        }
+      } catch {
+        notice = 'Installed from the bundled catalog.';
+      }
+    }
+    const updated = { ...installed, [plugin.id]: builtIn };
     setInstalled(updated);
     try {
       localStorage.setItem('installedPlugins', JSON.stringify(updated));
     } catch {
-      /* ignore */
+      notice = 'Installed for this session only. Browser storage is unavailable.';
     }
+    setMessage(notice);
+    setInstalling(false);
   };
 
   const uninstall = (pluginId: string) => {
@@ -115,6 +154,8 @@ export default function PluginManager() {
     );
     if (!shouldUninstall) return;
 
+    cancelRun.current?.();
+    setRunning(false);
     const updated = { ...installed };
     delete updated[pluginId];
     setInstalled(updated);
@@ -136,68 +177,37 @@ export default function PluginManager() {
   };
 
   const run = (plugin: PluginInfo) => {
-    const manifest = installed[plugin.id];
-    if (!manifest) return;
-    const output: string[] = [];
-    let hadError = false;
-    const finalize = () => {
-      const result: LastRun = {
-        id: plugin.id,
-        output,
-        timestamp: new Date().toISOString(),
-        error: hadError,
-      };
+    if (!installed[plugin.id] || running || plugin.id !== demo.id) return;
+    setMessage('');
+    const finalize = (value: string, error = false) => {
+      cancelRun.current?.();
+      setRunning(false);
+      const result = { id: plugin.id, output: [value], timestamp: new Date().toISOString(), error };
       setLastRun(result);
       try {
         localStorage.setItem('lastPluginRun', JSON.stringify(result));
       } catch {
-        /* ignore */
+        setMessage('Run complete. The result is only available in this window.');
       }
     };
 
-    if (manifest.sandbox === 'worker') {
-      const blob = new Blob([manifest.code], { type: 'text/javascript' });
-      const url = URL.createObjectURL(blob);
-      const worker = new Worker(url);
-      worker.onmessage = (e) => {
-        output.push(String(e.data));
-      };
-      worker.onerror = () => {
-        output.push('error');
-        hadError = true;
-      };
-      // collect messages briefly then terminate
-      setTimeout(() => {
+    // Use the reviewed, same-origin worker. A 10 ms deadline could kill the
+    // previous worker before startup, and blob workers are blocked by the CSP.
+    try {
+      const worker = new Worker('/workers/catalog-demo.js');
+      setRunning(true);
+      const timer = setTimeout(() => finalize('No response from the demo worker.', true), 5000);
+      cancelRun.current = () => {
+        clearTimeout(timer);
+        worker.onmessage = null;
+        worker.onerror = null;
         worker.terminate();
-        URL.revokeObjectURL(url);
-        finalize();
-      }, 10);
-    } else {
-      const html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none';"></head><body><script>${manifest.code}<\/script></body></html>`;
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const iframe = document.createElement('iframe');
-      iframe.sandbox.add('allow-scripts');
-      const handleError = () => {
-        output.push('error');
-        hadError = true;
+        cancelRun.current = null;
       };
-      const listener = (e: MessageEvent) => {
-        if (e.source === iframe.contentWindow) {
-          output.push(String(e.data));
-        }
-      };
-      window.addEventListener('message', listener);
-      iframe.addEventListener('error', handleError);
-      iframe.src = url;
-      document.body.appendChild(iframe);
-      setTimeout(() => {
-        window.removeEventListener('message', listener);
-        iframe.removeEventListener('error', handleError);
-        document.body.removeChild(iframe);
-        URL.revokeObjectURL(url);
-        finalize();
-      }, 10);
+      worker.onmessage = (event) => finalize(String(event.data));
+      worker.onerror = () => finalize('The demo worker could not start.', true);
+    } catch {
+      finalize('This browser does not support the demo worker.', true);
     }
   };
 
@@ -244,6 +254,7 @@ export default function PluginManager() {
             Show
             <select
               className="mt-1 min-w-[10rem] rounded border border-[color:var(--kali-border)] bg-[var(--kali-panel)] px-3 py-2 text-sm text-[color:var(--color-text)] shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-accent)]"
+              aria-label="Show"
               value={filter}
               onChange={(event) => setFilter(event.target.value as FilterOption)}
             >
@@ -256,6 +267,7 @@ export default function PluginManager() {
             Sort by
             <select
               className="mt-1 min-w-[10rem] rounded border border-[color:var(--kali-border)] bg-[var(--kali-panel)] px-3 py-2 text-sm text-[color:var(--color-text)] shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-accent)]"
+              aria-label="Sort by"
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value as SortOption)}
             >
@@ -265,6 +277,7 @@ export default function PluginManager() {
           </label>
         </div>
       </div>
+      {message && <p role="status" className="mb-3 text-sm">{message}</p>}
       <ul className="grid gap-4" aria-live="polite">
         {filteredPlugins.map((p) => {
           const isInstalled = installed[p.id] !== undefined;
@@ -314,18 +327,18 @@ export default function PluginManager() {
                         : 'bg-kali-accent hover:bg-[color:color-mix(in_srgb,var(--color-accent)_85%,#000000)]'
                     }`}
                     onClick={() => install(p)}
-                    disabled={isInstalled}
+                    disabled={isInstalled || installing}
                   >
-                    {isInstalled ? 'Installed' : 'Install'}
+                    {isInstalled ? 'Installed' : installing ? 'Installing…' : 'Install'}
                   </button>
                   <button
                     className="rounded-full border border-[color:var(--kali-border)] px-4 py-2 text-sm font-semibold text-[color:var(--color-text)] transition hover:border-[color:var(--color-accent)] hover:text-[color:var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-accent)] disabled:cursor-not-allowed disabled:border-[color:color-mix(in_srgb,var(--kali-border)_70%,transparent)] disabled:text-[color:color-mix(in_srgb,var(--color-text)_45%,transparent)]"
                     onClick={() => run(p)}
-                    disabled={!isInstalled}
-                    aria-disabled={!isInstalled}
+                    disabled={!isInstalled || running}
+                    aria-disabled={!isInstalled || running}
                     aria-label={isInstalled ? `Run ${p.id}` : `Run ${p.id} (install required)`}
                   >
-                    Run
+                    {running ? 'Running…' : 'Run'}
                   </button>
                   {isInstalled && (
                     <button
