@@ -415,6 +415,7 @@ export default function SettingsCenter() {
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const mounted = useRef(true);
@@ -443,8 +444,9 @@ export default function SettingsCenter() {
     setTarget(setting);
     if (content.current) content.current.scrollTop = 0;
   };
-  const openDialog = (next: DialogState) => {
-    returnFocus.current = document.activeElement as HTMLElement;
+  const openDialog = (opener: HTMLElement | null, next: DialogState) => {
+    // Pointer clicks on WebKit do not necessarily focus the activating button.
+    returnFocus.current = opener;
     setError("");
     setRename(next.kind === "rename" ? next.profile.name : "");
     setDialog(next);
@@ -577,7 +579,7 @@ export default function SettingsCenter() {
         throw new Error("Choose a settings file smaller than 64 KB.");
       const patch = parseBackup(await file.text());
       if (mounted.current && sequence === importSequence.current)
-        openDialog({
+        openDialog(importButton.current, {
           kind: "apply",
           title: "Review imported preferences",
           patch,
@@ -658,8 +660,8 @@ export default function SettingsCenter() {
           type="button"
           className={styles.mode}
           key={mode.id}
-          onClick={() =>
-            openDialog({
+          onClick={(event) =>
+            openDialog(event.currentTarget, {
               kind: "apply",
               title: `Switch to ${mode.name}`,
               patch: mode.settings,
@@ -1455,8 +1457,8 @@ export default function SettingsCenter() {
                             <button
                               type="button"
                               className={styles.secondary}
-                              onClick={() =>
-                                openDialog({
+                              onClick={(event) =>
+                                openDialog(event.currentTarget, {
                                   kind: "suggestions",
                                   title: "Clear launcher suggestions?",
                                 })
@@ -1572,8 +1574,8 @@ export default function SettingsCenter() {
                                   type="button"
                                   className={styles.secondary}
                                   aria-label={`Apply ${profile.name}`}
-                                  onClick={() =>
-                                    openDialog({
+                                  onClick={(event) =>
+                                    openDialog(event.currentTarget, {
                                       kind: "apply",
                                       title: `Apply ${profile.name}`,
                                       patch: profile.settings,
@@ -1586,8 +1588,8 @@ export default function SettingsCenter() {
                                   type="button"
                                   className={styles.textButton}
                                   aria-label={`Rename ${profile.name}`}
-                                  onClick={() =>
-                                    openDialog({
+                                  onClick={(event) =>
+                                    openDialog(event.currentTarget, {
                                       kind: "rename",
                                       title: "Rename profile",
                                       profile,
@@ -1600,8 +1602,8 @@ export default function SettingsCenter() {
                                   type="button"
                                   className={styles.textButton}
                                   aria-label={`Delete ${profile.name}`}
-                                  onClick={() =>
-                                    openDialog({
+                                  onClick={(event) =>
+                                    openDialog(event.currentTarget, {
                                       kind: "delete",
                                       title: "Delete saved profile?",
                                       profile,
@@ -1629,6 +1631,7 @@ export default function SettingsCenter() {
                             </button>
                             <button
                               type="button"
+                              ref={importButton}
                               onClick={() => fileInput.current?.click()}
                             >
                               <Icon name="upload" />
@@ -1661,8 +1664,8 @@ export default function SettingsCenter() {
                             <button
                               type="button"
                               className={styles.dangerButton}
-                              onClick={() =>
-                                openDialog({
+                              onClick={(event) =>
+                                openDialog(event.currentTarget, {
                                   kind: "reset",
                                   title: "Reset desktop preferences?",
                                 })

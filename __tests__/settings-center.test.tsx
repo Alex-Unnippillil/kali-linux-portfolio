@@ -79,6 +79,16 @@ test("switches expose stable labels, on/off states, and reversible live changes"
   expect(motion).toHaveAttribute("aria-checked", "false");
 });
 
+test("closing a dialog restores its trigger even when a click did not focus it", async () => {
+  const { user } = await setup();
+  const trigger = screen.getByRole("button", { name: /^Focus Less motion/ });
+  // WebKit can leave focus on a different control after a pointer click.
+  screen.getByRole("searchbox", { name: "Search settings" }).focus();
+  fireEvent.click(trigger);
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  expect(trigger).toHaveFocus();
+});
+
 test("configuration modes preview changes before applying, without changing permission", async () => {
   const { user } = await setup();
   await user.click(screen.getByRole("button", { name: /^Focus Less motion/ }));
