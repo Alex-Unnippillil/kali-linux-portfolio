@@ -1,0 +1,26 @@
+.intro {
+  position: absolute;
+  top: 54%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92%, 15rem);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #425681;
+  border-radius: 14px;
+  background: #080f26ee;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Use the empty margin in a short window so every lane stays tappable. */
+@container (min-width: 500px) and (min-aspect-ratio: 5 / 3) {
+  .intro {
+    top: 50%;
+    left: 16%;
+    width: min(30%, 15rem);
+  }
+}

@@ -1,4 +1,5 @@
 import arcadeCss from './compactArcade.module.css';
+import styles from './lane-runner.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import useCanvasResize from '../../hooks/useCanvasResize';
@@ -30,6 +31,7 @@ const MAX_DT = 0.05;
 const HIT_INVULN_SECONDS = 1.1;
 const PICKUP_INTERVAL = 12;
 const POST_HIT_SPAWN_DELAY = 0.6;
+const PREVIEW_BARRIERS = [{ lane: 2, y: 65 }, { lane: 0, y: 130 }];
 
 const DIFFICULTY_PRESETS = {
   easy: { speedMul: 0.9, accelMul: 0.85, spawnMul: 0.9 },
@@ -112,12 +114,12 @@ export const advanceLaneSpeed = (lane, speed, acceleration, dt) =>
 
 // A tap selects the visible lane, whereas a swipe always travels one lane.
 // Ignore interrupted, tiny diagonal drags and vertical scrolling gestures.
-export const laneAfterGesture = (lane, dx, dy, tapFraction) => {
+export const laneAfterGesture = (lane, dx, dy, tapFraction, ignored = lane) => {
   const distance = Math.abs(dx);
   if (distance <= 8 && Math.abs(dy) <= 8 && tapFraction >= 0 && tapFraction < 1) {
     return Math.floor(tapFraction * LANES);
   }
-  if (distance < 24 || distance < Math.abs(dy)) return lane;
+  if (distance < 24 || distance < Math.abs(dy)) return ignored;
   return clamp(lane + Math.sign(dx), 0, LANES - 1);
 };
 
@@ -151,6 +153,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
     DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.normal;
 
   // Runtime state
+  const [ready, setReady] = useState(true);
   const [paused, setPaused] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [tiltAllowed, setTiltAllowed] = useState(false);
@@ -189,7 +192,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
   const prevTiltRef = useRef(0);
   const swipeStartRef = useRef(null);
 
-  const resetGame = useCallback(() => {
+  const resetGame = useCallback((play = false) => {
     laneRef.current = 1;
     obstaclesRef.current = [];
     pickupsRef.current = [];
@@ -205,7 +208,11 @@ const LaneRunner = ({ windowMeta } = {}) => {
     invulnRef.current = 0;
     hitFlashRef.current = 0;
     roadOffsetRef.current = 0;
+    lastHudUpdateRef.current = 0;
+    swipeStartRef.current = null;
+    prevTiltRef.current = tiltValueRef.current;
     setHud({ score: 0, speed: speedsRef.current[1], lives: 3 });
+    setReady(!play);
     setGameOver(false);
   }, [difficultyCfg.speedMul]);
 
@@ -259,19 +266,30 @@ const LaneRunner = ({ windowMeta } = {}) => {
     prevTiltRef.current = 0;
   }, []);
 
+  // The first steering action both starts the race and selects the requested lane.
+  const steer = useCallback((lane) => {
+    if (!isFocused || paused || gameOver) return;
+    laneRef.current = clamp(lane, 0, LANES - 1);
+    if (ready) {
+      prevTiltRef.current = tiltValueRef.current;
+      setReady(false);
+    }
+  }, [gameOver, isFocused, paused, ready]);
+
   // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e) => {
       if (paused || gameOver || e.repeat || !shouldHandleGameKey(e, { isFocused })) return;
       const key = e.key;
-      if (key === mapping.left || key === mapping.right) consumeGameKey(e);
-      if (key === mapping.left) laneRef.current = Math.max(0, laneRef.current - 1);
-      if (key === mapping.right)
-        laneRef.current = Math.min(LANES - 1, laneRef.current + 1);
+      if (key === mapping.left) steer(laneRef.current - 1);
+      else if (key === mapping.right) steer(laneRef.current + 1);
+      else if (ready && key === 'Enter') steer(laneRef.current);
+      else return;
+      consumeGameKey(e);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mapping.left, mapping.right, paused, gameOver, isFocused]);
+  }, [mapping.left, mapping.right, paused, gameOver, isFocused, ready, steer]);
 
   // Touch/swipe controls (works for mouse too).
   useEffect(() => {
@@ -292,10 +310,12 @@ const LaneRunner = ({ windowMeta } = {}) => {
       if (start?.id !== e.pointerId) return;
       cancelGesture();
       const rect = canvas.getBoundingClientRect();
-      laneRef.current = laneAfterGesture(
+      // A tap on the current lane is intentional. A vertical drag is not.
+      const lane = laneAfterGesture(
         laneRef.current, e.clientX - start.x, e.clientY - start.y,
-        (e.clientX - rect.left) / rect.width,
+        (e.clientX - rect.left) / rect.width, null,
       );
+      if (lane !== null) steer(lane);
     };
 
     canvas.style.touchAction = 'none';
@@ -309,7 +329,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', cancelGesture);
     };
-  }, [canvasRef, isFocused, paused, gameOver]);
+  }, [canvasRef, isFocused, paused, gameOver, steer]);
 
   // Device orientation controls
   useEffect(() => {
@@ -328,7 +348,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
     if (!ctx) return;
 
     const lane = laneRef.current;
-    const obstacles = obstaclesRef.current;
+    const obstacles = ready ? PREVIEW_BARRIERS : obstaclesRef.current;
     const speeds = speedsRef.current;
     const invuln = invulnRef.current;
     const hitFlash = hitFlashRef.current;
@@ -440,7 +460,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
       ctx.fillStyle = i === lane ? '#82f6ff' : '#d3c6ff';
       ctx.fillText(String(Math.round(speeds[i])), i * LANE_WIDTH + 50, 15);
     }
-  }, [reducedMotion]);
+  }, [ready, reducedMotion]);
 
   const getAvailableLanes = useCallback((obstacles, minDistance) => {
     const lanes = [];
@@ -620,14 +640,20 @@ const LaneRunner = ({ windowMeta } = {}) => {
 
       draw();
     },
-    isFocused && !paused && !gameOver,
+    isFocused && !paused && !gameOver && !ready,
     60,
   );
 
-  // Ensure we draw a paused/game over frame when loop stops.
+  // Resizing the canvas clears its pixels. Keep the preview and suspended
+  // frames visible without scheduling a continuous animation while idle.
   useEffect(() => {
     draw();
-  }, [draw]);
+    const canvas = canvasRef.current;
+    if (!canvas || typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(draw);
+    observer.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+    return () => observer.disconnect();
+  }, [canvasRef, draw, difficultyCfg.speedMul]);
 
   const handleExport = useCallback(() => {
     const data = JSON.stringify({ control, difficulty, curve, sensitivity });
@@ -845,35 +871,47 @@ const LaneRunner = ({ windowMeta } = {}) => {
       score={hud.score}
       highScore={highScore}
       lives={hud.lives}
-      stage={stageText}
-      hint="Tap a lane, swipe or use the arrow keys"
-      badge={difficulty}
-      gameOver={gameOver}
+      stage={ready ? undefined : stageText}
       onRestart={resetGame}
       settingsPanel={settings}
     >
       <div className={`${arcadeCss.surface} relative flex h-full min-h-0 w-full flex-col items-center bg-gradient-to-b from-slate-950 to-indigo-950`}>
-        <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
           <canvas
             ref={canvasRef}
             className="h-full w-full touch-none"
             aria-label="Lane Runner game canvas"
+            aria-describedby={ready ? 'lane-runner-start' : undefined}
           />
+          {ready && (
+            <div className={styles.intro}>
+              <strong className="text-base text-white">Dodge the barriers</strong>
+              <p id="lane-runner-start" className="text-sm text-cyan-100">
+                Tap a lane, swipe or use {mapping.left === 'ArrowLeft' ? '←' : mapping.left} {mapping.right === 'ArrowRight' ? '→' : mapping.right} to start
+              </p>
+              <button
+                type="button"
+                className="pointer-events-auto mt-1 min-h-11 rounded-lg bg-cyan-300 px-8 font-bold text-slate-950 hover:bg-cyan-200 focus-visible:ring-2 focus-visible:ring-white"
+                aria-describedby="lane-runner-start"
+                onClick={() => steer(laneRef.current)}
+              >
+                Play
+              </button>
+            </div>
+          )}
         </div>
         {gameOver && (
           <div role="status" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/80 text-center">
             <strong className="text-xl">Game over</strong>
             <span className="text-sm text-cyan-200">Score {hud.score} · Best {highScore}</span>
-            <button type="button" onClick={resetGame} className="rounded-lg bg-cyan-300 px-5 py-2 font-bold text-slate-950 hover:bg-cyan-200">Play again</button>
+            <button type="button" onClick={() => resetGame(true)} className="rounded-lg bg-cyan-300 px-5 py-2 font-bold text-slate-950 hover:bg-cyan-200">Play again</button>
           </div>
         )}
         {control === 'touch' && (
           <div className={`${arcadeCss.sidePad} shrink-0 py-1`}>
             <VirtualPad
               horizontalOnly
-              onDirection={({ x }) => {
-                if (isFocused && !paused && !gameOver) laneRef.current = clamp(laneRef.current + x, 0, LANES - 1);
-              }}
+              onDirection={({ x }) => steer(laneRef.current + x)}
             />
           </div>
         )}
