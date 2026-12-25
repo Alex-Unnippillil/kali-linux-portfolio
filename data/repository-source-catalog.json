@@ -283,6 +283,7 @@
     "__tests__/solitaire.ui.test.tsx",
     "__tests__/solitaireEngine.test.ts",
     "__tests__/solitaireLogic.test.ts",
+    "__tests__/solitaireRounds.test.tsx",
     "__tests__/solitaireVariants.test.ts",
     "__tests__/spaceInvaders.test.tsx",
     "__tests__/spaceInvadersGame.test.ts",
