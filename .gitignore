@@ -17,11 +17,19 @@
 
 # testing
 /coverage
+/portfolio-screenshots/
+/test-results/
+/playwright-report/
+/portfolio-browser-report/
 
 # next.js
 /.next/
 /\.next-dev/
 /out/
+
+# next-pwa emits revision-specific files for each production build
+/public/sw.js
+/public/workbox-*.js
 
 # production
 /build

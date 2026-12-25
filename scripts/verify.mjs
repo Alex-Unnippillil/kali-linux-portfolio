@@ -77,7 +77,7 @@ const runStage = async (label, fn) => {
     );
     await runStage('Lint', () => runYarnScript('lint'));
     await runStage('Typecheck', () => runYarnScript('typecheck', { fallbackArgs: ['tsc', '--noEmit'] }));
-    await runStage('Unit tests', () => runYarnScript('test', { env: { CI: '1' } }));
+    await runStage('Unit tests', () => run(['test', '--maxWorkers=4'], { env: { ...process.env, CI: '1' } }));
     await runStage('Build', () => runYarnScript('build'));
 
     const port = Number(process.env.VERIFY_PORT ?? 3000);
