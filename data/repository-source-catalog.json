@@ -256,6 +256,7 @@
     "__tests__/reversi.test.ts",
     "__tests__/saveSlots.test.ts",
     "__tests__/scannerSchedule.test.ts",
+    "__tests__/screenRecorder.test.tsx",
     "__tests__/scroll-within-container.test.ts",
     "__tests__/scrollableTimeline.test.tsx",
     "__tests__/serial-terminal.test.tsx",

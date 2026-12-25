@@ -75,6 +75,10 @@ function ScreenRecorder() {
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [openInFilesVisible, setOpenInFilesVisible] = useState(false);
 
+    const [requesting, setRequesting] = useState(false);
+    const pendingRef = useRef(false);
+    const closedRef = useRef(false);
+    const listingRef = useRef(0);
     const recorderRef = useRef<MediaRecorder | null>(null);
     const chunksRef = useRef<Blob[]>([]);
     const streamRef = useRef<MediaStream | null>(null);
@@ -90,7 +94,7 @@ function ScreenRecorder() {
 
     // Check for MP4 support on mount.
     useEffect(() => {
-        if (!hasMediaRecorder) return;
+        if (!hasMediaRecorder || !MediaRecorder.isTypeSupported) return;
         const types = ['video/mp4', 'video/webm;codecs=h264', 'video/webm;codecs=vp9,opus', 'video/webm'];
         for (const type of types) {
             if (MediaRecorder.isTypeSupported(type)) {
@@ -157,6 +161,7 @@ function ScreenRecorder() {
     }, []);
 
     const loadPersistedRecordings = useCallback(async () => {
+        const listing = ++listingRef.current;
         if (!opfsSupported) {
             persistedUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
             persistedUrlsRef.current = [];
@@ -164,31 +169,28 @@ function ScreenRecorder() {
             return;
         }
 
-        const dir = await getDir('Media/Screen Recorder', { create: true });
-        if (!dir) return;
-
-        persistedUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-        persistedUrlsRef.current = [];
-
-        const handles = await listFiles(dir);
-        const files = await Promise.all(
-            handles.map(async (handle) => {
-                const file = await handle.getFile();
-                const url = URL.createObjectURL(file);
-                persistedUrlsRef.current.push(url);
-                return {
-                    id: `persisted-${file.name}`,
-                    name: file.name,
-                    url,
-                    createdAt: new Date(file.lastModified).toISOString(),
-                    sizeBytes: file.size,
-                    persisted: true,
-                };
-            }),
-        );
-
-        files.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-        setSavedRecordings(files);
+        try {
+            const dir = await getDir('Media/Screen Recorder', { create: true });
+            if (!dir || listingRef.current !== listing) return;
+            const handles = await listFiles(dir);
+            const stored = await Promise.all(handles.map(handle => handle.getFile()));
+            if (closedRef.current || listingRef.current !== listing) return;
+            const files = stored.map(file => ({
+                id: `persisted-${file.name}`,
+                name: file.name,
+                url: URL.createObjectURL(file),
+                createdAt: new Date(file.lastModified).toISOString(),
+                sizeBytes: file.size,
+                persisted: true,
+            }));
+            persistedUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+            persistedUrlsRef.current = files.map(file => file.url);
+            setSavedRecordings(files.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+        } catch {
+            if (!closedRef.current && listingRef.current === listing) {
+                setError('Saved recordings are unavailable. You can still download new recordings.');
+            }
+        }
     }, [getDir, listFiles, opfsSupported]);
 
     useEffect(() => {
@@ -210,7 +212,14 @@ function ScreenRecorder() {
     }, [status]);
 
     useEffect(() => {
+        closedRef.current = false;
         return () => {
+            closedRef.current = true;
+            listingRef.current += 1;
+            if (recorderRef.current) {
+                recorderRef.current.onstop = null;
+                recorderRef.current.ondataavailable = null;
+            }
             if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
             stopActiveMedia();
             cleanupSessionUrl();
@@ -219,6 +228,7 @@ function ScreenRecorder() {
     }, [cleanupSessionUrl, stopActiveMedia]);
 
     const startRecording = async () => {
+        if (pendingRef.current || status !== 'idle') return;
         if (!hasDisplayMedia || !hasMediaRecorder) {
             setError('Screen recording APIs are not available in this browser.');
             return;
@@ -228,13 +238,22 @@ function ScreenRecorder() {
         setSaveMessage(null);
         setOpenInFilesVisible(false);
 
+        pendingRef.current = true;
+        setRequesting(true);
+        const tracks: MediaStreamTrack[] = [];
         try {
             const displayStream = await navigator.mediaDevices.getDisplayMedia({
-                video: { mediaSource: 'screen' } as any,
+                video: true,
                 audio: true,
             });
 
-            const tracks = [...displayStream.getTracks()];
+            tracks.push(...displayStream.getTracks());
+            if (closedRef.current) {
+                tracks.forEach(track => track.stop());
+                return;
+            }
+            // Own the display tracks even while the microphone prompt is open.
+            streamRef.current = displayStream;
 
             if (micEnabled) {
                 try {
@@ -245,13 +264,20 @@ function ScreenRecorder() {
                             sampleRate: 44100,
                         },
                     });
+                    if (closedRef.current) {
+                        micStream.getAudioTracks().forEach(track => track.stop());
+                        return;
+                    }
                     tracks.push(...micStream.getAudioTracks());
-                } catch (err) {
-                    console.warn('Could not get microphone stream:', err);
+                } catch {
+                    if (closedRef.current) return;
                     setError('Microphone access denied. Recording system audio only.');
                 }
             }
 
+            if (tracks.find(track => track.kind === 'video')?.readyState === 'ended') {
+                throw new Error('Display sharing ended before recording started');
+            }
             const combinedStream = new MediaStream(tracks);
             streamRef.current = combinedStream;
 
@@ -277,7 +303,10 @@ function ScreenRecorder() {
             };
 
             recorder.onstop = () => {
-                const blob = new Blob(chunksRef.current, { type: supportedMimeType });
+                if (closedRef.current) return;
+                const blob = new Blob(chunksRef.current, { type: recorder.mimeType || supportedMimeType });
+                chunksRef.current = [];
+                recorderRef.current = null;
                 currentBlobRef.current = blob;
                 cleanupSessionUrl();
                 const url = URL.createObjectURL(blob);
@@ -293,11 +322,16 @@ function ScreenRecorder() {
             setTimer(0);
             setStatus('recording');
         } catch (err) {
-            console.error('Error starting recording:', err);
+            tracks.forEach(track => track.stop());
+            streamRef.current = null;
+            if (closedRef.current) return;
             setStatus('idle');
-            if (!(err instanceof DOMException && err.name === 'NotAllowedError')) {
-                setError('Failed to start recording. Please try again.');
-            }
+            setError(err instanceof DOMException && err.name === 'NotAllowedError'
+                ? 'Screen sharing was canceled or denied. Choose a screen or tab to try again.'
+                : 'Failed to start recording. Please try again.');
+        } finally {
+            pendingRef.current = false;
+            if (!closedRef.current) setRequesting(false);
         }
     };
 
@@ -503,6 +537,7 @@ function ScreenRecorder() {
 
                             <div className="flex items-center gap-4 bg-black/30 p-2 rounded-2xl border border-white/10">
                                 <button
+                                    disabled={requesting}
                                     onClick={() => setMicEnabled(!micEnabled)}
                                     className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm transition-all duration-200 ${micEnabled ? 'bg-white/10 text-green-400' : 'hover:bg-white/5 text-gray-400'}`}
                                 >
@@ -515,11 +550,11 @@ function ScreenRecorder() {
                                 whileHover={{ scale: 1.05 }}
                                 whileTap={{ scale: 0.95 }}
                                 onClick={() => void startRecording()}
-                                disabled={!!recordingUnavailableMessage}
+                                disabled={requesting || !!recordingUnavailableMessage}
                                 className="group relative flex items-center gap-3 px-8 py-4 bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-full font-medium shadow-lg shadow-red-900/20 transition-all"
                             >
                                 <RecordIcon />
-                                <span>Start Recording</span>
+                                <span>{requesting ? 'Waiting for permission…' : 'Start Recording'}</span>
                                 <div className="absolute inset-0 rounded-full border border-white/20" />
                             </motion.button>
 
