@@ -1,4 +1,4 @@
-import React, { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import React, { FormEvent, useMemo, useRef, useState } from 'react';
 import EmbedFrame from '../../EmbedFrame';
 import { FirefoxSimulationView, SIMULATIONS, toSimulationKey } from './simulations';
 
@@ -46,14 +46,14 @@ const getSimulation = (value: string) => {
   return SIMULATIONS[key] ?? null;
 };
 
-const getFaviconUrl = (url: string) => {
-  try {
-    const { hostname } = new URL(url);
-    return `https://icons.duckduckgo.com/ip3/${hostname}.ico`;
-  } catch {
-    return 'https://icons.duckduckgo.com/ip3/kali.org.ico';
-  }
-};
+function BookmarkIcon({ label }: { label: string }) {
+  const initials = label.split(/(?=[A-Z])/).map((part) => part[0]).join('').slice(0, 2);
+  return (
+    <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded bg-sky-900 font-mono text-[10px] font-bold text-sky-100">
+      {initials}
+    </span>
+  );
+}
 
 const FIREFOX_ALLOWED_ORIGINS = [
   'https://www.kali.org',
@@ -92,21 +92,6 @@ const Firefox: React.FC = () => {
   const [isLoading, setIsLoading] = useState(() => !getSimulation(initialUrl));
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'l') {
-        event.preventDefault();
-        const node = inputRef.current;
-        if (node) {
-          node.focus();
-          node.select();
-        }
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
-
   const updateAddress = (value: string) => {
     const url = normaliseUrl(value);
     setAddress(url);
@@ -135,7 +120,16 @@ const Firefox: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--kali-surface)] text-[color:var(--kali-text)]">
+    <div
+      className="flex h-full min-h-0 flex-col overflow-auto bg-[var(--kali-surface)] text-[color:var(--kali-text)]"
+      onKeyDown={(event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'l') {
+          event.preventDefault();
+          inputRef.current?.focus();
+          inputRef.current?.select();
+        }
+      }}
+    >
       <form
         onSubmit={handleSubmit}
         className="flex flex-col gap-3 border-b border-[color:var(--kali-border)] bg-[var(--kali-overlay)] px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
@@ -152,7 +146,7 @@ const Firefox: React.FC = () => {
               onChange={(event) => setInputValue(event.target.value)}
               placeholder="Enter a URL"
               aria-label="Address bar"
-              className="flex-1 bg-transparent text-sm text-[color:var(--kali-text)] placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_60%,transparent)] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-sm text-[color:var(--kali-text)] placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_60%,transparent)] focus:outline-none"
             />
             <div className="flex items-center" aria-live="polite">
               {isLoading ? (
@@ -176,14 +170,10 @@ const Firefox: React.FC = () => {
                   type="button"
                   onClick={() => handleQuickFill(bookmark.url)}
                   className="rounded-md border border-transparent bg-[var(--kali-overlay)] p-1 transition hover:border-[color:var(--color-primary)] hover:bg-[color-mix(in_srgb,var(--kali-overlay)_85%,var(--kali-bg))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-primary)]"
+                  title={bookmark.label}
                   aria-label={`Fill address with ${bookmark.label}`}
                 >
-                  <img
-                    src={getFaviconUrl(bookmark.url)}
-                    alt=""
-                    className="h-4 w-4"
-                    loading="lazy"
-                  />
+                  <BookmarkIcon label={bookmark.label} />
                 </button>
               ))}
             </div>
@@ -239,7 +229,7 @@ const Firefox: React.FC = () => {
                   rel="noreferrer"
                   className="flex items-center gap-2 rounded border border-[color:var(--kali-border)] bg-[color-mix(in_srgb,var(--kali-overlay)_90%,var(--kali-bg))] px-2 py-1 text-[color:color-mix(in_srgb,var(--kali-text)_92%,var(--kali-bg))] transition hover:border-[color:var(--color-primary)] hover:text-[color:var(--kali-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-primary)]"
                 >
-                  <img src={getFaviconUrl(bookmark.url)} alt="" className="h-4 w-4" />
+                  <BookmarkIcon label={bookmark.label} />
                   <span>{bookmark.label}</span>
                 </a>
               ))}

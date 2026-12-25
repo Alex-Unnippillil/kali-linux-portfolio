@@ -1,4 +1,6 @@
 .weather-widget {
+  max-height: 100%;
+  overflow: auto;
   background: var(--color-surface, rgba(32, 35, 39, 0.9));
   border-radius: 12px;
   box-shadow: 0 12px 32px color-mix(
@@ -17,7 +19,7 @@
 .weather-widget__controls {
   display: grid;
   gap: 0.75rem;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   align-items: end;
 }
 
@@ -173,7 +175,7 @@
 .weather-widget__summary-grid {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .weather-widget__summary {
@@ -207,7 +209,7 @@
 
 .weather-widget__metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 0.75rem;
   margin: 0;
 }

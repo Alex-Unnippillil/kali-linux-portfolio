@@ -6,7 +6,7 @@ import { ForecastDay } from '../state';
 const formatDayLabel = (date: string) => {
   const dt = new Date(date);
   if (Number.isNaN(dt.getTime())) return date;
-  return dt.toLocaleDateString(undefined, { weekday: 'short' });
+  return dt.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' });
 };
 
 export default function Forecast({ days }: { days: ForecastDay[] }) {

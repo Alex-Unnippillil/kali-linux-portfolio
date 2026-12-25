@@ -41,6 +41,7 @@ type WeatherSnapshot = {
 };
 
 type FetchOptions = {
+  forceRefresh?: boolean;
   persistQuery?: boolean;
   storeAsLast?: boolean;
 };
@@ -168,7 +169,8 @@ function normalizeOpenMeteo(
   let humidity: number | null = null;
   let precipitationChance: number | null = null;
   if (typeof current.time === 'string') {
-    const idx = hourlyTimes.indexOf(current.time);
+    const hour = current.time.slice(0, 13);
+    const idx = hourlyTimes.findIndex((time) => time.slice(0, 13) === hour);
     if (idx >= 0 && typeof hourlyApparent[idx] === 'number') {
       feelsLike = hourlyApparent[idx];
     }
@@ -249,7 +251,8 @@ export default function WeatherWidget() {
   );
   const hydrated = useRef(false);
   const initialCityRef = useRef<string | null>(FALLBACK_SNAPSHOT.cityLabel);
-  const prevAllowNetwork = useRef<boolean>(allowNetwork);
+  const prevAllowNetwork = useRef(allowNetwork);
+  const prevOffline = useRef(offline);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -315,6 +318,7 @@ export default function WeatherWidget() {
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, []);
 
@@ -331,11 +335,9 @@ export default function WeatherWidget() {
       setMessage(null);
 
       try {
-        const strategy = allowNetwork
-          ? offline
-            ? 'cache-first'
-            : 'cache-first'
-          : 'cache-only';
+        const strategy = !allowNetwork || offline
+          ? 'cache-only'
+          : options.forceRefresh ? 'network-first' : 'cache-first';
         const shouldRevalidate = allowNetwork && !offline;
 
         const geoResponse = (await fetchWeather('openMeteoGeo', {
@@ -473,7 +475,7 @@ export default function WeatherWidget() {
         }
         setSnapshot(FALLBACK_SNAPSHOT);
       } finally {
-        setStatus('idle');
+        if (abortRef.current === controller) setStatus('idle');
       }
     },
     [allowNetwork, offline],
@@ -482,30 +484,17 @@ export default function WeatherWidget() {
   useEffect(() => {
     if (!hydrated.current) return;
 
-    if (!allowNetwork) {
-      setStatus('idle');
-      setMessage(
-        'Network access is disabled in Settings. Showing cached data when available.',
-      );
-    } else if (offline) {
-      setMessage('You are offline. Showing cached data when available.');
-    } else {
-      setMessage(null);
-    }
-
-    if (initialCityRef.current) {
-      const initialCity = initialCityRef.current;
+    const networkChanged = prevAllowNetwork.current !== allowNetwork || prevOffline.current !== offline;
+    const target = initialCityRef.current ?? (networkChanged ? pinnedCity ?? cityQuery : null);
+    if (target?.trim()) {
       initialCityRef.current = null;
-      fetchCity(initialCity, { persistQuery: true, storeAsLast: true });
+      void fetchCity(target);
+    } else if (networkChanged) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setStatus('idle');
     }
-
-    if (!prevAllowNetwork.current && allowNetwork) {
-      const target = pinnedCity ?? cityQuery;
-      if (target) {
-        fetchCity(target, { persistQuery: true, storeAsLast: true });
-      }
-    }
-
+    prevOffline.current = offline;
     prevAllowNetwork.current = allowNetwork;
   }, [allowNetwork, offline, cityQuery, pinnedCity, fetchCity]);
 
@@ -518,7 +507,7 @@ export default function WeatherWidget() {
 
   const dayFormatter = useMemo(() => {
     try {
-      return new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+      return new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' });
     } catch {
       return null;
     }
@@ -568,7 +557,7 @@ export default function WeatherWidget() {
   };
 
   const refresh = () => {
-    fetchCity(snapshot.cityLabel, { persistQuery: true, storeAsLast: true });
+    fetchCity(snapshot.cityLabel, { forceRefresh: true });
   };
 
   const unitSymbol = unit === 'metric' ? 'C' : 'F';

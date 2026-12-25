@@ -5,6 +5,7 @@ import type { TouchEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import usePersistentState from '../../../hooks/usePersistentState';
 import FilterChip from '../components/FilterChip';
+import bundledCatalog from '../../../data/projects.json';
 
 const TagIcon = () => (
   <svg
@@ -119,9 +120,28 @@ interface Project {
   tags: string[];
   year: number;
   type: string;
-  thumbnail: string;
+  thumbnail?: string;
   demo?: string;
   repo?: string;
+}
+
+const isString = (value: unknown): value is string => typeof value === 'string';
+const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
+
+// Older snapshots use tags/type, while the current portfolio publishes category/kind.
+function normalizeCatalog(data: unknown): Project[] {
+  if (!Array.isArray(data)) throw new Error('Invalid project catalog');
+  return data.map((item) => {
+    if (!item || !isString(item.title) || !isString(item.description) || !isStringList(item.stack)
+      || !Number.isInteger(item.id) || !Number.isInteger(item.year)) {
+      throw new Error('Invalid project');
+    }
+    return {
+      ...item,
+      tags: isStringList(item.tags) ? item.tags : isString(item.category) ? [item.category] : [],
+      type: item.type || item.kind || 'project',
+    };
+  });
 }
 
 const ACTION_WIDTH = 160;
@@ -224,8 +244,8 @@ function ProjectCard({
   };
 
   return (
-    <div className="relative h-full">
-      <div className="absolute inset-y-0 right-0 flex w-40 bg-[var(--kali-control)] text-slate-900 shadow-[inset_1px_0_0_rgba(255,255,255,0.18)] sm:hidden">
+    <div className="relative h-full overflow-hidden">
+      <div inert={!isActive} className="absolute inset-y-0 right-0 flex w-40 bg-[var(--kali-control)] text-slate-900 shadow-[inset_1px_0_0_rgba(255,255,255,0.18)] sm:hidden">
         <button
           type="button"
           className="w-1/2 border-r border-black/10 px-3 text-sm font-medium transition hover:bg-[color-mix(in_srgb,var(--kali-control)_82%,#000000)]"
@@ -256,13 +276,11 @@ function ProjectCard({
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
       >
-        <div className="flex flex-col gap-4 p-5 sm:flex-row">
-          <div className="sm:w-52 sm:flex-none">
-            <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[var(--kali-panel-highlight)]">
-              <img src={project.thumbnail} alt={project.title} className="h-full w-full object-cover" />
-            </div>
-          </div>
-          <div className="flex-1 space-y-4">
+        <div className="flex flex-col gap-4 p-5">
+          {project.thumbnail && (
+            <img src={project.thumbnail} alt="" className="aspect-video w-full rounded-lg object-cover" />
+          )}
+          <div className="min-w-0 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1">
                 <h3 className="text-lg font-semibold text-white sm:text-xl">{project.title}</h3>
@@ -306,7 +324,7 @@ function ProjectCard({
                 </div>
               )}
             </dl>
-            <div className="hidden gap-3 sm:flex">
+            <div className="hidden flex-wrap gap-3 sm:flex">
               <button
                 type="button"
                 className="rounded-md bg-[var(--kali-control)] px-4 py-2 text-sm font-semibold text-slate-900 shadow-[0_10px_30px_rgba(15,148,210,0.25)] transition hover:bg-[color-mix(in_srgb,var(--kali-control)_85%,#000000)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
@@ -339,27 +357,45 @@ export default function ProjectGalleryPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const [initialized, setInitialized] = useState(false);
+  const [showComparison, setShowComparison] = useState(false);
+  const [offlineCopy, setOfflineCopy] = useState(false);
 
-  const [tech, setTech] = usePersistentState<string[]>('pg-tech', []);
-  const [year, setYear] = usePersistentState<string>('pg-year', '');
-  const [type, setType] = usePersistentState<string>('pg-type', '');
-  const [tags, setTags] = usePersistentState<string[]>('pg-tags', []);
-  const [search, setSearch] = usePersistentState<string>('pg-search', '');
-  const [demoOnly, setDemoOnly] = usePersistentState<boolean>('pg-demo', false);
+  const [tech, setTech] = usePersistentState<string[]>('pg-tech', [], isStringList);
+  const [year, setYear] = usePersistentState<string>('pg-year', '', isString);
+  const [type, setType] = usePersistentState<string>('pg-type', '', isString);
+  const [tags, setTags] = usePersistentState<string[]>('pg-tags', [], isStringList);
+  const [search, setSearch] = usePersistentState<string>('pg-search', '', isString);
+  const [demoOnly, setDemoOnly] = usePersistentState<boolean>('pg-demo', false, (v): v is boolean => typeof v === 'boolean');
   const [compareSelection, setCompareSelection] = useState<Project[]>([]);
   const [activeSwipe, setActiveSwipe] = useState<number | null>(null);
 
   useEffect(() => {
-    setLoading(true);
-    fetch('/projects.json')
-      .then((r) => r.json())
-      .then((data) => setProjects(data as Project[]))
-      .catch(() => setProjects([]))
-      .finally(() => setLoading(false));
-  }, []);
+    const controller = new AbortController();
+    fetch(`${router.basePath || ''}/projects.json`, { signal: controller.signal })
+      .then((response) => {
+        if (response.ok === false) throw new Error('Catalog unavailable');
+        return response.json();
+      })
+      .then(normalizeCatalog)
+      .then((data) => {
+        if (!controller.signal.aborted) setProjects(data);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setProjects(normalizeCatalog(bundledCatalog));
+        setOfflineCopy(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [router.basePath]);
 
   useEffect(() => {
-    if (!router.isReady) return;
+    // Consume deep links once. A shallow filter change should never reapply a prior query.
+    if (!router.isReady || initialized) return;
+    setInitialized(true);
     const {
       tech: qsTech,
       year: qsYear,
@@ -375,6 +411,7 @@ export default function ProjectGalleryPage() {
     if (typeof qsSearch === 'string') setSearch(qsSearch);
     if (typeof qsDemo === 'string') setDemoOnly(qsDemo === '1');
   }, [
+    initialized,
     router.isReady,
     router.query,
     setTech,
@@ -386,6 +423,7 @@ export default function ProjectGalleryPage() {
   ]);
 
   useEffect(() => {
+    if (!initialized) return;
     const query: Record<string, string> = {};
     if (tech.length) query.tech = tech.join(',');
     if (year) query.year = year;
@@ -393,8 +431,10 @@ export default function ProjectGalleryPage() {
     if (tags.length) query.tags = tags.join(',');
     if (search) query.q = search;
     if (demoOnly) query.demo = '1';
-    router.replace({ pathname: router.pathname, query }, undefined, { shallow: true });
-  }, [router, tech, year, type, tags, search, demoOnly]);
+    if (Object.keys(router.query).length === Object.keys(query).length
+      && Object.keys(query).every((key) => router.query[key] === query[key])) return;
+    void router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+  }, [initialized, router, tech, year, type, tags, search, demoOnly]);
 
   const stacks = useMemo(
     () => Array.from(new Set(projects.flatMap((p) => p.stack))),
@@ -439,7 +479,7 @@ export default function ProjectGalleryPage() {
     [tech, tags, year, type]
   );
 
-  const hasActiveFilters = filterSummary.length > 0;
+  const hasActiveFilters = filterSummary.length > 0 || Boolean(search) || demoOnly;
 
   const handleRemoveFilter = (item: SummaryItem) => {
     switch (item.type) {
@@ -461,6 +501,8 @@ export default function ProjectGalleryPage() {
   };
 
   const handleClearFilters = () => {
+    setSearch('');
+    setDemoOnly(false);
     setTech([]);
     setTags([]);
     setYear('');
@@ -476,6 +518,7 @@ export default function ProjectGalleryPage() {
   };
 
   const handleCompare = (project: Project) => {
+    setShowComparison(false);
     setCompareSelection((prev) => {
       const exists = prev.find((p) => p.id === project.id);
       if (exists) {
@@ -489,18 +532,14 @@ export default function ProjectGalleryPage() {
   };
 
   const handleResetComparison = () => {
+    setShowComparison(false);
     setCompareSelection([]);
   };
 
-  const handleStartCompare = () => {
-    if (compareSelection.length !== 2) return;
-    const summary = compareSelection.map((project) => project.title).join(' vs ');
-    console.info(`Comparing projects: ${summary}`);
-  };
-
   return (
-    <div className="relative text-[var(--color-text)]">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 p-4 pb-32 sm:p-6 lg:p-8">
+    <div className="relative h-dvh overflow-y-auto bg-[var(--kali-bg)] text-[var(--color-text)]">
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
+        {offlineCopy && <p role="status">Showing the bundled project catalog.</p>}
         <div className="sticky top-0 z-20 -mx-4 flex flex-col gap-3 border-b border-[color:var(--kali-panel-border)] bg-[var(--kali-panel)] px-4 py-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold text-white/80">Active filters</span>
@@ -515,7 +554,7 @@ export default function ProjectGalleryPage() {
             )}
           </div>
           <div className="flex flex-wrap gap-2.5">
-            {hasActiveFilters ? (
+            {filterSummary.length > 0 ? (
               filterSummary.map((item) => (
                 <button
                   key={`${item.type}-${item.label}`}
@@ -642,10 +681,13 @@ export default function ProjectGalleryPage() {
         )}
       </div>
       {compareSelection.length > 0 && (
+        <div className="h-72" aria-hidden="true" />
+      )}
+      {compareSelection.length > 0 && (
         <div
           role="region"
           aria-label="Comparison tray"
-          className="fixed bottom-6 left-4 right-4 z-30 max-w-full rounded-xl border border-[color:var(--kali-panel-border)] bg-[var(--kali-panel)] text-[var(--color-text)] shadow-kali-panel backdrop-blur sm:left-auto sm:right-6 sm:w-full sm:max-w-sm"
+          className="fixed max-h-[80dvh] overflow-y-auto bottom-6 left-4 right-4 z-30 max-w-full rounded-xl border border-[color:var(--kali-panel-border)] bg-[var(--kali-panel)] text-[var(--color-text)] shadow-kali-panel backdrop-blur sm:left-auto sm:right-6 sm:w-full sm:max-w-sm"
         >
           <div className="flex items-start justify-between gap-3 px-5 py-4">
             <div>
@@ -665,6 +707,21 @@ export default function ProjectGalleryPage() {
               <CloseIcon />
             </button>
           </div>
+          {showComparison && compareSelection.length === 2 && (
+            <section aria-label="Project comparison" className="grid grid-cols-2 gap-3 border-y border-white/20 p-4 text-sm">
+              {compareSelection.map((project) => (
+                <div key={project.id} className="min-w-0 space-y-2 break-words">
+                  <h3 className="font-semibold">{project.title}</h3>
+                  <p className="capitalize">{project.type} · {project.year}</p>
+                  <p>{project.stack.join(', ')}</p>
+                  <p className="text-white/75">{project.description}</p>
+                  <button type="button" className="text-kali-control underline" onClick={() => handleOpen(project)}>
+                    {project.demo ? 'Open demo' : 'Open source'}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
           <ul className="divide-y divide-[color:var(--kali-panel-border)]">
             {compareSelection.map((project) => (
               <li
@@ -687,10 +744,11 @@ export default function ProjectGalleryPage() {
             <button
               type="button"
               className="flex-1 rounded-md bg-[var(--kali-control)] px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-[0_10px_30px_rgba(15,148,210,0.25)] transition hover:bg-[color-mix(in_srgb,var(--kali-control)_85%,#000000)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] disabled:cursor-not-allowed disabled:bg-[var(--kali-control-surface)] disabled:text-white/50"
-              onClick={handleStartCompare}
+              onClick={() => setShowComparison((open) => !open)}
+              aria-expanded={showComparison}
               disabled={compareSelection.length !== 2}
             >
-              Compare projects
+              {showComparison ? 'Hide comparison' : 'Compare projects'}
             </button>
             <button
               type="button"

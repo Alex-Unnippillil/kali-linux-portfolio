@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Firefox from '../components/apps/firefox';
 
@@ -7,6 +7,17 @@ describe('Firefox app', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+  });
+
+  it('renders offline icons and scopes the address shortcut to this app', () => {
+    const { container } = render(<><Firefox /><button>Other app</button></>);
+    expect(container.querySelector('img[src*="duckduckgo"]')).toBeNull();
+    const outside = screen.getByText('Other app');
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'l', ctrlKey: true });
+    expect(outside).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Go' }), { key: 'l', ctrlKey: true });
+    expect(screen.getByLabelText('Address')).toHaveFocus();
   });
 
   it('renders the default address with a simulation fallback', () => {

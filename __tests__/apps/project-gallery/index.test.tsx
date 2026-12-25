@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import catalog from '../../../public/projects.json';
 import { useRouter } from 'next/router';
 
 import ProjectGalleryPage from '../../../apps/project-gallery/pages/index';
@@ -49,6 +50,7 @@ describe('ProjectGalleryPage', () => {
   ];
 
   beforeEach(() => {
+    localStorage.clear();
     useRouterMock.mockReturnValue({
       pathname: '/apps/project-gallery',
       query: {},
@@ -67,9 +69,32 @@ describe('ProjectGalleryPage', () => {
     if (originalFetch) {
       global.fetch = originalFetch;
     } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      delete (global as any).fetch;
+      Reflect.deleteProperty(global, 'fetch');
     }
+  });
+
+  it('renders the published project format and compares two selected projects', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ json: async () => catalog });
+    render(<ProjectGalleryPage />);
+    fireEvent.click(await screen.findByTestId('compare-1'));
+    fireEvent.click(screen.getByTestId('compare-2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare projects' }));
+    const comparison = within(screen.getByRole('region', { name: 'Project comparison' }));
+    expect(comparison.getByText('Kali Linux Portfolio')).toBeVisible();
+    expect(comparison.getByText('Web Crawler Studio')).toBeVisible();
+    expect(comparison.getByText('Next.js, React, TypeScript')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide comparison' }));
+    expect(screen.queryByRole('region', { name: 'Project comparison' })).toBeNull();
+  });
+
+  it('recovers the catalog offline, respects deep links and clears all filters', async () => {
+    (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    useRouterMock.mockReturnValue({ isReady: true, query: { q: 'missing' }, replace: jest.fn() });
+    render(<ProjectGalleryPage />);
+    expect(await screen.findByText(/Showing the bundled/)).toBeVisible();
+    expect(screen.getByLabelText('Search projects')).toHaveValue('missing');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.getByText('Web Crawler Studio')).toBeVisible();
   });
 
   it('shows a comparison tray when two projects are selected', async () => {

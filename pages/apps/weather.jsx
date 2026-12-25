@@ -217,7 +217,7 @@ function WeatherBackground({ theme, children }) {
 function SegmentedControl({ label, options, value, onChange }) {
   return (
     <div className="flex flex-col gap-2" role="radiogroup" aria-label={label}>
-      <div className="inline-flex overflow-hidden rounded-lg border border-[color:color-mix(in_srgb,var(--kali-panel-border)_85%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_78%,transparent)] shadow-[0_8px_24px_rgba(15,23,42,0.3)]">
+      <div className="inline-flex flex-wrap overflow-hidden rounded-lg border border-[color:color-mix(in_srgb,var(--kali-panel-border)_85%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_78%,transparent)] shadow-[0_8px_24px_rgba(15,23,42,0.3)]">
         {options.map((option, index) => {
           const isActive = option.value === value;
           return (
@@ -426,15 +426,12 @@ export default function WeatherAppPage() {
     isValidUnit,
   );
   const [isMounted, setIsMounted] = useState(false);
-  const [isOffline, setIsOffline] = useState(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false,
-  );
+  // Node 24 provides a navigator object without browser connectivity state.
+  const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
     setIsMounted(true);
-  }, []);
-
-  useEffect(() => {
+    setIsOffline(navigator.onLine === false);
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
     window.addEventListener('online', handleOnline);
@@ -463,11 +460,11 @@ export default function WeatherAppPage() {
 
   return (
     <WeatherBackground theme={activeTheme}>
-      <div className="flex h-full flex-col gap-6 overflow-hidden p-4 sm:p-6">
+      <div className="flex h-dvh flex-col gap-6 overflow-y-auto p-4 sm:p-6">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-1">
             <p className="text-xs uppercase tracking-[0.4em] text-[color:color-mix(in_srgb,var(--kali-text)_70%,transparent)]">
-              Weather dashboard
+              Weather dashboard · Sample forecast
             </p>
             <h1 className="text-3xl font-semibold leading-tight text-white drop-shadow-md sm:text-4xl">
               {selectedCity.name}
@@ -501,7 +498,7 @@ export default function WeatherAppPage() {
           }))}
         />
 
-        <main className="flex-1 overflow-y-auto rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_82%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_65%,transparent)]/70 p-4 shadow-[0_16px_40px_rgba(15,23,42,0.4)] backdrop-blur-xl scrollbar-thin scrollbar-track-transparent scrollbar-thumb-[color:color-mix(in_srgb,var(--kali-panel-border)_88%,transparent)] sm:p-6">
+        <main className="flex-auto rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_82%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_65%,transparent)]/70 p-4 shadow-[0_16px_40px_rgba(15,23,42,0.4)] backdrop-blur-xl scrollbar-thin scrollbar-track-transparent scrollbar-thumb-[color:color-mix(in_srgb,var(--kali-panel-border)_88%,transparent)] sm:p-6">
           <div className="flex flex-col gap-6">
             <WeatherCard
               id="current-conditions"

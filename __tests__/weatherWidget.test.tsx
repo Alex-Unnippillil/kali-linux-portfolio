@@ -152,11 +152,12 @@ describe('WeatherWidget', () => {
               current_weather: {
                 temperature: 21,
                 weathercode: 1,
-                time: '2024-05-22T12:00',
+                time: '2024-05-22T12:45',
               },
               hourly: {
                 time: ['2024-05-22T11:00', '2024-05-22T12:00'],
                 apparent_temperature: [20, 22],
+                relative_humidity_2m: [40, 55],
               },
               daily: {
                 time: ['2024-05-22', '2024-05-23', '2024-05-24'],
@@ -191,11 +192,28 @@ describe('WeatherWidget', () => {
 
     expect(screen.getByText('21°C')).toBeInTheDocument();
     expect(screen.getByText(/Feels like 22°/)).toBeInTheDocument();
+    expect(screen.getByText('55%')).toBeInTheDocument();
     expect(
       screen.queryByText(/Network access is disabled in Settings/i),
     ).not.toBeInTheDocument();
 
     expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it('keeps the demo explanation while typing and cancels an outstanding lookup on privacy changes', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(() => new Promise(() => {}));
+    const { rerender } = renderWithSettings(<WeatherWidget />, { allowNetwork: true });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const signal = fetchMock.mock.calls[0][1]?.signal;
+    rerender(
+      <SettingsContext.Provider value={{ ...baseSettings, allowNetwork: false }}>
+        <WeatherWidget />
+      </SettingsContext.Provider>,
+    );
+    await waitFor(() => expect(signal?.aborted).toBe(true));
+    fireEvent.change(screen.getByLabelText('Search city'), { target: { value: 'Dublin' } });
+    expect(await screen.findByText(/Network access is disabled/i)).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('shows an error when the city is not found', async () => {
