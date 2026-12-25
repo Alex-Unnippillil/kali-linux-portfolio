@@ -38,10 +38,11 @@ const FontDropdown: React.FC<Props> = ({ fonts, value, onChange }) => {
 
   useEffect(() => {
     const idx = fonts.findIndex((f) => f.name === value);
-    if (idx >= 0) setActive(idx);
+    setActive(Math.max(0, idx));
   }, [value, fonts]);
 
   const handleKey = (e: React.KeyboardEvent) => {
+    if (!fonts.length) return;
     if (!open) {
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
         setOpen(true);
@@ -56,7 +57,7 @@ const FontDropdown: React.FC<Props> = ({ fonts, value, onChange }) => {
       setActive((a) => (a - 1 + fonts.length) % fonts.length);
       e.preventDefault();
     } else if (e.key === 'Enter') {
-      onChange(fonts[active].name);
+      if (fonts[active]) onChange(fonts[active].name);
       setOpen(false);
       e.preventDefault();
     } else if (e.key === 'Escape') {
@@ -71,6 +72,7 @@ const FontDropdown: React.FC<Props> = ({ fonts, value, onChange }) => {
         type="button"
         className="px-1 bg-gray-700 text-white min-w-[6rem] text-left"
         aria-haspopup="listbox"
+        disabled={!fonts.length}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleKey}

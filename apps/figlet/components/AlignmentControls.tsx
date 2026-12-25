@@ -32,8 +32,9 @@ const AlignmentControls: React.FC<AlignmentControlsProps> = ({
         <input
           type="number"
           min="0"
+          max="200"
           value={padding}
-          onChange={(e) => setPadding(Number(e.target.value))}
+          onChange={(e) => setPadding(Math.max(0, Math.min(200, Math.floor(Number(e.target.value)))))}
           className="w-16 rounded border border-black/40 bg-gray-800 px-2 py-1 text-white"
           aria-label="Padding"
         />

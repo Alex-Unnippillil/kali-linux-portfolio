@@ -48,15 +48,19 @@ function init() {
 init();
 
 self.onmessage = (e) => {
+  if (e.data?.type === 'ready') {
+    self.postMessage({ type: 'ready' });
+    return;
+  }
   if (e.data?.type === 'load') {
     const { name, data } = e.data;
     try {
       figlet.parseFont(name, data);
       const preview = figlet.textSync('Figlet', { font: name });
       const mono = isMonospace(name);
-      self.postMessage({ type: 'font', font: name, preview, mono });
+      self.postMessage({ type: 'font', font: name, preview, mono, select: e.data.select });
     } catch {
-      /* ignore bad font */
+      if (e.data.select) self.postMessage({ type: 'invalid' });
     }
     return;
   }
@@ -70,7 +74,7 @@ self.onmessage = (e) => {
   const rendered = figlet.textSync(normalized, {
     font,
     width,
-    horizontalLayout: layout,
+    horizontalLayout: layout === 'smush' ? 'controlled smushing' : layout,
   });
   self.postMessage({ type: 'render', output: rendered });
 };

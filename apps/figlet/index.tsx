@@ -8,6 +8,7 @@ import React, {
   useMemo,
 } from "react";
 import { toPng, toSvg } from "html-to-image";
+import { fetchServerFonts, readFigletOptions, writeFigletOptions } from './options';
 import AlignmentControls from "./components/AlignmentControls";
 import FontGrid from "./components/FontGrid";
 import usePersistentState from "../../hooks/usePersistentState";
@@ -63,49 +64,46 @@ const FigletApp: React.FC = () => {
   const uploadedFonts = useRef<Record<string, string>>({});
   const [serverFontNames, setServerFontNames] = useState<string[]>([]);
 
+  const [fontsReady, setFontsReady] = useState(false);
+  const [error, setError] = useState('');
+  const fontReady = fonts.some(item => item.name === font);
+
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const t = params.get("text");
-    if (t) setText(t);
-    const f = params.get("font");
-    if (f) setFont(f);
-    const s = Number(params.get("size"));
-    if (!Number.isNaN(s)) setFontSize(s);
-    const l = Number(params.get("line"));
-    if (!Number.isNaN(l)) setLineHeight(l);
-    const w = Number(params.get("width"));
-    if (!Number.isNaN(w)) setWidth(w);
-    const la = params.get("layout");
-    if (la) setLayout(la);
-    const a = params.get("align");
-    if (a) setAlign(a);
-    const g = Number(params.get("gradient"));
-    if (!Number.isNaN(g)) setGradient(g);
-    const k = Number(params.get("kerning"));
-    if (!Number.isNaN(k)) setKerning(k);
-    const pd = Number(params.get("pad"));
-    if (!Number.isNaN(pd)) setPadding(pd);
-  }, [
-    setText,
-    setFont,
-    setFontSize,
-    setLineHeight,
-    setWidth,
-    setLayout,
-    setAlign,
-    setGradient,
-    setKerning,
-    setPadding,
-  ]);
+    const options = readFigletOptions(window.location.search);
+    setText(options.text);
+    if (options.font) setFont(options.font);
+    setFontSize(options.size);
+    setLineHeight(options.line);
+    setWidth(options.width);
+    setLayout(options.layout);
+    setAlign(options.align);
+    setGradient(options.gradient);
+    setKerning(options.kerning);
+    setPadding(options.pad);
+  }, [setFont]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && typeof Worker === "function") {
+      const controller = new AbortController();
+      const { signal } = controller;
+      const sharedFont = readFigletOptions(location.search).font;
       workerRef.current = new Worker(new URL("./worker.ts", import.meta.url));
+      workerRef.current.onerror = () => setError('Unable to load the FIGlet renderer.');
       workerRef.current.onmessage = (e: MessageEvent<any>) => {
+        if (signal.aborted) return;
+        if (e.data?.type === 'ready') {
+          setFontsReady(true);
+          return;
+        }
+        if (e.data?.type === 'invalid') {
+          setError('Unable to read this font. Select another FIGlet font.');
+          setFont('Standard');
+          return;
+        }
         if (e.data?.type === "font") {
+          if (e.data.select) setFont(e.data.font);
           setFonts((prev) => [
-            ...prev,
+            ...prev.filter(item => item.name !== e.data.font),
             { name: e.data.font, preview: e.data.preview, mono: e.data.mono },
           ]);
         } else if (e.data?.type === "render") {
@@ -133,6 +131,7 @@ const FigletApp: React.FC = () => {
           await Promise.all(
             Object.entries(builtin).map(async ([name, loader]) => {
               const mod = await loader();
+              if (signal.aborted) return;
               workerRef.current?.postMessage({
                 type: "load",
                 name,
@@ -153,6 +152,7 @@ const FigletApp: React.FC = () => {
               font?: string;
               data?: string;
             };
+            if (signal.aborted) return;
             if (saved.data && saved.font) {
               uploadedFonts.current[saved.font] = saved.data;
               workerRef.current?.postMessage({
@@ -161,40 +161,40 @@ const FigletApp: React.FC = () => {
                 data: saved.data,
               });
             }
-            if (saved.font) setFont(saved.font);
+            if (saved.font && !sharedFont) setFont(saved.font);
           }
         } catch {
           /* ignore */
         }
 
         try {
-          const res = await fetch("/api/figlet/fonts");
-          if (res.ok) {
-            const { fonts: list } = await res.json();
-            const names: string[] = [];
-            list.forEach(({ name, data }: { name: string; data: string }) => {
-              names.push(name);
-              uploadedFonts.current[name] = data;
-              workerRef.current?.postMessage({ type: "load", name, data });
-            });
-            if (names.length) setServerFontNames(names);
+          const list = await fetchServerFonts(signal);
+          if (signal.aborted) return;
+          for (const { name, data } of list) {
+            uploadedFonts.current[name] = data;
+            workerRef.current?.postMessage({ type: 'load', name, data });
           }
+          setServerFontNames(list.map(item => item.name));
         } catch {
-          /* ignore */
+          // Optional server fonts are unavailable offline.
         }
+        if (!signal.aborted) workerRef.current?.postMessage({ type: 'ready' });
       })();
 
       return () => {
+        controller.abort();
         workerRef.current?.terminate();
+        workerRef.current = null;
         if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
         if (announceTimer.current) clearTimeout(announceTimer.current);
       };
     }
+    setError('FIGlet requires browser support for Web Workers.');
     return undefined;
-    }, [setFont]);
+  }, [setFont]);
 
   const updateFiglet = useCallback(() => {
-    if (workerRef.current && font) {
+    if (workerRef.current && fontReady && Number.isInteger(width) && width >= 20 && width <= 200) {
       workerRef.current.postMessage({
         type: "render",
         text,
@@ -203,7 +203,7 @@ const FigletApp: React.FC = () => {
         layout,
       });
     }
-  }, [text, font, width, layout]);
+  }, [text, font, width, layout, fontReady]);
 
   useEffect(() => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
@@ -252,10 +252,14 @@ const FigletApp: React.FC = () => {
     setOutput(transformed);
   }, [rawOutput, align, padding]);
 
-  const copyOutput = () => {
+  const copyOutput = async () => {
     if (output) {
-      navigator.clipboard.writeText(output);
-      setAnnounce("Copied to clipboard");
+      try {
+        await navigator.clipboard.writeText(output);
+        setAnnounce('Copied to clipboard');
+      } catch {
+        setAnnounce('Copy failed. Select the preview and copy manually.');
+      }
       if (announceTimer.current) clearTimeout(announceTimer.current);
       announceTimer.current = setTimeout(() => setAnnounce(""), 2000);
     }
@@ -313,57 +317,36 @@ const FigletApp: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const name = file.name.replace(/\.flf$/i, "");
-    const data = await file.text();
-    uploadedFonts.current[name] = data;
-    workerRef.current?.postMessage({ type: "load", name, data });
-    setFont(name);
-    e.target.value = "";
+    e.target.value = '';
+    try {
+      const data = await file.text();
+      if (!workerRef.current) return;
+      uploadedFonts.current[name] = data;
+      setError('');
+      workerRef.current.postMessage({ type: 'load', name, data, select: true });
+    } catch {
+      setError('Unable to read the selected file.');
+    }
   };
 
   const displayedFonts = fonts.filter((f) => !monoOnly || f.mono);
 
   useEffect(() => {
-    if (fonts.length && !font) setFont(fonts[0].name);
-  }, [fonts, font, setFont]);
+    if (fonts.length && (!font || (fontsReady && !fontReady))) {
+      setFont(fonts.find(item => item.name === 'Standard')?.name ?? fonts[0].name);
+    }
+  }, [fonts, font, fontReady, fontsReady, setFont]);
 
   useEffect(() => {
-    if (font && fonts.find((f) => f.name === font)) updateFiglet();
-  }, [fonts, font, updateFiglet]);
+    if (!fontsReady || !fontReady) return;
+    const timer = setTimeout(() => writeFigletOptions({
+      text, font, size: fontSize, line: lineHeight, width, layout, align, pad: padding, gradient, kerning,
+    }), 200);
+    return () => clearTimeout(timer);
+  }, [text, font, fontSize, lineHeight, width, layout, align, gradient, kerning, padding, fontsReady, fontReady]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams();
-    if (text) params.set("text", text);
-    if (font) params.set("font", font);
-    if (fontSize !== 16) params.set("size", String(fontSize));
-    if (lineHeight !== 1) params.set("line", String(lineHeight));
-    if (width !== 80) params.set("width", String(width));
-    if (layout !== "default") params.set("layout", layout);
-    if (align !== "left") params.set("align", align);
-    if (padding !== 0) params.set("pad", String(padding));
-    if (gradient !== 0) params.set("gradient", String(gradient));
-    if (kerning !== 0) params.set("kerning", String(kerning));
-    const query = params.toString();
-    history.replaceState(
-      null,
-      "",
-      `${location.pathname}${query ? `?${query}` : ""}`,
-    );
-  }, [
-    text,
-    font,
-    fontSize,
-    lineHeight,
-    width,
-    layout,
-    align,
-    gradient,
-    kerning,
-    padding,
-  ]);
-
-  useEffect(() => {
-    if (!font || !(navigator as any).storage?.getDirectory) return;
+    if (!fontsReady || !fontReady || !(navigator as any).storage?.getDirectory) return;
     (async () => {
       try {
         const dir = await (navigator as any).storage.getDirectory();
@@ -380,7 +363,7 @@ const FigletApp: React.FC = () => {
         /* ignore */
       }
     })();
-  }, [font]);
+  }, [font, fontsReady, fontReady]);
 
   const previewStyle = useMemo(() => {
     const baseColor = inverted ? "#121212" : "#f7f7f7";
@@ -404,7 +387,8 @@ const FigletApp: React.FC = () => {
   }, [fontSize, gradient, inverted, kerning, lineHeight]);
 
   return (
-    <div className="flex h-full w-full flex-col bg-[var(--kali-panel)] font-mono text-[color:var(--kali-text)]">
+    <div className="flex h-full w-full flex-col overflow-auto bg-[var(--kali-panel)] font-mono text-[color:var(--kali-text)]">
+      {error && <p role="alert">{error}</p>}
       <div className="flex flex-col gap-3 border-b border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,rgba(15,148,210,0.08))] p-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 rounded border border-[color:color-mix(in_srgb,var(--kali-border)_45%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_82%,var(--kali-panel-highlight))] px-2 py-1 text-xs uppercase tracking-wide">
@@ -487,6 +471,7 @@ const FigletApp: React.FC = () => {
               max="200"
               value={width}
               onChange={(e) => setWidth(Number(e.target.value))}
+              onBlur={() => setWidth(Math.max(20, Math.min(200, Math.round(width))))}
               className="w-20 rounded border border-[color:var(--kali-border)] bg-[var(--kali-panel)] px-2 py-1 text-[color:var(--kali-text)] transition-colors duration-[var(--motion-fast)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
               aria-label="Width"
             />
@@ -591,6 +576,7 @@ const FigletApp: React.FC = () => {
         >
           <pre
             ref={preRef}
+            aria-label="ASCII preview"
             className="min-h-full w-full whitespace-pre px-4 py-5 font-mono"
             style={previewStyle}
           >
@@ -609,7 +595,7 @@ const FigletApp: React.FC = () => {
           FIGlet
         </a>
       </div>
-      <div aria-live="polite" className="sr-only">
+      <div aria-live="polite" className="min-h-4 px-2 text-xs">
         {announce}
       </div>
     </div>

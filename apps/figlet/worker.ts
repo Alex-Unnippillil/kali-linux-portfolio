@@ -21,15 +21,19 @@ function isMonospace(name: string) {
 }
 
 self.onmessage = (e: MessageEvent<any>) => {
+  if (e.data?.type === 'ready') {
+    self.postMessage({ type: 'ready' });
+    return;
+  }
   if (e.data?.type === 'load') {
     const { name, data } = e.data as { name: string; data: string };
     try {
       figlet.parseFont(name, data);
       const preview = figlet.textSync('Figlet', { font: name as any });
       const mono = isMonospace(name);
-      self.postMessage({ type: 'font', font: name, preview, mono });
+      self.postMessage({ type: 'font', font: name, preview, mono, select: e.data.select });
     } catch {
-      /* ignore bad font */
+      if (e.data.select) self.postMessage({ type: 'invalid' });
     }
     return;
   }
@@ -48,7 +52,7 @@ self.onmessage = (e: MessageEvent<any>) => {
   const rendered = figlet.textSync(normalized, {
     font: font as any,
     width,
-    horizontalLayout: layout as figlet.KerningMethods,
+    horizontalLayout: layout === 'smush' ? 'controlled smushing' : layout as figlet.KerningMethods,
   });
   self.postMessage({ type: 'render', output: rendered });
 };
