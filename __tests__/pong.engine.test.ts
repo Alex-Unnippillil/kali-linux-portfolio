@@ -58,3 +58,23 @@ describe('pong engine', () => {
     expect(state.ball.vx).toBeLessThan(0);
   });
 });
+
+it.each(['left', 'right'])('a paddle cannot catch the ball behind the %s goal', (side) => {
+  const state = createInitialState(DEFAULT_CONFIG, 7, 'local');
+  const left = side === 'left';
+  state.ball = { x: left ? 3 : 597, y: 200, vx: left ? -180 : 180, vy: 0 };
+  const input = { left: {}, right: {} };
+  expect(step(state, input, 1 / 60)).toEqual([]);
+  for (let i = 0; i < 4; i++) step(state, input, 1 / 60);
+  expect(state.score[left ? 'right' : 'left']).toBe(1);
+});
+
+it('practice mode rebounds against the solid wall at maximum speed', () => {
+  const state = createInitialState(DEFAULT_CONFIG, 1, 'practice');
+  state.ball = { x: 580, y: 200, vx: 900, vy: 0 };
+  const config = { ...DEFAULT_CONFIG, PRACTICE_SPEED_MULTIPLIER: 1.5 };
+  const events = step(state, { left: {}, right: {} }, 1 / 60, config);
+  expect(events).toContainEqual({ type: 'hit', paddle: 'right' });
+  expect(state.ball.vx).toBeLessThan(0);
+  expect(state.score).toEqual({ left: 0, right: 0 });
+});

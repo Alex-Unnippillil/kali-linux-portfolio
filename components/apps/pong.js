@@ -4,7 +4,8 @@ import useGameControls from './useGameControls';
 import usePersistentState from '../../hooks/usePersistentState';
 import { useSettings as useGlobalSettings } from '../../hooks/useSettings';
 import { SettingsProvider, useSettings as useGameSettings } from './GameSettingsContext';
-import { shouldHandleGameKey } from '../../utils/gameInput';
+import useGameLoop from './Games/common/useGameLoop';
+import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 import {
   createInitialState,
   DEFAULT_CONFIG,
@@ -13,7 +14,6 @@ import {
 } from '../../games/pong/engine';
 
 // Basic timing constants so the simulation is consistent across refresh rates
-const FRAME_TIME = 1000 / 60; // ideal frame time in ms
 const WIN_POINTS = 5; // points to win a game
 
 // Dynamic trail length based on ball speed (1-2 frame trail)
@@ -25,6 +25,7 @@ const WIDTH = 600;
 const HEIGHT = 400;
 
 const PongInner = ({ windowMeta }) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useCanvasResize(WIDTH, HEIGHT);
   const resetRef = useRef(null);
   const rewindRef = useRef(null);
@@ -40,13 +41,16 @@ const PongInner = ({ windowMeta }) => {
   const [match, setMatch] = useState({ player: 0, opponent: 0 });
   const [matchWinner, setMatchWinner] = useState(null);
   const [mode, setMode] = useState('cpu'); // 'cpu', 'local', 'online', or 'practice'
-  const [offerSDP, setOfferSDP] = useState('');
-  const [answerSDP, setAnswerSDP] = useState('');
+  const [localSDP, setLocalSDP] = useState('');
+  const [networkNotice, setNetworkNotice] = useState('');
+  const [hosting, setHosting] = useState(false);
+  const [remoteSDP, setRemoteSDP] = useState('');
   const [connected, setConnected] = useState(false);
   const audioCtxRef = useRef(null);
   const [sound, setSound] = useState(true);
   const [paused, setPaused] = useState(false);
-  const pausedRef = useRef(false);
+  const stepRef = useRef(null);
+  const soundRef = useRef(sound);
   const [rally, setRally] = useState(0);
   const [canRewind, setCanRewind] = useState(false);
   const { pongSpin } = useGlobalSettings();
@@ -59,7 +63,10 @@ const PongInner = ({ windowMeta }) => {
   const [matchHistory, setMatchHistory] = useState(() => {
     if (typeof window !== 'undefined') {
       try {
-        return JSON.parse(localStorage.getItem('pongHistory')) || [];
+        const items = JSON.parse(localStorage.getItem('pongHistory'));
+        return Array.isArray(items) ? items.filter((item) => item &&
+          Number.isFinite(item.player) && Number.isFinite(item.opponent) &&
+          typeof item.winner === 'string') : [];
       } catch {
         return [];
       }
@@ -68,8 +75,13 @@ const PongInner = ({ windowMeta }) => {
   });
 
   useEffect(() => {
-    pausedRef.current = paused;
-  }, [paused]);
+    soundRef.current = sound;
+  }, [sound]);
+
+  useEffect(() => () => {
+    const ctx = audioCtxRef.current;
+    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
+  }, []);
 
   useEffect(() => {
     rallyRef.current = rally;
@@ -81,7 +93,7 @@ const PongInner = ({ windowMeta }) => {
 
   const playSound = useCallback(
     (freq) => {
-      if (!sound) return;
+      if (!soundRef.current) return;
       try {
         if (!audioCtxRef.current) {
           audioCtxRef.current = new (window.AudioContext || window.webkitAudioContext)();
@@ -90,6 +102,7 @@ const PongInner = ({ windowMeta }) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.frequency.value = freq;
+        gain.gain.value = 0.1;
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
@@ -98,23 +111,27 @@ const PongInner = ({ windowMeta }) => {
         // ignore audio errors
       }
     },
-    [sound],
+    [],
   );
 
-  const controls = useRef(useGameControls(canvasRef));
+  const guest = mode === 'online' && connected && !hosting;
+  const active = isFocused && !paused && !matchWinner && (mode !== 'online' || connected);
+  const controls = useRef(useGameControls(canvasRef, 'pong', { isFocused, enabled: active }));
+  useGameLoop((delta) => stepRef.current?.(delta), active, 60);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return undefined;
+    if (!canvas || !active) return undefined;
     const handleTouch = (e) => {
       const rect = canvas.getBoundingClientRect();
+      if (!rect.height) return;
       controls.current.touchY = null;
       controls.current.touchY2 = null;
       for (let i = 0; i < e.touches.length; i += 1) {
         const t = e.touches[i];
         const x = t.clientX - rect.left;
-        const y = t.clientY - rect.top;
-        if (x < rect.width / 2) controls.current.touchY = y;
+        const y = (t.clientY - rect.top) * HEIGHT / rect.height;
+        if (mode !== 'local' || x < rect.width / 2) controls.current.touchY = y;
         else controls.current.touchY2 = y;
       }
     };
@@ -124,35 +141,22 @@ const PongInner = ({ windowMeta }) => {
     };
     canvas.addEventListener('touchstart', handleTouch);
     canvas.addEventListener('touchmove', handleTouch);
-    canvas.addEventListener('touchend', endTouch);
+    canvas.addEventListener('touchend', handleTouch);
     canvas.addEventListener('touchcancel', endTouch);
     return () => {
       canvas.removeEventListener('touchstart', handleTouch);
       canvas.removeEventListener('touchmove', handleTouch);
-      canvas.removeEventListener('touchend', endTouch);
+      endTouch();
+      canvas.removeEventListener('touchend', handleTouch);
       canvas.removeEventListener('touchcancel', endTouch);
     };
-  }, [canvasRef]);
+  }, [active, canvasRef, mode]);
 
   useEffect(() => {
-    if (mode !== 'online' || !channelRef.current) return undefined;
-    const send = () => {
-      channelRef.current.send(
-        JSON.stringify({
-          type: 'input',
-          frame: frameRef.current + 1,
-          up: controls.current.keys['ArrowUp'] || false,
-          down: controls.current.keys['ArrowDown'] || false,
-        })
-      );
-    };
-    window.addEventListener('keydown', send);
-    window.addEventListener('keyup', send);
-    return () => {
-      window.removeEventListener('keydown', send);
-      window.removeEventListener('keyup', send);
-    };
-  }, [mode, pongSpin]);
+    if (!active && guest && channelRef.current?.readyState === 'open') {
+      channelRef.current.send(JSON.stringify({ type: 'input', up: false, down: false }));
+    }
+  }, [active, guest]);
 
   // Main game effect
   useEffect(() => {
@@ -160,6 +164,7 @@ const PongInner = ({ windowMeta }) => {
     if (!canvas) return undefined;
 
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     const config = {
       ...DEFAULT_CONFIG,
       WIDTH,
@@ -203,9 +208,11 @@ const PongInner = ({ windowMeta }) => {
     stateHistory.length = 0;
     const rewindFrames = Math.round(2 * 60);
     let canRewindNow = false;
-    let animationId;
-    let lastTime = performance.now();
-    let accumulator = 0;
+    let rounds = { player: 0, opponent: 0 };
+    let winner = null;
+    setMatch(rounds);
+    setMatchWinner(null);
+    setCanRewind(false);
     let playerScore = 0;
     let oppScore = 0;
 
@@ -222,14 +229,19 @@ const PongInner = ({ windowMeta }) => {
       playerScore = 0;
       oppScore = 0;
       setScores({ player: 0, opponent: 0 });
-      setMatch({ player: 0, opponent: 0 });
+      rounds = { player: 0, opponent: 0 };
+      winner = null;
+      setMatch(rounds);
       setMatchWinner(null);
       setPaused(false);
-      pausedRef.current = false;
+      ballTrail.length = 0;
+      canRewindNow = false;
       setRally(0);
       rallyRef.current = 0;
       stateHistory.length = 0;
       setCanRewind(false);
+      saveState();
+      draw();
     };
 
     const saveState = () => {
@@ -265,6 +277,7 @@ const PongInner = ({ windowMeta }) => {
       const nextCanRewind = getCanRewind(frames);
       canRewindNow = nextCanRewind;
       setCanRewind(nextCanRewind);
+      draw();
       return true;
     };
 
@@ -321,23 +334,17 @@ const PongInner = ({ windowMeta }) => {
           setScores({ player: playerScore, opponent: oppScore });
           if (mode !== 'practice' && (playerScore >= WIN_POINTS || oppScore >= WIN_POINTS)) {
             const playerWon = playerScore > oppScore;
-            setMatch((prev) => {
-              const next = { ...prev };
-              if (playerWon) next.player += 1;
-              else next.opponent += 1;
-              if (next.player >= 2 || next.opponent >= 2) {
-                const winner = playerWon ? 'Player' : 'Opponent';
-                setMatchWinner(winner);
-                setMatchHistory((h) => {
-                  const newHist = [...h, { player: next.player, opponent: next.opponent, winner }];
-                  try {
-                    localStorage.setItem('pongHistory', JSON.stringify(newHist));
-                  } catch {}
-                  return newHist;
-                });
-              }
-              return next;
-            });
+            rounds = {
+              player: rounds.player + (playerWon ? 1 : 0),
+              opponent: rounds.opponent + (playerWon ? 0 : 1),
+            };
+            setMatch(rounds);
+            if (rounds.player >= 2 || rounds.opponent >= 2) {
+              winner = playerWon ? 'Player' : 'Opponent';
+              setMatchWinner(winner);
+              const result = { ...rounds, winner };
+              setMatchHistory((history) => [...history, result]);
+            }
             playerScore = 0;
             oppScore = 0;
             engineStateRef.current.score = { left: 0, right: 0 };
@@ -356,8 +363,8 @@ const PongInner = ({ windowMeta }) => {
 
     const getInputs = () => {
       const left = {
-        up: controls.current.keys['ArrowUp'],
-        down: controls.current.keys['ArrowDown'],
+        up: Boolean(controls.current.keys.ArrowUp || controls.current.joystick.y < -0.5),
+        down: Boolean(controls.current.keys.ArrowDown || controls.current.joystick.y > 0.5),
         touchY: controls.current.touchY ?? null,
       };
 
@@ -392,7 +399,7 @@ const PongInner = ({ windowMeta }) => {
         const maxTrail = Math.round(MIN_TRAIL + (MAX_TRAIL - MIN_TRAIL) * speedRatio);
         while (ballTrail.length > maxTrail) ballTrail.shift();
       }
-      saveState();
+      if (mode === 'practice') saveState();
       const nextCanRewind = getCanRewind();
       if (nextCanRewind !== canRewindNow) {
         canRewindNow = nextCanRewind;
@@ -401,56 +408,61 @@ const PongInner = ({ windowMeta }) => {
       handleEvents(events);
     };
 
-    const loop = () => {
-      const now = performance.now();
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-      if (!pausedRef.current && !matchWinner) {
-        accumulator += dt;
-        const fixedDt = FRAME_TIME / 1000;
-        accumulator = Math.min(accumulator, 0.25);
-        while (accumulator >= fixedDt) {
-          stepSim(fixedDt);
-          accumulator -= fixedDt;
+    // The host owns scoring and physics. Guests send only paddle changes
+    // and render host snapshots, so two independent serves cannot diverge.
+    const channel = mode === 'online' && connected ? channelRef.current : null;
+    let lastInput = '';
+    stepRef.current = (delta) => {
+      if (guest) {
+        const input = JSON.stringify({ type: 'input', ...getInputs().left });
+        if (input !== lastInput && channel?.readyState === 'open') {
+          channel.send(input);
+          lastInput = input;
         }
+        return;
       }
+      if (winner) return;
+      stepSim(delta);
       draw();
-      animationId = requestAnimationFrame(loop);
-    };
-
-    const handleMessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'input') {
-          const { frame: f, up, down } = msg;
-          remoteKeys.up = up;
-          remoteKeys.down = down;
-          if (f < frameRef.current) {
-            if (loadState(f)) {
-              const targetFrame = frameRef.current;
-              frameRef.current = f;
-              for (let i = f; i < targetFrame; i += 1) {
-                stepSim(FRAME_TIME / 1000);
-              }
-            }
-          }
-        }
-      } catch {
-        // ignore malformed messages
+      if (channel?.readyState === 'open' && channel.bufferedAmount < 65536) {
+        const { paddles, ball, score, rally } = engineStateRef.current;
+        channel.send(JSON.stringify({ type: 'frame', paddles, ball, score, rally, rounds, winner }));
       }
     };
 
-    if (mode === 'online' && channelRef.current) {
-      channelRef.current.onmessage = handleMessage;
-    }
+    if (channel) channel.onmessage = (event) => {
+      if (typeof event.data !== 'string' || event.data.length > 2048) return;
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (!guest && msg?.type === 'input') {
+        remoteKeys.up = msg.up === true;
+        remoteKeys.down = msg.down === true;
+        remoteKeys.touchY = Number.isFinite(msg.touchY) ? msg.touchY : null;
+      }
+      if (guest && msg?.type === 'frame') {
+        const { paddles, ball, score, rally, rounds: games } = msg;
+        if (![paddles?.left?.y, paddles?.right?.y, ball?.x, ball?.y, score?.left, score?.right,
+            rally, games?.player, games?.opponent].every(Number.isFinite)) return;
+        const state = engineStateRef.current;
+        if (state.score.left !== score.left || state.score.right !== score.right) {
+          setScores({ player: score.left, opponent: score.right });
+        }
+        if (games.player !== rounds.player || games.opponent !== rounds.opponent) {
+          rounds = games;
+          setMatch(rounds);
+        }
+        if (state.rally !== rally) setRally(rally);
+        setMatchWinner(['Player', 'Opponent'].includes(msg.winner) ? msg.winner : null);
+        Object.assign(state, { ball, paddles, score, rally });
+        draw();
+      }
+    };
 
-    resetEngine(engineStateRef.current, undefined, config);
     saveState();
-    lastTime = performance.now();
-    loop();
-
+    draw();
     return () => {
-      cancelAnimationFrame(animationId);
+      stepRef.current = null;
+      if (channel) channel.onmessage = null;
       rewindRef.current = null;
       if (motionQuery.removeEventListener) {
         motionQuery.removeEventListener('change', handleMotionChange);
@@ -462,7 +474,7 @@ const PongInner = ({ windowMeta }) => {
     difficulty,
     mode,
     connected,
-    matchWinner,
+    guest,
     controls,
     canvasRef,
     playSound,
@@ -471,11 +483,17 @@ const PongInner = ({ windowMeta }) => {
   ]);
 
   useEffect(() => {
+    if (!matchHistory.length) return;
+    try { localStorage.setItem('pongHistory', JSON.stringify(matchHistory)); } catch {}
+  }, [matchHistory]);
+
+  useEffect(() => {
     if (mode !== 'practice') return undefined;
     const handleRewind = (e) => {
       if (!shouldHandleGameKey(e, { isFocused: windowMeta?.isFocused ?? true })) return;
       if (e.repeat) return;
       if (e.key.toLowerCase() !== 'r') return;
+      consumeGameKey(e);
       rewindRef.current?.(2);
     };
     window.addEventListener('keydown', handleRewind);
@@ -489,78 +507,112 @@ const PongInner = ({ windowMeta }) => {
   }, []);
 
   // --- WebRTC helpers ---
-  const createConnection = useCallback(async () => {
-    const pc = new RTCPeerConnection();
-    const channel = pc.createDataChannel('pong');
-    channel.onopen = () => setConnected(true);
-    // handle messages early to avoid missing any before effect runs
-    channel.onmessage = (e) => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg && msg.type === 'input') {
-          // no-op here, the effect will set the definitive handler
-        }
-      } catch {}
-    };
-    channelRef.current = channel;
-    peerRef.current = pc;
-
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    pc.onicecandidate = (e) => {
-      if (!e.candidate) setOfferSDP(JSON.stringify(pc.localDescription));
-    };
+  const disconnect = useCallback(() => {
+    const channel = channelRef.current;
+    const peer = peerRef.current;
+    channelRef.current = null;
+    peerRef.current = null;
+    if (channel) {
+      channel.onmessage = channel.onopen = channel.onclose = null;
+      channel.close();
+    }
+    peer?.close();
   }, []);
 
-  const acceptAnswer = useCallback(async () => {
-    const pc = peerRef.current;
-    if (!pc) return;
-    try {
-      const desc = JSON.parse(answerSDP);
-      await pc.setRemoteDescription(desc);
-    } catch {
-      // ignore invalid SDP
-    }
-  }, [answerSDP]);
+  useEffect(() => {
+    setConnected(false);
+    setLocalSDP('');
+    setRemoteSDP('');
+    setHosting(false);
+    setNetworkNotice('');
+    return disconnect;
+  }, [mode, disconnect]);
 
-  const joinConnection = useCallback(async () => {
-    const pc = new RTCPeerConnection();
-    pc.ondatachannel = (e) => {
-      const channel = e.channel;
-      channel.onopen = () => setConnected(true);
-      // set handler so we do not miss early messages
-      channel.onmessage = (evt) => {
-        try {
-          const msg = JSON.parse(evt.data);
-          if (msg && msg.type === 'input') {
-            // no-op, effect will overwrite handler
-          }
-        } catch {}
-      };
-      channelRef.current = channel;
-    };
-    peerRef.current = pc;
-    try {
-      const desc = JSON.parse(offerSDP);
-      await pc.setRemoteDescription(desc);
-    } catch {
-      // ignore invalid SDP
+  const connect = async (host) => {
+    if (typeof RTCPeerConnection === 'undefined') {
+      setNetworkNotice('WebRTC is unavailable. Use 2 Players to play locally.');
       return;
     }
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    pc.onicecandidate = (e) => {
-      if (!e.candidate) setAnswerSDP(JSON.stringify(pc.localDescription));
-    };
-  }, [offerSDP]);
+    let offer;
+    if (!host) {
+      try { offer = JSON.parse(remoteSDP); } catch {}
+      if (offer?.type !== 'offer' || typeof offer.sdp !== 'string') {
+        setNetworkNotice('Paste a valid offer from the host.');
+        return;
+      }
+    }
+    disconnect();
+    setHosting(host);
+    setLocalSDP('');
+    setNetworkNotice('Preparing a local connection…');
+    let peer;
+    try {
+      peer = new RTCPeerConnection();
+      peerRef.current = peer;
+      const attach = (channel) => {
+        channelRef.current = channel;
+        channel.onopen = () => {
+          if (peerRef.current !== peer) return;
+          setNetworkNotice('');
+          setConnected(true);
+        };
+        channel.onclose = () => {
+          if (peerRef.current !== peer) return;
+          disconnect();
+          setConnected(false);
+          setHosting(false);
+          setLocalSDP('');
+          setRemoteSDP('');
+          setNetworkNotice('Connection closed. Create or join a new match.');
+        };
+      };
+      peer.onicecandidate = (event) => {
+        if (event.candidate || peerRef.current !== peer) return;
+        setLocalSDP(JSON.stringify(peer.localDescription));
+        setNetworkNotice(host ? 'Share the offer and paste the answer here.' : 'Send the generated answer to the host.');
+      };
+      if (host) {
+        attach(peer.createDataChannel('pong'));
+        await peer.setLocalDescription(await peer.createOffer());
+      } else {
+        peer.ondatachannel = (event) => attach(event.channel);
+        await peer.setRemoteDescription(offer);
+        await peer.setLocalDescription(await peer.createAnswer());
+      }
+    } catch {
+      if (peer && peerRef.current !== peer) return;
+      disconnect();
+      setHosting(false);
+      setNetworkNotice('Connection failed. Check the offer and try again.');
+    }
+  };
+
+  const acceptAnswer = async () => {
+    const peer = peerRef.current;
+    try {
+      const answer = JSON.parse(remoteSDP);
+      if (!peer || answer?.type !== 'answer' || typeof answer.sdp !== 'string') throw new Error();
+      await peer.setRemoteDescription(answer);
+      setNetworkNotice('Waiting for the other player…');
+    } catch {
+      setNetworkNotice('Paste a valid answer from the joining player.');
+    }
+  };
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center bg-ub-cool-grey text-white">
-      <canvas
-        ref={canvasRef}
-        className="bg-black w-full h-full touch-none"
-        aria-label="Pong game board"
-      />
+    <div className="flex h-full w-full min-w-0 flex-col items-center overflow-auto bg-ub-cool-grey p-2 text-sm text-white">
+      <div className="flex min-h-40 w-full flex-1 items-center justify-center overflow-hidden rounded border border-slate-700 bg-black">
+        <canvas
+          ref={canvasRef}
+          className="touch-none bg-black"
+          aria-label="Pong game board"
+        />
+      </div>
+      <div className="mt-1 text-center text-xs text-slate-300">
+        {mode === 'local' ? 'P1: arrows · P2: W/S · Touch each half to play' :
+          guest ? 'Right paddle: arrows or touch · Host controls pause and reset' :
+          'Left paddle: arrows, stick or touch'}
+      </div>
       {mode === 'practice' ? (
         <div className="mt-2 font-mono text-center" aria-live="polite" role="status">
           Rally: {rally} (Best: {highScore})
@@ -568,7 +620,7 @@ const PongInner = ({ windowMeta }) => {
       ) : (
         <>
           <div className="mt-2 font-mono text-center" aria-live="polite" role="status">
-            {mode === 'local'
+            {mode === 'local' || mode === 'online'
               ? `P1: ${scores.player} | P2: ${scores.opponent}`
               : `Player: ${scores.player} | Opponent: ${scores.opponent}`}
           </div>
@@ -581,7 +633,7 @@ const PongInner = ({ windowMeta }) => {
       )}
 
       {mode === 'practice' ? (
-        <div className="mt-2 flex items-center space-x-2">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
           <label>Speed: {speedMultiplier.toFixed(1)}x</label>
           <input
             type="range"
@@ -594,7 +646,7 @@ const PongInner = ({ windowMeta }) => {
           />
         </div>
       ) : mode === 'cpu' ? (
-        <div className="mt-2 flex items-center space-x-2">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
           <label>AI Difficulty: {difficulty}</label>
           <select
             value={difficulty}
@@ -609,28 +661,32 @@ const PongInner = ({ windowMeta }) => {
         </div>
       ) : null}
 
-      <div className="mt-2 space-x-2">
+      <div className="mt-2 flex flex-wrap justify-center gap-2">
         <button
-          className="px-2 py-1 bg-gray-700 rounded"
-          onClick={() => setMode('cpu')}
+          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
+          aria-pressed={mode === 'cpu'}
+          onClick={() => { setMode('cpu'); setPaused(false); }}
         >
           vs CPU
         </button>
         <button
-          className="px-2 py-1 bg-gray-700 rounded"
-          onClick={() => setMode('local')}
+          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
+          aria-pressed={mode === 'local'}
+          onClick={() => { setMode('local'); setPaused(false); }}
         >
           2 Players
         </button>
         <button
-          className="px-2 py-1 bg-gray-700 rounded"
-          onClick={() => setMode('online')}
+          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
+          aria-pressed={mode === 'online'}
+          onClick={() => { setMode('online'); setPaused(false); }}
         >
           Online
         </button>
         <button
-          className="px-2 py-1 bg-gray-700 rounded"
-          onClick={() => setMode('practice')}
+          className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
+          aria-pressed={mode === 'practice'}
+          onClick={() => { setMode('practice'); setPaused(false); }}
         >
           Practice
         </button>
@@ -639,38 +695,40 @@ const PongInner = ({ windowMeta }) => {
       {mode === 'online' && !connected && (
         <div className="mt-2 flex flex-col items-center space-y-2 w-full px-4">
           <button
-            className="px-2 py-1 bg-gray-700 rounded"
-            onClick={createConnection}
+            className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
+            onClick={() => connect(true)}
           >
             Create
           </button>
-          {offerSDP && (
+          {networkNotice && <p role="alert" className="text-xs text-amber-200">{networkNotice}</p>}
+          {localSDP && (
             <textarea
               className="w-full text-black"
-              value={offerSDP}
+              value={localSDP}
               readOnly
-              aria-label="Generated offer SDP"
+              aria-label={hosting ? 'Generated offer SDP' : 'Generated answer SDP'}
             />
           )}
           <textarea
             className="w-full text-black"
-            placeholder="Paste remote SDP"
-            value={answerSDP}
-            onChange={(e) => setAnswerSDP(e.target.value)}
+            placeholder={hosting ? 'Paste answer' : 'Paste offer'}
+            value={remoteSDP}
+            onChange={(e) => setRemoteSDP(e.target.value)}
             aria-label="Remote SDP"
           />
           <button
-            className="px-2 py-1 bg-gray-700 rounded"
-            onClick={offerSDP ? acceptAnswer : joinConnection}
+            className="px-2 py-1 bg-gray-700 rounded aria-pressed:bg-blue-700"
+            onClick={hosting ? acceptAnswer : () => connect(false)}
           >
-            {offerSDP ? 'Set Answer' : 'Join'}
+            {hosting ? 'Set Answer' : 'Join'}
           </button>
         </div>
       )}
 
-      <div className="mt-2 space-x-2">
+      <div className="mt-2 flex flex-wrap justify-center gap-2">
         <button
           className="px-4 py-1 bg-gray-700 hover:bg-gray-600 rounded"
+          disabled={guest || !!matchWinner}
           onClick={() => setPaused((p) => !p)}
         >
           {paused ? 'Resume' : 'Pause'}
@@ -683,6 +741,7 @@ const PongInner = ({ windowMeta }) => {
         </button>
         <button
           className="px-4 py-1 bg-gray-700 hover:bg-gray-600 rounded"
+          disabled={guest}
           onClick={reset}
         >
           Reset

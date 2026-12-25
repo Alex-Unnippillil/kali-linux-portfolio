@@ -316,6 +316,7 @@ export function step(
   config: PongConfig = DEFAULT_CONFIG,
 ): EventType[] {
   const events: EventType[] = [];
+  if (!Number.isFinite(dt) || dt <= 0) return events;
   const practiceMultiplier = state.mode === 'practice' ? config.PRACTICE_SPEED_MULTIPLIER : 1;
   const effectiveMax = config.MAX_BALL_SPEED * practiceMultiplier;
 
@@ -340,6 +341,7 @@ export function step(
   }
 
   // Move ball
+  const previousX = state.ball.x;
   state.ball.x += state.ball.vx * dt;
   state.ball.y += state.ball.vy * dt;
 
@@ -377,8 +379,10 @@ export function step(
     const withinY =
       state.ball.y + config.BALL_SIZE > paddleY &&
       state.ball.y - config.BALL_SIZE < paddleY + config.PADDLE_HEIGHT;
-    const hittingLeft = paddle === 'left' && state.ball.vx < 0 && state.ball.x - config.BALL_SIZE < paddleX + config.PADDLE_WIDTH;
-    const hittingRight = paddle === 'right' && state.ball.vx > 0 && state.ball.x + config.BALL_SIZE > paddleX;
+    const hittingLeft = paddle === 'left' && state.ball.vx < 0 &&
+      previousX >= paddleX + config.PADDLE_WIDTH && state.ball.x - config.BALL_SIZE < paddleX + config.PADDLE_WIDTH;
+    const hittingRight = paddle === 'right' && state.ball.vx > 0 &&
+      previousX <= paddleX && state.ball.x + config.BALL_SIZE > paddleX;
 
     if (withinY && (hittingLeft || hittingRight)) {
       state.ball.x =

@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test';
+
+test('practice, rewind, mute, pause and local multiplayer', async ({ page }) => {
+  await page.goto('/?app=pong');
+  const game = page.locator('#pong .windowMainScreen');
+  const button = (name: string) => game.getByRole('button', { name, exact: true });
+  await button('Practice').click();
+  const rewind = button('Rewind 2 seconds');
+  await expect(rewind).toBeEnabled({ timeout: 12000 });
+  await button('Pause').click();
+  await button('Sound: On').click();
+  await expect(button('Sound: Off')).toBeVisible();
+  await expect(rewind).toBeEnabled();
+  await button('Reset').click();
+  await expect(rewind).toBeDisabled();
+  await expect(button('Pause')).toBeVisible();
+  await button('2 Players').click();
+  await expect(game.getByRole('status')).toHaveText('P1: 0 | P2: 0');
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.down('s');
+  await page.keyboard.up('ArrowUp');
+  await page.keyboard.up('s');
+  await button('Online').click();
+  await game.getByLabel('Remote SDP').fill('bad offer');
+  await button('Join').click();
+  await expect(game.getByRole('alert')).toContainText(/valid offer|WebRTC is unavailable/);
+  await button('vs CPU').click();
+  await game.getByLabel('AI difficulty').selectOption('hard');
+  await expect(game.getByLabel('AI difficulty')).toHaveValue('hard');
+});
