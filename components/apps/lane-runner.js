@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import useCanvasResize from '../../hooks/useCanvasResize';
 import usePersistentState from '../../hooks/usePersistentState';
 import useGameHaptics from '../../hooks/useGameHaptics';
@@ -107,7 +108,19 @@ export function parseLaneSettings(text) {
 export const advanceLaneSpeed = (lane, speed, acceleration, dt) =>
   Math.min(560 + lane * 20, speed + acceleration * dt);
 
+// A tap selects the visible lane, whereas a swipe always travels one lane.
+// Ignore interrupted, tiny diagonal drags and vertical scrolling gestures.
+export const laneAfterGesture = (lane, dx, dy, tapFraction) => {
+  const distance = Math.abs(dx);
+  if (distance <= 8 && Math.abs(dy) <= 8 && tapFraction >= 0 && tapFraction < 1) {
+    return Math.floor(tapFraction * LANES);
+  }
+  if (distance < 24 || distance < Math.abs(dy)) return lane;
+  return clamp(lane + Math.sign(dx), 0, LANES - 1);
+};
+
 const LaneRunner = ({ windowMeta } = {}) => {
+  const reducedMotion = usePrefersReducedMotion();
   const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useCanvasResize(WIDTH, HEIGHT);
   const { danger, gameOver: hGameOver } = useGameHaptics();
@@ -203,8 +216,6 @@ const LaneRunner = ({ windowMeta } = {}) => {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    canvas.style.imageRendering = 'pixelated';
     ctxRef.current = ctx;
   }, [canvasRef]);
 
@@ -246,7 +257,6 @@ const LaneRunner = ({ windowMeta } = {}) => {
 
   // Keyboard controls
   useEffect(() => {
-    if (control !== 'keys') return;
     const onKeyDown = (e) => {
       if (paused || gameOver || e.repeat || !shouldHandleGameKey(e, { isFocused })) return;
       const key = e.key;
@@ -257,47 +267,45 @@ const LaneRunner = ({ windowMeta } = {}) => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [control, mapping.left, mapping.right, paused, gameOver, isFocused]);
+  }, [mapping.left, mapping.right, paused, gameOver, isFocused]);
 
   // Touch/swipe controls (works for mouse too).
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (control !== 'touch' && control !== 'keys') return;
+    if (!isFocused || paused || gameOver) return;
 
     const onPointerDown = (e) => {
-      if (paused || gameOver) return;
+      if (!e.isPrimary || e.button !== 0) return;
       e.preventDefault();
       if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
-      swipeStartRef.current = { x: e.clientX, y: e.clientY, t: performance.now() };
+      swipeStartRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
     };
 
+    const cancelGesture = () => { swipeStartRef.current = null; };
     const onPointerUp = (e) => {
-      if (paused || gameOver) return;
-      e.preventDefault();
       const start = swipeStartRef.current;
-      swipeStartRef.current = null;
-      if (!start) return;
-      const dx = e.clientX - start.x;
-      const dy = e.clientY - start.y;
-      const adx = Math.abs(dx);
-      const ady = Math.abs(dy);
-      if (adx < 24 || adx < ady) return;
-      if (dx < 0) laneRef.current = Math.max(0, laneRef.current - 1);
-      if (dx > 0) laneRef.current = Math.min(LANES - 1, laneRef.current + 1);
+      if (start?.id !== e.pointerId) return;
+      cancelGesture();
+      const rect = canvas.getBoundingClientRect();
+      laneRef.current = laneAfterGesture(
+        laneRef.current, e.clientX - start.x, e.clientY - start.y,
+        (e.clientX - rect.left) / rect.width,
+      );
     };
 
     canvas.style.touchAction = 'none';
     canvas.style.userSelect = 'none';
     canvas.addEventListener('pointerdown', onPointerDown, { passive: false });
     canvas.addEventListener('pointerup', onPointerUp, { passive: false });
-    canvas.addEventListener('pointercancel', onPointerUp, { passive: false });
+    canvas.addEventListener('pointercancel', cancelGesture, { passive: false });
     return () => {
+      cancelGesture();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('pointercancel', cancelGesture);
     };
-  }, [canvasRef, control, paused, gameOver]);
+  }, [canvasRef, isFocused, paused, gameOver]);
 
   // Device orientation controls
   useEffect(() => {
@@ -322,99 +330,113 @@ const LaneRunner = ({ windowMeta } = {}) => {
     const hitFlash = hitFlashRef.current;
     const roadOffset = roadOffsetRef.current;
 
-    // Background
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = '#070a10';
+    const offset = reducedMotion ? 0 : roadOffset % 48;
+    const track = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    track.addColorStop(0, '#081934');
+    track.addColorStop(0.6, '#161532');
+    track.addColorStop(1, '#28113f');
+    ctx.fillStyle = track;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    // Road
-    ctx.fillStyle = '#0b0f18';
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(0.5, 0.5, WIDTH - 1, HEIGHT - 1);
+    // A lit rail marks the current lane even while invulnerable.
+    for (let i = 0; i < LANES; i++) {
+      const x = i * LANE_WIDTH;
+      ctx.fillStyle = i === lane ? '#1ad7ef19' : '#00000014';
+      ctx.fillRect(x + 2, 0, 96, HEIGHT);
+      ctx.fillStyle = '#a384ff40';
+      ctx.fillRect(x, 0, 2, HEIGHT);
+      for (let y = offset - 48; y < HEIGHT; y += 48) {
+        ctx.fillStyle = '#a384ff24';
+        ctx.fillRect(x, y, LANE_WIDTH, 1);
+        ctx.fillStyle = i === lane ? '#4fdaf0' : '#9070d6';
+        ctx.fillRect(x + 1, y, 3, 11);
+        ctx.fillRect(x + 96, y, 3, 11);
+      }
+    }
 
-    // Lane dividers (dashed)
+    for (const o of obstacles) {
+      const x = o.lane * LANE_WIDTH + 10;
+      ctx.fillStyle = '#710f34';
+      ctx.fillRect(x, o.y, 80, OBSTACLE_HEIGHT);
+      ctx.fillStyle = '#ff4b66';
+      ctx.fillRect(x + 2, o.y + 2, 76, 16);
+      ctx.fillStyle = '#ffbfaf';
+      ctx.fillRect(x + 3, o.y + 1, 74, 2);
+      for (let j = 0; j < 5; j++) {
+        const stripe = x + 4 + j * 14;
+        ctx.beginPath();
+        ctx.moveTo(stripe, o.y + 17);
+        ctx.lineTo(stripe + 6, o.y + 5);
+        ctx.lineTo(stripe + 12, o.y + 5);
+        ctx.lineTo(stripe + 6, o.y + 17);
+        ctx.fillStyle = '#531434';
+        ctx.fill();
+      }
+    }
+
+    for (const p of pickupsRef.current) {
+      const x = (p.lane + 0.5) * LANE_WIDTH;
+      ctx.fillStyle = '#1dcb87';
+      ctx.fillRect(x - 22, p.y, 44, PICKUP_SIZE);
+      ctx.fillStyle = '#adffd8';
+      ctx.fillRect(x - 22, p.y, 44, 2);
+      ctx.fillStyle = '#071f23';
+      ctx.fillRect(x - 2, p.y + 3, 4, 11);
+      ctx.fillRect(x - 6, p.y + 7, 12, 3);
+    }
+
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.setLineDash([10, 10]);
-    ctx.lineDashOffset = -(roadOffset % 20);
-    for (let i = 1; i < LANES; i += 1) {
+    ctx.translate((lane + 0.5) * LANE_WIDTH, PLAYER_Y_TOP);
+    const exhaust = ctx.createLinearGradient(0, 16, 0, 48);
+    exhaust.addColorStop(0, '#5cffff');
+    exhaust.addColorStop(1, '#8b56ff00');
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.fillStyle = exhaust;
+      ctx.fillRect(19, 17, 10, 32);
+      ctx.fillStyle = '#1db5e0';
       ctx.beginPath();
-      ctx.moveTo(i * LANE_WIDTH, 0);
-      ctx.lineTo(i * LANE_WIDTH, HEIGHT);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(39, 14);
+      ctx.lineTo(36, 22);
+      ctx.lineTo(0, 16);
+      ctx.fill();
+      ctx.fillStyle = '#a9f9ff';
+      ctx.fillRect(19, 14, 11, 4);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#e5ffff';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(12, 21);
+    ctx.lineTo(0, 17);
+    ctx.lineTo(-12, 21);
+    ctx.fill();
+    ctx.fillStyle = '#0e3167';
+    ctx.fillRect(-3, 8, 6, 6);
+    if (invuln > 0) {
+      ctx.strokeStyle = '#a3fffa';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 11, 44, 22, 0, 0, 2 * Math.PI);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Obstacles
-    for (const o of obstacles) {
-      const x = o.lane * LANE_WIDTH + 10;
-      const w = LANE_WIDTH - 20;
-      ctx.save();
-      ctx.fillStyle = '#ef4444';
-      ctx.shadowColor = 'rgba(239,68,68,0.6)';
-      ctx.shadowBlur = 8;
-      ctx.fillRect(x, o.y, w, OBSTACLE_HEIGHT);
-      ctx.restore();
-    }
-
-    // Pickups
-    for (const p of pickupsRef.current) {
-      const x = p.lane * LANE_WIDTH + 14;
-      const w = LANE_WIDTH - 28;
-      ctx.save();
-      ctx.fillStyle = '#22c55e';
-      ctx.shadowColor = 'rgba(34,197,94,0.6)';
-      ctx.shadowBlur = 8;
-      ctx.fillRect(x, p.y, w, PICKUP_SIZE);
-      ctx.restore();
-    }
-
-    // Player
-    const px = lane * LANE_WIDTH + 10;
-    const pw = LANE_WIDTH - 20;
-    const shouldBlink = invuln > 0 && Math.floor(invuln * 12) % 2 === 0;
-    if (!shouldBlink) {
-      ctx.save();
-      ctx.fillStyle = '#22d3ee';
-      ctx.shadowColor = 'rgba(34,211,238,0.65)';
-      ctx.shadowBlur = 10;
-      ctx.fillRect(px, PLAYER_Y_TOP, pw, PLAYER_HEIGHT);
-      ctx.restore();
-    }
-
-    // Hit flash
-    if (hitFlash > 0) {
-      ctx.save();
-      ctx.globalAlpha = clamp(hitFlash, 0, 1);
-      ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    if (hitFlash > 0 && !reducedMotion) {
+      ctx.fillStyle = `rgba(252,76,125,${0.17 * hitFlash})`;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      ctx.restore();
     }
-
-    // Tiny lane speed readout
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.font =
-      '11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
-    for (let i = 0; i < LANES; i += 1) {
-      const tx = i * LANE_WIDTH + 6;
-      ctx.fillText(`${Math.round(speeds[i])}`, tx, 14);
+    ctx.font = 'bold 13px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < LANES; i++) {
+      ctx.fillStyle = '#061024e6';
+      ctx.fillRect(i * LANE_WIDTH + 30, 0, 40, 21);
+      ctx.fillStyle = i === lane ? '#82f6ff' : '#d3c6ff';
+      ctx.fillText(String(Math.round(speeds[i])), i * LANE_WIDTH + 50, 15);
     }
-
-    // Game over text
-    if (gameOver) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = '#fff';
-      ctx.font = '20px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial';
-      ctx.fillText('Game Over', WIDTH / 2 - 55, HEIGHT / 2 - 10);
-      ctx.font = '12px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial';
-      ctx.fillText('Press R to restart', WIDTH / 2 - 55, HEIGHT / 2 + 14);
-      ctx.restore();
-    }
-  }, [gameOver]);
+  }, [reducedMotion]);
 
   const getAvailableLanes = useCallback((obstacles, minDistance) => {
     const lanes = [];
@@ -820,13 +842,13 @@ const LaneRunner = ({ windowMeta } = {}) => {
       highScore={highScore}
       lives={hud.lives}
       stage={stageText}
-      hint="Arrow keys or swipe to change lanes"
+      hint="Tap a lane, swipe or use the arrow keys"
       badge={difficulty}
       gameOver={gameOver}
       onRestart={resetGame}
       settingsPanel={settings}
     >
-      <div className="flex h-full min-h-48 w-full flex-col items-center bg-black">
+      <div className="relative flex h-full min-h-48 w-full flex-col items-center bg-gradient-to-b from-slate-950 to-indigo-950">
         <div className="flex min-h-0 w-full flex-1 items-center justify-center">
           <canvas
             ref={canvasRef}
@@ -834,6 +856,13 @@ const LaneRunner = ({ windowMeta } = {}) => {
             aria-label="Lane Runner game canvas"
           />
         </div>
+        {gameOver && (
+          <div role="status" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/80 text-center">
+            <strong className="text-xl">Game over</strong>
+            <span className="text-sm text-cyan-200">Score {hud.score} · Best {highScore}</span>
+            <button type="button" onClick={resetGame} className="rounded-lg bg-cyan-300 px-5 py-2 font-bold text-slate-950 hover:bg-cyan-200">Play again</button>
+          </div>
+        )}
         {control === 'touch' && (
           <div className="shrink-0 py-1">
             <VirtualPad

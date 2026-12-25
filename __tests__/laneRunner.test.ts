@@ -4,10 +4,20 @@ import {
   detectCollision,
   updateScore,
   canUseTilt,
+  laneAfterGesture,
   CURVE_PRESETS,
 } from '../components/apps/lane-runner';
 
 describe('lane runner', () => {
+  test('taps pick a lane, swipes move one lane and vertical drags are ignored', () => {
+    expect(laneAfterGesture(0, 4, -5, 0.85)).toBe(2);
+    expect(laneAfterGesture(0, 66, 2, 0.85)).toBe(1);
+    expect(laneAfterGesture(1, -120, 3, 0.1)).toBe(0);
+    expect(laneAfterGesture(0, -32, 1, -0.1)).toBe(0);
+    expect(laneAfterGesture(1, -26, -41, 0.1)).toBe(1);
+    expect(laneAfterGesture(1, 5, 4, -0.1)).toBe(1);
+  });
+
   test('collision ends run', () => {
     const playerLane = 1;
     const obstacles = [{ lane: 1, y: 460 }];

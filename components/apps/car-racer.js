@@ -17,10 +17,6 @@ const OBSTACLE_HEIGHT = 40;
 const SPEED = 200; // pixels per second
 const SPAWN_TIME = 1; // seconds between obstacles
 const BOOST_DURATION = 2; // boost length in seconds
-const NEAR_INTERVAL = 0.3;
-const FAR_INTERVAL = 0.5;
-const BG_NEAR_INTERVAL = 0.5;
-const BG_FAR_INTERVAL = 1;
 const DRIFT_WINDOW = 1;
 const DRIFT_SCORE = 50;
 
@@ -57,10 +53,9 @@ const readStorage = (key, fallback) => {
 function attachRenderer(host) {
   const createCanvas = () => {
     const element = document.createElement('canvas');
-    element.width = WIDTH;
-    element.height = HEIGHT;
+    element.width = WIDTH * 2;
+    element.height = HEIGHT * 2;
     element.className = 'h-full w-full object-contain';
-    element.style.imageRendering = 'pixelated';
     element.setAttribute('aria-label', 'Three-lane race track');
     host.replaceChildren(element);
     return element;
@@ -107,7 +102,7 @@ function attachRenderer(host) {
   };
 }
 
-const buttonStyle = 'min-h-9 rounded-md border border-slate-600 bg-slate-800 px-2 text-sm enabled:hover:bg-slate-700 focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50';
+const buttonStyle = 'min-h-10 min-w-10 rounded-md border border-slate-600 bg-slate-800 px-2 text-sm enabled:hover:bg-slate-700 focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50';
 
 const CarRacer = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
@@ -130,8 +125,6 @@ const CarRacer = ({ windowMeta } = {}) => {
   const audioCtxRef = useRef(null);
   const obstaclesRef = useRef([]);
   const car = useRef({ lane: 1, y: HEIGHT - CAR_HEIGHT - 10, height: CAR_HEIGHT });
-  const roadsideRef = useRef({ near: [], far: [] });
-  const backgroundRef = useRef({ near: [], far: [] });
   const boostRef = useRef(0);
   const ghostDataRef = useRef([]);
   const ghostRunRef = useRef([]);
@@ -192,6 +185,16 @@ const CarRacer = ({ windowMeta } = {}) => {
     };
   }, [isFocused]);
 
+  useEffect(() => {
+    if (phase !== 'menu') return;
+    rendererRef.current.draw({
+      car: { lane: 1, y: 317, height: CAR_HEIGHT },
+      carColor: currentSkin.color,
+      offset: 8,
+      obstacles: [],
+    });
+  }, [currentSkin.color, phase]);
+
   const finishRace = () => {
     const points = Math.floor(scoreRef.current);
     if (points > highScore) {
@@ -220,11 +223,9 @@ const CarRacer = ({ windowMeta } = {}) => {
     crashed.current = false;
     obstaclesRef.current = [];
     car.current.lane = 1;
-    roadsideRef.current = { near: [], far: [] };
-    backgroundRef.current = { near: [], far: [] };
     scoreRef.current = 0;
     elapsed.current = 0;
-    timers.current = { spawn: 0, near: 0, far: 0, bgNear: 0, bgFar: 0, offset: 0 };
+    timers.current = { spawn: 0, offset: 0 };
     boostRef.current = 0;
     drift.current = { time: 0, count: 0 };
     ghostRunRef.current = [{ t: 0, lane: 1 }];
@@ -274,7 +275,13 @@ const CarRacer = ({ windowMeta } = {}) => {
   useEffect(() => {
     const handle = (event) => {
       if (!shouldHandleGameKey(event, { isFocused }) || event.repeat) return;
-      if (phase !== 'running' && phase !== 'paused') return;
+      if (phase === 'menu' || phase === 'crashed') {
+        if (event.key === 'Enter' || event.key === ' ') {
+          consumeGameKey(event);
+          resetGame();
+        }
+        return;
+      }
       const key = event.key.toLowerCase();
       if (key === ' ' || key === 'p') togglePause();
       else if (key === 'arrowleft' || key === 'a') steer(-1);
@@ -306,23 +313,6 @@ const CarRacer = ({ windowMeta } = {}) => {
     for (const obstacle of obstaclesRef.current) obstacle.y += distance;
     obstaclesRef.current = obstaclesRef.current.filter((o) => o.y < HEIGHT);
 
-    if (!reducedMotion) {
-      const scroll = (objects, key, interval, rate, startY, stars = false) => {
-        state[key] += dt;
-        if (state[key] >= interval) {
-          state[key] -= interval;
-          objects.push({ x: stars ? Math.random() * WIDTH : 0, y: startY });
-        }
-        for (const object of objects) object.y += distance * rate;
-        return objects.filter((object) => object.y < HEIGHT);
-      };
-      const roadside = roadsideRef.current;
-      roadside.near = scroll(roadside.near, 'near', NEAR_INTERVAL, 1.2, -30);
-      roadside.far = scroll(roadside.far, 'far', FAR_INTERVAL, 0.5, -20);
-      const background = backgroundRef.current;
-      background.near = scroll(background.near, 'bgNear', BG_NEAR_INTERVAL, 0.3, -10, true);
-      background.far = scroll(background.far, 'bgFar', BG_FAR_INTERVAL, 0.15, -10, true);
-    }
     const ghost = ghostDataRef.current;
     while (ghost[ghostIndex.current]?.t <= elapsed.current) {
       ghostLane.current = ghost[ghostIndex.current++].lane;
@@ -346,14 +336,9 @@ const CarRacer = ({ windowMeta } = {}) => {
       car: car.current,
       carColor: currentSkin.color,
       obstacles: obstaclesRef.current,
-      roadside: reducedMotion ? null : {
-        near: roadsideRef.current.near.map((r) => r.y),
-        far: roadsideRef.current.far.map((r) => r.y),
-      },
-      background: reducedMotion ? null : backgroundRef.current,
-      lineOffsetNear: state.offset % 40,
-      lineOffsetFar: state.offset / 2,
-      ghost: ghost.length ? { lane: ghostLane.current, y: car.current.y } : null,
+      offset: reducedMotion ? 0 : state.offset,
+      boost: boostRef.current > 0,
+      ghost: ghost.length ? { ...car.current, lane: ghostLane.current } : null,
     });
   }, running, 60);
 
@@ -370,32 +355,41 @@ const CarRacer = ({ windowMeta } = {}) => {
       <div className="h-1 shrink-0 bg-slate-700">
         <div className="h-full bg-green-500" style={{ width: speed / (SPEED * 2) * 100 + '%' }} />
       </div>
-      <div className="relative min-h-36 flex-1 bg-black">
-        <div ref={hostRef} className="absolute inset-0" />
+      <div className="relative min-h-60 flex-1 bg-gradient-to-r from-slate-950 via-slate-800 to-slate-950">
+        <div ref={hostRef} className="absolute inset-0 touch-none"
+          onPointerDown={(event) => {
+            if (event.button !== 0 || !event.isPrimary || !running) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            steer(event.clientX < rect.left + rect.width / 2 ? -1 : 1);
+          }}
+        />
         {phase === 'menu' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/80 text-center">
-            <div className="flex gap-4">
+          <div className="absolute inset-x-0 top-0 flex h-3/4 flex-col items-center justify-center gap-2 bg-gradient-to-b from-slate-950/90 via-slate-950/80 to-transparent text-center">
+            <h2 className="text-xl font-bold tracking-tight">Choose your ride</h2>
+            <div className="flex gap-3" role="group" aria-label="Paint color">
               {CAR_SKINS.map((s) => (
                 <button
                   key={s.key}
                   aria-label={s.label}
                   aria-pressed={currentSkin.key === s.key}
                   onClick={() => { setSkin(s.key); save('car_racer_skin', s.key); }}
-                  className="rounded border-2 border-transparent p-1 aria-pressed:border-cyan-300"
+                  className="rounded-xl border-2 border-transparent p-1 aria-pressed:border-cyan-300"
                 >
-                  <span className="block h-10 w-7 rounded" style={{ backgroundColor: s.color }} />
+                  <span className="block h-7 w-9 rounded-lg shadow-inner" style={{ backgroundColor: s.color }} />
                 </button>
               ))}
             </div>
-            <p className="text-xs text-slate-300">← → steer · ↑ boost · P pause</p>
-            <button className={buttonStyle} onClick={resetGame}>Start</button>
+            <p className="rounded bg-slate-950/90 px-2 py-1 text-xs text-slate-100">
+              Tap either side or use ← → to steer · ↑ boosts
+            </p>
+            <button className="rounded-lg bg-cyan-300 px-9 py-2 font-bold text-slate-950 hover:bg-cyan-200" onClick={resetGame}>Start</button>
           </div>
         )}
         {phase === 'crashed' && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75">
             <div className="text-2xl">Crash!</div>
             <div>Final score {score}</div>
-            <button className={buttonStyle} onClick={resetGame}>Restart</button>
+            <button className="rounded-lg bg-cyan-300 px-7 py-2 font-bold text-slate-950 hover:bg-cyan-200" onClick={resetGame}>Restart</button>
           </div>
         )}
         {phase === 'paused' && <div className="absolute inset-0 grid place-items-center bg-black/60">Paused</div>}
@@ -404,7 +398,7 @@ const CarRacer = ({ windowMeta } = {}) => {
         <div className="flex shrink-0 flex-wrap justify-center gap-1 p-2">
           <button className={buttonStyle} aria-label="Steer left" onClick={() => steer(-1)} disabled={!running}>←</button>
           <button className={buttonStyle} aria-label="Steer right" onClick={() => steer(1)} disabled={!running}>→</button>
-          <button className={buttonStyle} onClick={triggerBoost} disabled={!running || boost}>Boost</button>
+          <button className={buttonStyle + ' text-cyan-200'} onClick={triggerBoost} disabled={!running || boost}>Boost</button>
           <button className={buttonStyle} onClick={togglePause} disabled={phase === 'crashed'}>
             {phase === 'paused' ? 'Resume' : 'Pause'}
           </button>

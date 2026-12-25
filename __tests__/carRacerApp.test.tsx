@@ -12,6 +12,21 @@ afterEach(() => {
 
 const button = (name: string) => screen.getByRole('button', { name });
 
+test('starts on Enter and paints the selected car even before starting', () => {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  const shapes = jest.spyOn(ctx, 'fill');
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
+  render(<CarRacer />);
+  expect(shapes).toHaveBeenCalled();
+  shapes.mockClear();
+  fireEvent.click(button('Blue'));
+  expect(shapes).toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: 'Enter' });
+  expect(button('Steer left')).toBeEnabled();
+  fireEvent.click(button('Pause'));
+  expect(button('Steer left')).toBeDisabled();
+});
+
 test('ignores directions before starting, while paused, or in another window', () => {
   const { rerender } = render(<CarRacer />);
   fireEvent.keyDown(window, { key: 'ArrowLeft' });
