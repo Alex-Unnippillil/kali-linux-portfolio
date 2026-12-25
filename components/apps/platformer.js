@@ -71,7 +71,10 @@ function createInitialState(levelIndex) {
       respawnTimer: 0,
       coyoteTimer: 0,
       jumpBufferTimer: 0,
-      camera: { x: parsed.spawn.x, y: parsed.spawn.y },
+      camera: {
+        x: Math.max(cameraDefaults.deadZoneWidth * 1.5, parsed.spawn.x),
+        y: Math.min((parsed.height * TILE_SIZE) - cameraDefaults.deadZoneHeight * 1.5, parsed.spawn.y),
+      },
       shake: { time: 0, magnitude: 0 },
     },
   };
@@ -120,20 +123,23 @@ export default function PlatformerApp({ windowMeta } = {}) {
   const [lastRunSummary, setLastRunSummary] = useState(null);
   const [isNewPB, setIsNewPB] = useState(false);
 
-  const sessionRef = useRef(createInitialState(0));
+  const sessionRef = useRef(null);
+  if (!sessionRef.current) sessionRef.current = createInitialState(0);
 
   const resizeCanvas = useMemo(
     () =>
       () => {
         const canvas = canvasRef.current;
         if (!canvas) return;
-        const { level } = sessionRef.current.state;
         const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-        canvas.width = level.width * TILE_SIZE * dpr * RENDER_SCALE;
-        canvas.height = level.height * TILE_SIZE * dpr * RENDER_SCALE;
+        // The camera clamps against a logical 480 x 270 viewport. Using the
+        // entire level as the backing store left blank margins while scrolling.
+        canvas.width = cameraDefaults.deadZoneWidth * 3 * dpr * RENDER_SCALE;
+        canvas.height = cameraDefaults.deadZoneHeight * 3 * dpr * RENDER_SCALE;
         canvas.style.width = '100%';
         canvas.style.height = '100%';
         const ctx = canvas.getContext('2d');
+        if (!ctx) return;
         ctx.imageSmoothingEnabled = false;
         ctx.setTransform(dpr * RENDER_SCALE, 0, 0, dpr * RENDER_SCALE, 0, 0);
       },
@@ -292,7 +298,10 @@ export default function PlatformerApp({ windowMeta } = {}) {
     const currentLevel = sessionRef.current.levelIndex;
     const fresh = createInitialState(currentLevel);
     fresh.state.deaths = sessionRef.current.state.deaths;
+    pausedRef.current = false;
+    prevSnapshotRef.current = null;
     sessionRef.current = fresh;
+    setUi((prev) => ({ ...prev, paused: false, status: 'running', time: 0 }));
     levelIndexRef.current = currentLevel;
     lastStatusRef.current = fresh.state.status;
     setLastRunSummary(null);
@@ -303,10 +312,11 @@ export default function PlatformerApp({ windowMeta } = {}) {
   }, [resizeCanvas]);
 
   const nextLevel = useCallback(() => {
-    const nextIndex = Math.min(sessionRef.current.levelIndex + 1, LEVELS.length - 1);
+    const nextIndex = (sessionRef.current.levelIndex + 1) % LEVELS.length;
     const fresh = createInitialState(nextIndex);
-    fresh.state.deaths = sessionRef.current.state.deaths;
+    prevSnapshotRef.current = null;
     sessionRef.current = fresh;
+    setUi((prev) => ({ ...prev, paused: false, status: 'running', time: 0, deaths: 0 }));
     levelIndexRef.current = nextIndex;
     lastStatusRef.current = fresh.state.status;
     setLastRunSummary(null);
@@ -342,18 +352,27 @@ export default function PlatformerApp({ windowMeta } = {}) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    resizeCanvas();
-
-    const handleResize = () => resizeCanvas();
+    const handleResize = () => {
+      resizeCanvas();
+      const ctx = canvas.getContext('2d');
+      if (ctx) draw(ctx, 1);
+    };
+    handleResize();
+    const release = () => {
+      Object.assign(inputRef.current, { left: false, right: false, jumpPressed: false, jumpReleased: false, jumpHeld: false });
+      lastTimeRef.current = 0;
+    };
+    window.addEventListener('blur', release);
     window.addEventListener('resize', handleResize);
 
     const handleKeyDown = (e) => {
       if (!shouldHandleGameKey(e, { isFocused })) return;
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(e.code)) consumeGameKey(e);
       if (e.repeat) return;
+      if (pausedRef.current && !['KeyR', 'KeyP', 'Escape'].includes(e.code)) return;
       if (['KeyA', 'ArrowLeft'].includes(e.code)) inputRef.current.left = true;
       if (['KeyD', 'ArrowRight'].includes(e.code)) inputRef.current.right = true;
       if (['Space', 'KeyW', 'ArrowUp'].includes(e.code)) {
-        consumeGameKey(e);
         if (!inputRef.current.jumpHeld) inputRef.current.jumpPressed = true;
         inputRef.current.jumpHeld = true;
       }
@@ -368,7 +387,6 @@ export default function PlatformerApp({ windowMeta } = {}) {
     };
 
     const handleKeyUp = (e) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
       if (['KeyA', 'ArrowLeft'].includes(e.code)) inputRef.current.left = false;
       if (['KeyD', 'ArrowRight'].includes(e.code)) inputRef.current.right = false;
       if (['Space', 'KeyW', 'ArrowUp'].includes(e.code)) {
@@ -385,12 +403,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
     const frame = (time) => {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      if (pausedRef.current) {
-        lastTimeRef.current = time;
-        draw(ctx, 1);
-        requestRef.current = requestAnimationFrame(frame);
-        return;
-      }
+      if (pausedRef.current) return;
 
       if (!lastTimeRef.current) lastTimeRef.current = time;
       let delta = (time - lastTimeRef.current) / 1000;
@@ -402,7 +415,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
       const followLerp = reduceMotionRef.current ? 0.06 : 0.12;
       cameraDefaults.followLerp = followLerp;
 
-      while (accumulatorRef.current >= FIXED_DT) {
+      while (accumulatorRef.current + 1e-10 >= FIXED_DT) {
         prevSnapshotRef.current = snapshot(sessionRef.current.state);
         sessionRef.current.state = step(sessionRef.current.state, fixedInput, FIXED_DT);
         syncCompletion(sessionRef.current.state);
@@ -412,19 +425,26 @@ export default function PlatformerApp({ windowMeta } = {}) {
       }
 
       draw(ctx, accumulatorRef.current / FIXED_DT);
+      if (sessionRef.current.state.status === 'complete') {
+        uiUpdateRef.current = 0;
+        syncUi(time);
+        return;
+      }
       syncUi(time);
       requestRef.current = requestAnimationFrame(frame);
     };
 
-    requestRef.current = requestAnimationFrame(frame);
+    if (isFocused && !ui.paused && ui.status !== 'complete') requestRef.current = requestAnimationFrame(frame);
 
     return () => {
+      release();
+      window.removeEventListener('blur', release);
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('resize', handleResize);
     };
-  }, [draw, isFocused, resizeCanvas, restartLevel, snapshot, syncCompletion, syncUi, togglePause]);
+  }, [draw, isFocused, resizeCanvas, restartLevel, snapshot, syncCompletion, syncUi, togglePause, ui.paused, ui.status]);
 
   useEffect(() => {
     if (!isFocused && !pausedRef.current) {
@@ -441,7 +461,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
   }, [isFocused]);
 
   const handleJumpTap = () => {
-    if (pausedRef.current) return;
+    if (!isFocused || pausedRef.current) return;
     inputRef.current.jumpPressed = true;
     inputRef.current.jumpHeld = true;
   };
@@ -452,8 +472,8 @@ export default function PlatformerApp({ windowMeta } = {}) {
   };
 
   return (
-    <div className="relative w-full h-full flex flex-col bg-slate-950 text-slate-100">
-      <div className="flex items-center gap-3 px-3 py-2 text-xs bg-slate-900 border-b border-slate-800">
+    <div className="relative w-full h-full min-w-0 flex flex-col overflow-auto bg-slate-950 text-slate-100">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs bg-slate-900 border-b border-slate-800">
         <div className="font-semibold">{ui.level}</div>
         <div>Time: {formatTime(ui.time)}</div>
         <div>
@@ -462,7 +482,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
         <div>Deaths: {ui.deaths}</div>
         <div>PB: {pbForLevel ? formatMs(pbForLevel.bestTimeMs) : '--:--.---'}</div>
         <div>Status: {ui.status === 'complete' ? 'Complete' : ui.paused ? 'Paused' : 'Running'}</div>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           <button
             type="button"
             onClick={restartLevel}
@@ -483,19 +503,18 @@ export default function PlatformerApp({ windowMeta } = {}) {
               onClick={nextLevel}
               className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600"
             >
-              Next Level
+              {levelIndexRef.current === LEVELS.length - 1 ? 'Play Again' : 'Next Level'}
             </button>
           )}
         </div>
       </div>
-      <div className="flex-1 grid place-items-center p-2">
+      <div className="flex min-h-44 min-w-0 flex-1 items-center justify-center p-2">
         <div
-          className="relative w-full h-full max-w-5xl max-h-[70vh] bg-slate-900 border border-slate-800 rounded"
-          style={{ aspectRatio: `${sessionRef.current.state.level.width * TILE_SIZE} / ${sessionRef.current.state.level.height * TILE_SIZE}` }}
+          className="relative h-full w-full max-w-5xl overflow-hidden rounded border border-slate-800 bg-slate-900"
         >
           <canvas
             ref={canvasRef}
-            className="w-full h-full rounded select-none"
+            className="h-full w-full touch-none select-none rounded object-contain"
             style={{ imageRendering: 'pixelated' }}
             role="img"
             aria-label="Platformer playfield"
@@ -503,11 +522,11 @@ export default function PlatformerApp({ windowMeta } = {}) {
             onPointerUp={isTouch ? handleJumpRelease : undefined}
             onPointerCancel={isTouch ? handleJumpRelease : undefined}
           />
-          <div className="absolute bottom-2 left-2 text-[10px] text-slate-300 bg-slate-900/70 px-2 py-1 rounded">
+          <div className="pointer-events-none absolute bottom-1 left-1 max-w-full text-[10px] text-slate-300 bg-slate-900/70 px-2 py-1 rounded">
             Controls: ←/A + →/D to move • Space/W/↑ to jump • R restart • P/Esc pause
           </div>
           {ui.status === 'complete' && lastRunSummary && (
-            <div className="absolute inset-0 grid place-items-center bg-slate-950/70 p-3">
+            <div className="absolute inset-0 grid place-items-center overflow-auto bg-slate-950/70 p-3">
               <div className="w-full max-w-sm rounded border border-slate-700 bg-slate-900/95 p-4 text-xs text-slate-100 shadow-xl">
                 <div className="text-base font-semibold">Level Complete</div>
                 {isNewPB && (
@@ -533,7 +552,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
                     onClick={nextLevel}
                     className="rounded bg-emerald-700 px-2 py-1 hover:bg-emerald-600"
                   >
-                    Next Level
+                    {levelIndexRef.current === LEVELS.length - 1 ? 'Play Again' : 'Next Level'}
                   </button>
                   <button
                     type="button"
@@ -556,23 +575,21 @@ export default function PlatformerApp({ windowMeta } = {}) {
         </div>
       </div>
       {isTouch && (
-        <div className="mb-4 flex flex-col items-center gap-3">
-          <div className="grid grid-cols-3 gap-2 text-lg">
-            <div />
+        <div className="mb-1 flex flex-wrap items-center justify-center gap-2">
+          <div className="flex touch-none gap-2 text-lg">
             <button
               type="button"
               onPointerDown={handleJumpTap}
               onPointerUp={handleJumpRelease}
               onPointerCancel={handleJumpRelease}
-              className="h-12 w-12 rounded bg-slate-800 shadow-sm transition hover:bg-slate-700 focus:outline-none focus:ring"
+              className="order-last h-12 w-12 rounded bg-slate-800 shadow-sm transition hover:bg-slate-700 focus:outline-none focus:ring"
               aria-label="Jump"
             >
               ⤒
             </button>
-            <div />
             <button
               type="button"
-              onPointerDown={() => { inputRef.current.left = true; }}
+              onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); inputRef.current.left = true; }}
               onPointerUp={() => { inputRef.current.left = false; }}
               onPointerCancel={() => { inputRef.current.left = false; }}
               className="h-12 w-12 rounded bg-slate-800 shadow-sm transition hover:bg-slate-700 focus:outline-none focus:ring"
@@ -582,7 +599,7 @@ export default function PlatformerApp({ windowMeta } = {}) {
             </button>
             <button
               type="button"
-              onPointerDown={() => { inputRef.current.right = true; }}
+              onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); inputRef.current.right = true; }}
               onPointerUp={() => { inputRef.current.right = false; }}
               onPointerCancel={() => { inputRef.current.right = false; }}
               className="h-12 w-12 rounded bg-slate-800 shadow-sm transition hover:bg-slate-700 focus:outline-none focus:ring"
@@ -590,7 +607,6 @@ export default function PlatformerApp({ windowMeta } = {}) {
             >
               →
             </button>
-            <div />
           </div>
           <div className="text-xs text-slate-400">Tap the canvas or use the jump button to hop.</div>
         </div>

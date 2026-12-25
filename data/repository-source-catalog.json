@@ -215,6 +215,7 @@
     "__tests__/pinballTilt.test.ts",
     "__tests__/platformer-logic.test.ts",
     "__tests__/platformer.test.js",
+    "__tests__/platformerApp.test.jsx",
     "__tests__/platformerBestTimes.test.ts",
     "__tests__/playwright/fallbacks.spec.ts",
     "__tests__/pluginManager.test.tsx",

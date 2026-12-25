@@ -52,24 +52,20 @@ export const updateCars = (prev: LaneState[], frogPos: FrogPosition, dt: number)
 };
 
 export const updateLogs = (prev: LaneState[], frogPos: FrogPosition, dt: number) => {
-  let newFrog = { ...frogPos };
+  const newFrog = { ...frogPos };
   let safe = false;
   const newLanes = prev.map((lane) => {
     let timer = lane.timer - dt;
     let entities = lane.entities;
     const dist = lane.dir * lane.speed * dt;
-    const steps = Math.max(1, Math.ceil(Math.abs(dist) / SUB_STEP));
-    const stepDist = dist / steps;
-    for (let i = 0; i < steps; i += 1) {
-      entities = entities.map((e) => ({ ...e, x: e.x + stepDist }));
-      if (
-        newFrog.y === lane.y &&
-        entities.some((e) => e.x <= newFrog.x && newFrog.x < e.x + lane.length)
-      ) {
-        newFrog.x += stepDist;
-        safe = true;
-      }
+    // Check support before moving either object. Keep the fractional offset
+    // until the frog hops ashore, otherwise a 1/60-cell drift is lost each frame.
+    const center = newFrog.x + 0.5;
+    if (newFrog.y === lane.y && entities.some((e) => e.x <= center && center < e.x + lane.length)) {
+      newFrog.x += dist;
+      safe = true;
     }
+    entities = entities.map((e) => ({ ...e, x: e.x + dist }));
     entities = entities.filter((e) => e.x + lane.length > 0 && e.x < GRID_WIDTH);
     if (timer <= 0) {
       entities.push({ x: lane.dir === 1 ? -lane.length : GRID_WIDTH });
@@ -77,7 +73,6 @@ export const updateLogs = (prev: LaneState[], frogPos: FrogPosition, dt: number)
     }
     return { ...lane, entities, timer };
   });
-  newFrog.x = Math.round(newFrog.x);
   const dead = (newFrog.y === 1 || newFrog.y === 2) && !safe;
   return { lanes: newLanes, frog: newFrog, dead };
 };

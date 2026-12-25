@@ -10,6 +10,8 @@ import {
 import type { SkinGroup, SkinName } from '../../../apps/games/frogger/config';
 import { getLevelConfig } from '../../../apps/games/frogger/levels';
 import GameLayout from '../GameLayout';
+import { GAME_INSTRUCTIONS } from '../HelpOverlay';
+import useInputMapping from '../Games/common/input-remap/useInputMapping';
 import useCanvasResize from '../../../hooks/useCanvasResize';
 import usePersistentState from '../../../hooks/usePersistentState';
 import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
@@ -92,12 +94,14 @@ const isNonNegativeNumber = (value: unknown): value is number =>
 const Frogger = ({ windowMeta }: FroggerProps = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const initialTime = getLevelTime('normal', 1);
-  const initialLanes = buildLaneState(1, 'normal');
+  const initialLanes = useMemo(() => buildLaneState(1, 'normal'), []);
+  const [bindings] = useInputMapping('frogger', GAME_INSTRUCTIONS.frogger.actions);
+  const mapping = bindings as Record<string, string>;
   const canvasRef = useCanvasResize(
     GRID_WIDTH * CELL_SIZE,
     GRID_HEIGHT * CELL_SIZE,
   );
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const furthestRow = useRef(initialFrog.y);
 
   const frogRef = useRef<FrogPosition>({ ...initialFrog });
   const carsRef = useRef<LaneState[]>(initialLanes.cars);
@@ -208,7 +212,6 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
     statusRef.current = status;
   }, [status]);
   useEffect(() => {
-    timeRef.current = timeLeft;
     lastTimerBroadcastRef.current = timeLeft;
   }, [timeLeft]);
   useEffect(() => {
@@ -248,7 +251,11 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         (window as Window & { webkitAudioContext?: typeof AudioContext })
           .webkitAudioContext;
       if (!AudioConstructor) return;
-      audioCtxRef.current = new AudioConstructor();
+      try {
+        audioCtxRef.current = new AudioConstructor();
+      } catch {
+        return;
+      }
     }
     const ctx = audioCtxRef.current;
     const osc = ctx.createOscillator();
@@ -269,6 +276,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
   }, []);
 
   const alignFrogToStart = useCallback(() => {
+    furthestRow.current = initialFrog.y;
     frogRef.current = { ...initialFrog };
     frogAnimationRef.current = {
       start: { ...initialFrog },
@@ -279,10 +287,10 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
 
   const moveFrog = useCallback(
     (dx: number, dy: number) => {
-      if (pausedRef.current) return;
+      if (pausedRef.current || pendingDeathRef.current || !livesRef.current || !isFocused) return;
       const prev = frogRef.current;
-      const x = prev.x + dx;
       const y = prev.y + dy;
+      const x = y === 1 || y === 2 ? prev.x + dx : Math.round(prev.x + dx);
       if (x < 0 || x >= GRID_WIDTH || y < 0 || y >= GRID_HEIGHT) return;
       const next = { x, y };
       frogRef.current = next;
@@ -300,14 +308,18 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         };
       }
       vibrate(50);
-      if (dy === -1) setScore((s) => s + 10);
+      if (y < furthestRow.current) {
+        furthestRow.current = y;
+        setScore((s) => s + 10);
+      }
       playTone(440, 0.05);
     },
-    [playTone],
+    [isFocused, playTone],
   );
 
   const startHold = useCallback(
     (dx: number, dy: number) => {
+      if (holdRef.current !== null) clearInterval(holdRef.current);
       moveFrog(dx, dy);
       holdRef.current = setInterval(() => moveFrog(dx, dy), 220);
     },
@@ -322,33 +334,37 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
   }, []);
 
   useEffect(() => {
-    if (paused) endHold();
-  }, [paused, endHold]);
+    if (paused || !isFocused || !lives) endHold();
+    return endHold;
+  }, [paused, isFocused, lives, endHold]);
+
+  useEffect(() => () => {
+    const ctx = audioCtxRef.current;
+    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
+    audioCtxRef.current = null;
+  }, []);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (!shouldHandleGameKey(e, { isFocused })) return;
-      const key = e.key;
-      if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+      if (paused || !lives) return;
+      const key = e.key.toLowerCase();
+      const action = Object.keys(mapping).find((name) => mapping[name].toLowerCase() === key)
+        ?? ({ a: 'left', d: 'right', w: 'up', s: 'down' } as Record<string, string>)[key];
+      const moves: Record<string, [number, number]> = {
+        left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1],
+      };
+      if (action && moves[action]) {
         consumeGameKey(e);
-        moveFrog(-1, 0);
-      } else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
-        consumeGameKey(e);
-        moveFrog(1, 0);
-      } else if (key === 'ArrowUp' || key === 'w' || key === 'W') {
-        consumeGameKey(e);
-        moveFrog(0, -1);
-      } else if (key === 'ArrowDown' || key === 's' || key === 'S') {
-        consumeGameKey(e);
-        moveFrog(0, 1);
+        moveFrog(...moves[action]);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isFocused, moveFrog]);
+  }, [isFocused, lives, mapping, moveFrog, paused]);
 
   useEffect(() => {
-    const container = containerRef.current;
+    const container = canvasRef.current;
     let startX = 0;
     let startY = 0;
     const handleStart = (e: TouchEvent) => {
@@ -374,7 +390,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
       container?.removeEventListener('touchstart', handleStart);
       container?.removeEventListener('touchend', handleEnd);
     };
-  }, [isFocused, moveFrog]);
+  }, [canvasRef, isFocused, moveFrog]);
 
   useEffect(() => {
     logEvent({ category: 'Frogger', action: 'level_start', value: 1 });
@@ -382,16 +398,19 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
 
   const reset = useCallback(
     (full = false, diff: Difficulty = difficulty, lvl: number = level) => {
+      endHold();
       alignFrogToStart();
-      frogRef.current = { ...initialFrog };
-      const lanes = buildLaneState(lvl, diff);
+      hitFlashRef.current = 0;
+      pendingDeathRef.current = null;
+      const targetLevel = full ? 1 : lvl;
+      const lanes = buildLaneState(targetLevel, diff);
       carsRef.current = lanes.cars;
       logsRef.current = lanes.logs;
       setStatus('');
-      const targetLevel = full ? 1 : lvl;
       syncTimer(diff, targetLevel);
       if (full) {
         setScore(0);
+        livesRef.current = 3;
         setLives(3);
         setPads(PAD_POSITIONS.map(() => false));
         setLevel(1);
@@ -406,7 +425,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         });
       }
     },
-    [alignFrogToStart, colorMode, difficulty, level, setSkin, syncTimer],
+    [alignFrogToStart, colorMode, difficulty, endHold, level, setSkin, syncTimer],
   );
 
   const loseLife = useCallback(
@@ -422,21 +441,21 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
       if (deathStreakRef.current >= 2) safeFlashRef.current = 2;
       logEvent({ category: 'Frogger', action: 'death', value: levelRef.current });
       playTone(220, 0.2);
-      setLives((l) => {
-        const newLives = l - 1;
-        if (newLives <= 0) {
-          setStatus('Game Over');
-          setTimeout(() => reset(true), 1000);
-          return 0;
-        }
+      endHold();
+      livesRef.current = Math.max(0, livesRef.current - 1);
+      setLives(livesRef.current);
+      if (!livesRef.current) {
+        statusRef.current = 'Game Over';
+        setStatus('Game Over. Press Restart to play again.');
+      } else {
         reset();
-        return newLives;
-      });
+      }
     },
-    [playTone, reset],
+    [endHold, playTone, reset],
   );
 
   useEffect(() => {
+    if (paused || !lives || !isFocused) return;
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
@@ -568,7 +587,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         },
       );
 
-      raf = requestAnimationFrame(loop);
+      if (livesRef.current) raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -576,6 +595,9 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
     alignFrogToStart,
     canvasRef,
     difficulty,
+    paused,
+    lives,
+    isFocused,
     loseLife,
     playTone,
     reset,
@@ -785,8 +807,8 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
     </div>
   );
 
-  const pauseHotkeys = useMemo(() => ['p', 'space'], []);
-  const restartHotkeys = useMemo(() => ['r'], []);
+  const pauseHotkeys = Object.values(mapping).includes(' ') ? [mapping.pause] : [mapping.pause, ' '];
+  const restartHotkeys = [mapping.restart];
 
   return (
     <GameLayout
@@ -803,10 +825,8 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
       isFocused={isFocused}
     >
       <div
-        ref={containerRef}
         id="frogger-container"
         className="h-full w-full overflow-auto bg-ub-cool-grey text-white"
-        style={{ touchAction: 'none' }}
       >
         <div className="mx-auto flex h-full w-full max-w-4xl flex-col items-center gap-5 px-4 py-6">
           <div
@@ -825,8 +845,8 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
               </div>
             </div>
           </div>
-          <div className="w-full">
-            <div className="relative overflow-hidden rounded-2xl border border-slate-700/70 bg-black/50 shadow-2xl">
+          <div className="flex h-[calc(100%-6rem)] min-h-48 max-h-[448px] w-full shrink-0 justify-center">
+            <div className="relative flex aspect-[7/8] h-full max-w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-700/70 bg-black/50 shadow-2xl">
               <canvas
                 ref={canvasRef}
                 width={GRID_WIDTH * CELL_SIZE}
@@ -916,13 +936,19 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
               control ? (
                 <button
                   key={`${control.label}-${index}`}
-                  className="flex h-14 w-14 items-center justify-center rounded-xl border border-slate-700/60 bg-slate-800/70 text-lg font-semibold shadow focus:outline-none focus:ring-2 focus:ring-slate-300 focus:ring-offset-2 focus:ring-offset-slate-900"
+                  className="flex h-14 w-14 touch-none items-center justify-center rounded-xl border border-slate-700/60 bg-slate-800/70 text-lg font-semibold shadow focus:outline-none focus:ring-2 focus:ring-slate-300 focus:ring-offset-2 focus:ring-offset-slate-900"
                   style={{ color: hudText }}
-                  onTouchStart={() => startHold(control.dx, control.dy)}
-                  onTouchEnd={endHold}
-                  onMouseDown={() => startHold(control.dx, control.dy)}
-                  onMouseUp={endHold}
-                  onMouseLeave={endHold}
+                  disabled={!lives}
+                  onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    startHold(control.dx, control.dy);
+                  }}
+                  onPointerUp={endHold}
+                  onPointerCancel={endHold}
+                  onLostPointerCapture={endHold}
+                  onClick={(event) => {
+                    if (!event.detail) moveFrog(control.dx, control.dy);
+                  }}
                 >
                   {control.label}
                 </button>

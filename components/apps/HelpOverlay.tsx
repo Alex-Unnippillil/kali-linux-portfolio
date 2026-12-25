@@ -100,12 +100,12 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
     controls:
       "Use the arrow keys or WASD to hop. Space or P pauses, R restarts. Touch players can swipe or use the on-screen pad.",
     actions: {
-      up: "ArrowUp / W",
-      down: "ArrowDown / S",
-      left: "ArrowLeft / A",
-      right: "ArrowRight / D",
-      pause: "Space / P",
-      restart: "R",
+      up: "ArrowUp",
+      down: "ArrowDown",
+      left: "ArrowLeft",
+      right: "ArrowRight",
+      pause: "p",
+      restart: "r",
     },
   },
   hangman: {

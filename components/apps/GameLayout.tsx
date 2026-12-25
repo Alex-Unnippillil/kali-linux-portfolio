@@ -19,6 +19,7 @@ interface GameLayoutProps {
   highScore?: number;
   highScoreLabel?: string;
   editor?: React.ReactNode;
+  onOverlayChange?: (open: boolean) => void;
   onPauseChange?: (paused: boolean) => void;
   onRestart?: () => void;
   pauseHotkeys?: string[];
@@ -31,14 +32,14 @@ interface GameLayoutProps {
 interface RecordedInput {
   t: number;
   input: unknown;
-  rng: string;
+  rng?: string;
 }
 
 type ReplayHandler = (input: any, index: number) => void;
 
 // The game calls this hook above the layout in the component tree. A provider
 // inside the toolbar cannot supply a recorder to its parent.
-export const useInputRecorder = () => {
+export const useInputRecorder = ({ restoreRng = true, snapshotPlayback = false } = {}) => {
   const log = useRef<RecordedInput[]>([]);
   const handler = useRef<ReplayHandler | null>(null);
   const timer = useRef<number | null>(null);
@@ -49,8 +50,8 @@ export const useInputRecorder = () => {
   const record = useCallback((input: unknown) => {
     if (playing.current) return;
     if (!log.current.length) setAvailable(true);
-    log.current.push({ t: performance.now(), input, rng: serializeRng() });
-  }, []);
+    log.current.push({ t: performance.now(), input, rng: restoreRng ? serializeRng() : undefined });
+  }, [restoreRng]);
   const registerReplay = useCallback((callback: ReplayHandler) => {
     handler.current = callback;
   }, []);
@@ -74,17 +75,21 @@ export const useInputRecorder = () => {
     setReplaying(true);
     const step = (index: number) => {
       const event = log.current[index];
-      deserializeRng(event.rng);
+      if (event.rng !== undefined) deserializeRng(event.rng);
       handler.current?.(event.input, index);
       const next = log.current[index + 1];
       if (!next) {
-        cancel();
+        if (snapshotPlayback) timer.current = window.setTimeout(cancel, 1000);
+        else cancel();
         return;
       }
-      timer.current = window.setTimeout(() => step(index + 1), next.t - event.t);
+      const elapsed = next.t - event.t;
+      // Snapshot replays can compress idle time without changing simulation results.
+      const delay = snapshotPlayback ? Math.min(1000, Math.max(250, elapsed)) : elapsed;
+      timer.current = window.setTimeout(() => step(index + 1), delay);
     };
     step(0);
-  }, [cancel]);
+  }, [cancel, snapshotPlayback]);
 
   return { record, registerReplay, replay, cancel, clear, available, replaying, log };
 };
@@ -102,7 +107,7 @@ const buttonStyle = 'shrink-0 rounded-md border border-slate-600/70 bg-slate-800
 
 const GameLayout: React.FC<GameLayoutProps> = ({
   gameId = 'unknown', children, stage, lives, score, highScore, highScoreLabel = 'High',
-  editor, onPauseChange, onRestart, pauseHotkeys = [], restartHotkeys = [],
+  editor, onPauseChange, onOverlayChange, onRestart, pauseHotkeys = [], restartHotkeys = [],
   settingsPanel, isFocused = true, recorder,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
@@ -185,6 +190,9 @@ const GameLayout: React.FC<GameLayoutProps> = ({
   useEffect(() => {
     onPauseChange?.(suspended);
   }, [onPauseChange, suspended]);
+  useEffect(() => {
+    onOverlayChange?.(showHelp || showSettings);
+  }, [onOverlayChange, showHelp, showSettings]);
   const cancelReplay = recorder?.cancel;
   useEffect(() => {
     if (suspended) cancelReplay?.();

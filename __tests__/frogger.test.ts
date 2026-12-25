@@ -9,6 +9,8 @@ import {
   logLaneDefs,
 } from '../components/apps/frogger';
 
+import { updateLogs } from '../components/apps/frogger/engine';
+
 describe('frogger mechanics', () => {
   test('lane spawn variance via lane-local RNG', () => {
     const def = { y: 4, dir: 1, speed: 1, spawnRate: 1, length: 1 };
@@ -59,4 +61,26 @@ describe('frogger mechanics', () => {
     expect(clampDelta(-1)).toBeCloseTo(0);
     expect(clampDelta(0.1)).toBeCloseTo(0.1);
   });
+});
+
+test.each([60, 120, 144, 240])('a riding frog travels with its log at %i Hz', (hz) => {
+  const lane = initLane({ y: 1, dir: 1, speed: 0.75, spawnRate: 10, length: 2 }, 42);
+  lane.entities.push({ x: 2 });
+  let lanes = [lane];
+  let frog = { x: 2, y: 1 };
+  for (let i = 0; i < hz * 2; i++) {
+    const result = updateLogs(lanes, frog, 1 / hz);
+    expect(result.dead).toBe(false);
+    lanes = result.lanes;
+    frog = result.frog;
+  }
+  expect(frog.x).toBeCloseTo(3.5);
+  expect(lanes[0].entities[0].x).toBeCloseTo(frog.x);
+});
+
+test('only water lanes require support at the frog center', () => {
+  const lane = initLane({ y: 2, dir: -1, speed: 1, spawnRate: 10, length: 2 }, 42);
+  lane.entities.push({ x: 1 });
+  expect(updateLogs([lane], { x: 2.6, y: 2 }, 0.1).dead).toBe(true);
+  expect(updateLogs([], { x: 2, y: 3 }, 0.1).dead).toBe(false);
 });

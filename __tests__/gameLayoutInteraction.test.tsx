@@ -93,3 +93,27 @@ test('fast turns survive unrelated keys, native input and modifiers are ignored'
   expect(direction.mock.calls).toEqual([[{ x: 0, y: -1 }], [{ x: -1, y: 0 }]]);
   expect(shouldHandleGameKey({ target: document.createElement('select') })).toBe(false);
 });
+
+test('read-only snapshot replays bound idle time, retain the final move and do not store RNG', () => {
+  jest.useFakeTimers();
+  const replayed = jest.fn();
+  const { result } = renderHook(() => useInputRecorder({ restoreRng: false, snapshotPlayback: true }));
+  result.current.registerReplay(replayed);
+  act(() => {
+    result.current.record('first');
+    result.current.record('second');
+    jest.advanceTimersByTime(9000);
+    result.current.record('last');
+    result.current.replay();
+    jest.advanceTimersByTime(249);
+  });
+  expect(result.current.log.current[0].rng).toBeUndefined();
+  expect(replayed).toHaveBeenCalledTimes(1);
+  act(() => jest.advanceTimersByTime(1));
+  expect(replayed).toHaveBeenLastCalledWith('second', 1);
+  act(() => jest.advanceTimersByTime(1000));
+  expect(replayed).toHaveBeenLastCalledWith('last', 2);
+  expect(result.current.replaying).toBe(true);
+  act(() => jest.advanceTimersByTime(1000));
+  expect(result.current.replaying).toBe(false);
+});
