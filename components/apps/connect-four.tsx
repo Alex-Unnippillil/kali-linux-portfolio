@@ -1423,35 +1423,37 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
               aria-rowcount={ROWS}
               aria-colcount={COLS}
             >
-              {board.map((row, r) =>
-                row.map((cell, c) => {
-                  const isWin = winningSet.has(`${r}:${c}`);
-                  return (
-                    <div
-                      key={`${r}-${c}`}
-                      className={clsx(
-                        'rounded-full flex items-center justify-center',
-                        highContrast ? 'border-2 border-white/60' : 'border border-slate-700',
-                        isWin &&
-                          (prefersReducedMotion
-                            ? 'ring-2 ring-cyan-400'
-                            : 'ring-2 ring-cyan-300 animate-pulse'),
-                      )}
-                      style={{
-                        width: layout.cellSize,
-                        height: layout.cellSize,
-                        backgroundColor: 'rgba(2,6,23,0.65)',
-                      }}
-                      aria-label={`Row ${r + 1} column ${c + 1}. ${cell ? tokenNames[cell] : 'Empty'}.`}
-                      role="gridcell"
-                      data-testid={`connect-four-cell-${r}-${c}`}
-                      data-token={cell ?? ''}
-                    >
-                      {cell && renderToken(cell, Math.max(10, layout.cellSize - 12))}
-                    </div>
-                  );
-                }),
-              )}
+              {board.map((row, r) => (
+                <div key={r} role="row" className="contents">
+                  {row.map((cell, c) => {
+                    const isWin = winningSet.has(`${r}:${c}`);
+                    return (
+                      <div
+                        key={`${r}-${c}`}
+                        className={clsx(
+                          'rounded-full flex items-center justify-center',
+                          highContrast ? 'border-2 border-white/60' : 'border border-slate-700',
+                          isWin &&
+                            (prefersReducedMotion
+                              ? 'ring-2 ring-cyan-400'
+                              : 'ring-2 ring-cyan-300 animate-pulse'),
+                        )}
+                        style={{
+                          width: layout.cellSize,
+                          height: layout.cellSize,
+                          backgroundColor: 'rgba(2,6,23,0.65)',
+                        }}
+                        aria-label={`Row ${r + 1} column ${c + 1}. ${cell ? tokenNames[cell] : 'Empty'}.`}
+                        role="gridcell"
+                        data-testid={`connect-four-cell-${r}-${c}`}
+                        data-token={cell ?? ''}
+                      >
+                        {cell && renderToken(cell, Math.max(10, layout.cellSize - 12))}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
 
               {ghostDiscStyle && ghostRow !== -1 && currentPlayer && (
                 <div

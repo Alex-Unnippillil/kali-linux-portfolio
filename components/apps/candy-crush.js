@@ -813,7 +813,7 @@ const CandyCrush = () => {
         : 'border-cyan-500/60 bg-cyan-500/10 text-cyan-100 shadow-[0_0_18px_rgba(14,165,233,0.35)]';
 
   return (
-    <div className="relative flex flex-col gap-4 rounded-3xl border border-cyan-500/10 bg-gradient-to-br from-slate-950 via-slate-950/85 to-slate-900/90 p-3 text-sm text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.45)] backdrop-blur-xl sm:text-base">
+    <div className="relative h-full overflow-auto flex flex-col gap-3 rounded-3xl border border-cyan-500/10 [&_.game-overlay]:static [&_.game-overlay]:flex-wrap [&_.game-overlay]:self-end [&_.game-overlay]:justify-center bg-gradient-to-br from-slate-950 via-slate-950/85 to-slate-900/90 p-3 text-sm text-cyan-100 shadow-[0_0_32px_rgba(8,47,73,0.45)] backdrop-blur-xl sm:text-base">
       <Overlay
         onPause={handlePause}
         onResume={handleResume}
@@ -932,7 +932,7 @@ const CandyCrush = () => {
               <div
                 id="shuffle-tooltip"
                 role="tooltip"
-                className="pointer-events-none absolute z-10 mt-2 w-48 rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3 py-2 text-xs text-cyan-100 opacity-0 shadow-[0_0_18px_rgba(8,47,73,0.45)] transition group-hover:opacity-100 group-focus-within:opacity-100"
+                className="pointer-events-none absolute left-0 z-10 mt-2 w-full rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3 py-2 text-xs text-cyan-100 opacity-0 shadow-[0_0_18px_rgba(8,47,73,0.45)] transition group-hover:opacity-100 group-focus-within:opacity-100"
               >
                 Rearranges the grid. Charges are limited per level.
               </div>
@@ -956,7 +956,7 @@ const CandyCrush = () => {
               <div
                 id="bomb-tooltip"
                 role="tooltip"
-                className="pointer-events-none absolute z-10 mt-2 w-52 rounded-lg border border-fuchsia-500/40 bg-slate-900/95 px-3 py-2 text-xs text-fuchsia-100 opacity-0 shadow-[0_0_22px_rgba(190,24,93,0.45)] transition group-hover:opacity-100 group-focus-within:opacity-100"
+                className="pointer-events-none absolute right-0 z-10 mt-2 w-full rounded-lg border border-fuchsia-500/40 bg-slate-900/95 px-3 py-2 text-xs text-fuchsia-100 opacity-0 shadow-[0_0_22px_rgba(190,24,93,0.45)] transition group-hover:opacity-100 group-focus-within:opacity-100"
               >
                 Detonates the most common gem color. Use wisely—charges are scarce.
               </div>

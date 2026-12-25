@@ -9,6 +9,7 @@ import React, {
 import { Howl } from "howler";
 import seedrandom from "seedrandom";
 import GameLayout from "./GameLayout";
+import { shouldHandleGameKey } from "../../utils/gameInput";
 import usePersistentState from "../../hooks/usePersistentState";
 import usePrefersReducedMotion from "../../hooks/usePrefersReducedMotion";
 import { vibrate } from "./Games/common/haptics";
@@ -132,7 +133,8 @@ const normalizeLeaderboard = (prev) => {
   return next;
 };
 
-const Simon = () => {
+const Simon = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const prefersReducedMotion = usePrefersReducedMotion();
 
   const [pads, setPads] = useState(padStyles);
@@ -569,18 +571,6 @@ const Simon = () => {
       typeof document !== "undefined" &&
       !!document.querySelector('[role="dialog"][aria-modal="true"]');
 
-    const isTypingTarget = (target) => {
-      if (!target || !(target instanceof HTMLElement)) return false;
-      const tag = target.tagName?.toLowerCase();
-      if (!tag) return false;
-      return (
-        tag === "input" ||
-        tag === "textarea" ||
-        tag === "select" ||
-        target.isContentEditable
-      );
-    };
-
     const keyToPad = {
       1: 0,
       2: 1,
@@ -596,7 +586,7 @@ const Simon = () => {
       if (event.repeat) return;
       if (paused) return;
       if (isModalOpen()) return;
-      if (isTypingTarget(event.target)) return;
+      if (!shouldHandleGameKey(event, { isFocused })) return;
 
       const key = (event.key || "").toLowerCase();
 
@@ -620,7 +610,7 @@ const Simon = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleRestart, handleStart, paused, pressPad]);
+  }, [handleRestart, handleStart, paused, pressPad, isFocused]);
 
   const padClass = useCallback(
     (pad, idx) => {
@@ -702,6 +692,7 @@ const Simon = () => {
           <input
             className="px-2 py-1 w-32 bg-gray-700 hover:bg-gray-600 rounded"
             placeholder="Seed"
+            aria-label="Seed"
             value={seed}
             onChange={(event) => setSeed(event.target.value)}
           />
@@ -709,6 +700,7 @@ const Simon = () => {
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              aria-label="Random palette"
               checked={randomPalette}
               onChange={(event) => setRandomPalette(event.target.checked)}
             />
@@ -754,6 +746,7 @@ const Simon = () => {
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              aria-label="Stripes"
               checked={striped}
               onChange={(event) => setStriped(event.target.checked)}
             />
@@ -763,6 +756,7 @@ const Simon = () => {
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              aria-label="Thick outline"
               checked={thickOutline}
               onChange={(event) => setThickOutline(event.target.checked)}
             />
@@ -772,6 +766,7 @@ const Simon = () => {
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              aria-label="Colorblind palette"
               checked={colorblindPalette}
               onChange={(event) => setColorblindPalette(event.target.checked)}
               disabled={audioOnly || activeOptions.mode === "colorblind"}
@@ -782,6 +777,7 @@ const Simon = () => {
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              aria-label="Audio-only visuals"
               checked={audioOnly}
               onChange={(event) => setAudioOnly(event.target.checked)}
             />
@@ -824,6 +820,7 @@ const Simon = () => {
   return (
     <GameLayout
       gameId="simon"
+      isFocused={isFocused}
       onRestart={handleRestart}
       onPauseChange={setPaused}
       stage={gameState.sequence.length}

@@ -112,7 +112,7 @@ const findFirstAvailableIndex = (size, matchedSet) => {
  * Single player memory board. This encapsulates the original memory game
  * logic and is rendered once or twice depending on the selected mode.
  */
-const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
+const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended }) => {
   const [size, setSize] = useState(4);
   const [timerMode, setTimerMode] = useState('countup');
   const [cards, setCards] = useState([]);
@@ -123,6 +123,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
   const [time, setTime] = useState(0);
   const [stars, setStars] = useState(3);
   const [userPaused, setUserPaused] = useState(false);
+  const paused = suspended || userPaused;
   const [sound, setSound] = useState(true);
   const [best, setBest] = useState({ moves: null, time: null });
   const [announcement, setAnnouncement] = useState('');
@@ -436,7 +437,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
   }, [effectiveReduce, schedule]);
 
   const isInputDisabled =
-    userPaused || previewing || isResolving || uiLocked || timeUp || matched.length === cards.length;
+    paused || previewing || isResolving || uiLocked || timeUp || matched.length === cards.length;
 
   const handleCardClick = useCallback(
     (idx) => {
@@ -500,35 +501,33 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
   );
 
   useEffect(() => {
-    if (!isRunning) return undefined;
+    if (!isRunning || paused) return undefined;
     const loop = (timestamp) => {
-      if (!userPaused) {
-        const elapsed = Math.floor((timestamp - startRef.current) / 1000);
-        const nextTime =
-          timerMode === 'countdown'
-            ? Math.max(initialTimeRef.current - elapsed, 0)
-            : elapsed;
-        if (nextTime !== displayedTimeRef.current) {
-          displayedTimeRef.current = nextTime;
-          setTime(nextTime);
-        }
+      const elapsed = Math.floor((timestamp - startRef.current) / 1000);
+      const nextTime =
+        timerMode === 'countdown'
+          ? Math.max(initialTimeRef.current - elapsed, 0)
+          : elapsed;
+      if (nextTime !== displayedTimeRef.current) {
+        displayedTimeRef.current = nextTime;
+        setTime(nextTime);
       }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [isRunning, userPaused, timerMode]);
+  }, [isRunning, paused, timerMode]);
 
   useEffect(() => {
     if (!isRunning) return;
-    if (userPaused) {
+    if (paused) {
       pauseStartedRef.current = performance.now();
     } else if (pauseStartedRef.current != null) {
       const pausedDuration = performance.now() - pauseStartedRef.current;
       startRef.current += pausedDuration;
       pauseStartedRef.current = null;
     }
-  }, [userPaused, isRunning]);
+  }, [paused, isRunning]);
 
   const handleBoardKeyDown = useCallback(
     (event) => {
@@ -608,7 +607,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
           transform: nudge ? 'translateX(2px)' : 'none',
           transition: effectiveReduce ? 'none' : 'transform 150ms',
         }}
-        role="grid"
+        role="group"
         aria-label={boardLabel}
         tabIndex={0}
         onKeyDown={handleBoardKeyDown}
@@ -741,6 +740,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
           </label>
           <input
             id={`seed-${player}`}
+            aria-label="Seed"
             value={seed}
             onChange={(e) => setSeed(e.target.value)}
             className="px-2 py-1 bg-gray-700 rounded text-white w-24 focus:outline-none focus:ring-2 focus:ring-green-400"
@@ -817,6 +817,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId }) => {
           </label>
           <input
             id={`preview-time-${player}`}
+            aria-label={`Preview ${previewTime}s`}
             type="range"
             min="0"
             max="10"
@@ -847,7 +848,15 @@ const decideWinner = (results) => {
 
 // Wrapper component which can render one or two MemoryBoard instances
 // and also allows downloading additional theme packs.
-const Memory = () => {
+const Memory = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  useEffect(() => () => {
+    if (sharedAudioContext) {
+      sharedAudioContext.close().catch(() => {});
+      sharedAudioContext = undefined;
+    }
+  }, []);
   const [playerCount, setPlayerCount] = useState(1);
   const [themePacks, setThemePacks] = useState(BUILT_IN_THEMES);
   const [results, setResults] = useState([]);
@@ -913,7 +922,7 @@ const Memory = () => {
   };
 
   return (
-    <GameLayout gameId="memory">
+    <GameLayout gameId="memory" isFocused={isFocused} onOverlayChange={setOverlayOpen}>
       <div className="h-full w-full flex flex-col items-center justify-start bg-ub-cool-grey text-white p-4 select-none">
         <div className="mb-4 flex flex-wrap gap-2 items-center justify-center">
           <button
@@ -973,6 +982,7 @@ const Memory = () => {
               themePacks={themePacks}
               onWin={handleWin}
               roundId={roundId}
+              suspended={overlayOpen || !isFocused}
             />
           ))}
         </div>

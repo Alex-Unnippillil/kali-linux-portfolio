@@ -79,6 +79,17 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test('background boards cannot flip cards until focused', () => {
+  const { getAllByTestId, rerender } = render(<Memory windowMeta={{ isFocused: false }} />);
+  act(() => { jest.runOnlyPendingTimers(); });
+  const first = getAllByTestId('card-inner')[0].parentElement!;
+  fireEvent.click(first);
+  expect(first).toHaveAttribute('aria-label', 'Row 1, Column 1, face down');
+  rerender(<Memory windowMeta={{ isFocused: true }} />);
+  fireEvent.click(first);
+  expect(first).toHaveAttribute('aria-label', 'Row 1, Column 1, revealed A');
+});
+
 test('combo meter increments and resets', () => {
   const { getAllByTestId, getByTestId } = render(<Memory />);
   act(() => {

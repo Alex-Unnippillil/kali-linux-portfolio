@@ -45,21 +45,17 @@ export default function Overlay({
   }, []);
 
   const togglePause = useCallback(() => {
-    setPaused((p) => {
-      const baseline = externalPaused !== undefined ? externalPaused : p;
-      const next = !baseline;
-      next ? onPause?.() : onResume?.();
-      return next;
-    });
-  }, [externalPaused, onPause, onResume]);
+    const next = !(externalPaused ?? paused);
+    setPaused(next);
+    if (next) onPause?.();
+    else onResume?.();
+  }, [externalPaused, paused, onPause, onResume]);
 
   const toggleSound = useCallback(() => {
-    setMuted((m) => {
-      const nm = !m;
-      onToggleSound?.(nm);
-      return nm;
-    });
-  }, [onToggleSound]);
+    const next = !(externalMuted ?? muted);
+    setMuted(next);
+    onToggleSound?.(next);
+  }, [externalMuted, muted, onToggleSound]);
 
   useEffect(() => {
     if (externalMuted !== undefined) {

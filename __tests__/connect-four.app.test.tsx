@@ -37,6 +37,8 @@ describe('connect four app', () => {
       expect(screen.getByText(/local match/i)).toBeInTheDocument();
     });
 
+    expect(screen.getAllByRole('row')).toHaveLength(6);
+    expect(screen.getAllByRole('gridcell')).toHaveLength(42);
     const columnButton = screen.getByRole('button', { name: /column 1/i });
     fireEvent.click(columnButton);
 

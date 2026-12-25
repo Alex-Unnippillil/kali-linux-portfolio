@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { getWordOfTheDay, buildResultMosaic } from '../utils/wordle';
 import type { ComponentType } from 'react';
 
-let Wordle: ComponentType;
+let Wordle: ComponentType<{ windowMeta?: { isFocused?: boolean } }>;
 
 
 describe('Wordle', () => {
@@ -16,6 +16,16 @@ describe('Wordle', () => {
   });
   afterEach(() => {
     jest.clearAllTimers();
+  });
+
+  test('typing is isolated to the active window and ignores shortcuts', () => {
+    const { rerender } = render(<Wordle windowMeta={{ isFocused: false }} />);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(screen.getByPlaceholderText('Guess')).toHaveValue('');
+    rerender(<Wordle windowMeta={{ isFocused: true }} />);
+    fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'd' });
+    expect(screen.getByPlaceholderText('Guess')).toHaveValue('D');
   });
 
   test('solves puzzle and shares result', async () => {

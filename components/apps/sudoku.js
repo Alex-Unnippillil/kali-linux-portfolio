@@ -561,9 +561,9 @@ const Sudoku = () => {
       <div className="sr-only" aria-live="polite">
         {ariaMessage}
       </div>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
-        <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-black/30 p-4 shadow-lg backdrop-blur">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 p-2">
+        <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/30 p-2 shadow-lg backdrop-blur">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-3 text-sm sm:text-base">
               <label className="flex items-center gap-2" title="Select puzzle difficulty">
                 <span className="text-white/70">Difficulty</span>
@@ -653,10 +653,10 @@ const Sudoku = () => {
             </div>
           </div>
 
-          <div className="flex flex-col gap-4 lg:flex-row">
-            <div className="flex flex-1 flex-col items-center gap-4">
+          <div className="flex flex-wrap justify-center gap-3">
+            <div className="flex min-w-0 max-w-xl flex-[2_1_21rem] flex-col items-center gap-4">
               <div
-                className="w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-3 shadow-inner"
+                className="w-full rounded-2xl border border-white/10 bg-slate-900/60 p-1.5 shadow-inner [container-type:inline-size]"
                 role="grid"
                 aria-label="Sudoku board"
               >
@@ -685,10 +685,8 @@ const Sudoku = () => {
                           settings.showIncorrect && !original && solution.length > 0 && val !== 0 && val !== solution[r][c];
 
                         const borderClasses = [
-                          r % 3 === 0 ? 'border-t border-white/10' : 'border-t border-white/5',
-                          c % 3 === 0 ? 'border-l border-white/10' : 'border-l border-white/5',
-                          r === SIZE - 1 ? 'border-b border-white/10' : '',
-                          c === SIZE - 1 ? 'border-r border-white/10' : '',
+                          r > 0 && r % 3 === 0 ? 'border-t-[3px] border-slate-700' : '',
+                          c > 0 && c % 3 === 0 ? 'border-l-[3px] border-slate-700' : '',
                         ]
                           .filter(Boolean)
                           .join(' ');
@@ -696,7 +694,7 @@ const Sudoku = () => {
                         return (
                           <div
                             key={`${r}-${c}`}
-                            className={`relative flex h-10 w-10 items-center justify-center rounded-lg bg-white/95 font-mono text-lg transition duration-200 ease-out sm:h-12 sm:w-12 ${
+                            className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-md bg-white/95 font-mono text-lg transition duration-200 ease-out ${
                               original ? 'text-slate-800' : 'text-slate-900'
                             } ${
                               isSelected
@@ -716,9 +714,9 @@ const Sudoku = () => {
                             aria-label={`Row ${r + 1} Column ${c + 1}${original ? ' given value' : ''}`}
                           >
                             <input
-                              className={`peer h-full w-full ${
+                              className={`peer h-full min-w-0 w-full p-0 ${
                                 original ? 'cursor-not-allowed' : 'cursor-text'
-                              } bg-transparent text-center text-xl font-semibold leading-none outline-none transition focus:outline-none sm:text-2xl ${
+                              } bg-transparent text-center text-[clamp(0.9rem,5cqw,1.5rem)] font-semibold leading-none outline-none transition focus:outline-none ${
                                 conflict ? 'text-rose-100' : ''
                               } ${wrong ? 'text-rose-900' : ''}`}
                               ref={(el) => (inputRefs.current[r][c] = el)}
@@ -737,7 +735,7 @@ const Sudoku = () => {
                               inputMode="numeric"
                             />
                             {cell.candidates.length > 0 && val === 0 && (
-                              <div className="pointer-events-none absolute inset-[2px] grid grid-cols-3 gap-[1px] rounded-md bg-white/60 text-[10px] font-semibold leading-3 text-slate-600">
+                              <div className="pointer-events-none absolute inset-[2px] grid grid-cols-3 gap-[1px] rounded-md bg-white/60 text-[clamp(6px,2.6cqw,11px)] font-semibold leading-none text-slate-600">
                                 {range(9).map((n) => (
                                   <div key={n} className="flex items-center justify-center">
                                     {cell.candidates.includes(n + 1) ? n + 1 : ''}
@@ -788,7 +786,7 @@ const Sudoku = () => {
               )}
             </div>
 
-            <aside className="flex w-full flex-col gap-4 rounded-2xl border border-white/10 bg-slate-900/40 p-4 text-sm sm:text-base lg:w-80">
+            <aside className="flex min-w-0 max-w-xl flex-[1_1_17rem] flex-col gap-3 rounded-2xl border border-white/10 bg-slate-900/40 p-3 text-sm sm:text-base">
               <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white/50">
                 <span>Statistics</span>
                 {completed && (

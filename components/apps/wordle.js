@@ -1,3 +1,4 @@
+import { shouldHandleGameKey } from '../../utils/gameInput';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   getWordOfTheDay,
@@ -140,7 +141,8 @@ const evaluateGuess = (guess, answer) => {
   return result;
 };
 
-const Wordle = () => {
+const Wordle = ({ windowMeta } = {}) => {
+  const isFocused = windowMeta?.isFocused ?? true;
   const [dictName, setDictName] = usePersistentState(
     'wordle-dictionary',
     'common',
@@ -150,7 +152,10 @@ const Wordle = () => {
     () => normalizeDictName(dictName),
     [dictName]
   );
-  const wordList = dictionaries[activeDictName] || dictionaries.common || [];
+  const wordList = useMemo(
+    () => dictionaries[activeDictName] || dictionaries.common || [],
+    [activeDictName]
+  );
   const solution = useMemo(
     () => getWordOfTheDay(activeDictName),
     [activeDictName]
@@ -299,7 +304,7 @@ const Wordle = () => {
       .slice(0, 5);
   }, [solverEnabled, isGameOver, wordList, remainingWords]);
 
-  const updateStreaks = (hist) => {
+  const updateStreaks = useCallback((hist) => {
     const dates = Object.keys(hist).sort();
     let curr = 0;
     let max = 0;
@@ -320,7 +325,7 @@ const Wordle = () => {
       }
     });
     setStreak({ current: curr, max });
-  };
+  }, [setStreak]);
 
   const handleAnalyze = () => {
     if (!wordList.length) {
@@ -451,6 +456,7 @@ const Wordle = () => {
       hardMode,
       history,
       isGameOver,
+      setGuesses,
       setHistory,
       setStats,
       solution,
@@ -560,21 +566,12 @@ const Wordle = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handler = (event) => {
+      if (!shouldHandleGameKey(event, { isFocused })) return;
       if (showHelp) {
         if (event.key === 'Escape') {
           event.preventDefault();
           setShowHelp(false);
         }
-        return;
-      }
-      const target = event.target;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
         return;
       }
       if (event.key === 'Backspace') {
@@ -599,7 +596,7 @@ const Wordle = () => {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleBackspace, handleEnter, handleEscape, handleLetterInput, showHelp]);
+  }, [handleBackspace, handleEnter, handleEscape, handleLetterInput, showHelp, isFocused]);
 
   useEffect(() => {
     if (!guesses.length) return;
@@ -714,10 +711,11 @@ const Wordle = () => {
         </button>
       </div>
 
-      <div className="flex space-x-4">
+      <div className="flex flex-wrap justify-center gap-3">
         <label className="flex items-center space-x-1 text-sm">
           <input
             type="checkbox"
+            aria-label="Color Blind"
             checked={colorBlind}
             onChange={() => setColorBlind(!colorBlind)}
           />
@@ -726,6 +724,7 @@ const Wordle = () => {
         <label className="flex items-center space-x-1 text-sm">
           <input
             type="checkbox"
+            aria-label="Hard Mode"
             checked={hardMode}
             onChange={() => setHardMode(!hardMode)}
           />
@@ -734,6 +733,7 @@ const Wordle = () => {
         <label className="flex items-center space-x-1 text-sm">
           <input
             type="checkbox"
+            aria-label="Solver"
             checked={solverEnabled}
             onChange={() => setSolverEnabled(!solverEnabled)}
           />
@@ -985,8 +985,12 @@ const Calendar = ({ history }) => {
     );
   }
   return (
-    <div className="grid grid-cols-7 gap-1" role="grid" aria-label="Last 30 days">
-      {cells}
+    <div className="grid gap-1" role="grid" aria-label="Last 30 days">
+      {Array.from({ length: Math.ceil(cells.length / 7) }, (_, row) => (
+        <div key={row} className="grid grid-cols-7 gap-1" role="row">
+          {cells.slice(row * 7, row * 7 + 7)}
+        </div>
+      ))}
     </div>
   );
 };
