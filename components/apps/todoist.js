@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RRule } from 'rrule';
 import { parseRecurring } from '../../apps/todoist/utils/recurringParser';
 
@@ -22,6 +22,29 @@ const PRIORITY_COLORS = {
   low: 'bg-ubt-green',
 };
 
+function localDay(date = new Date()) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+function parseGroups(text) {
+  const value = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || !Object.keys(value).some((key) => Object.hasOwn(initialGroups, key))) {
+    throw new Error('Invalid task list');
+  }
+  for (const tasks of Object.values(value)) {
+    if (!Array.isArray(tasks) || !tasks.every((task) =>
+      task && (typeof task.id === 'number' || typeof task.id === 'string')
+      && typeof task.title === 'string'
+      && ['due', 'section', 'priority', 'recurring', 'rrule'].every((key) =>
+        task[key] == null || typeof task[key] === 'string'))) {
+      throw new Error('Invalid task data');
+    }
+  }
+  return { ...initialGroups, ...value };
+}
+
 export default function Todoist() {
   const [groups, setGroups] = useState(initialGroups);
   const [animating, setAnimating] = useState('');
@@ -32,8 +55,13 @@ export default function Todoist() {
     section: '',
     recurring: '',
   });
-  const [recurringPreview, setRecurringPreview] = useState([]);
-  const [recurringRule, setRecurringRule] = useState('');
+  const schedule = useMemo(() => parseRecurring(
+    form.recurring, new Date(form.due || localDay()),
+  ), [form.due, form.recurring]);
+  const recurringPreview = schedule?.preview ?? [];
+  const [error, setError] = useState('');
+  const storageBlocked = useRef(false);
+  const [storageWarning, setStorageWarning] = useState('');
   const [quick, setQuick] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -48,80 +76,48 @@ export default function Todoist() {
   });
   const dragged = useRef({ group: '', id: null, title: '' });
   const liveRef = useRef(null);
-  const workerRef = useRef(null);
+  const animationTimer = useRef(null);
   const quickRef = useRef(null);
   const prefersReducedMotion = useRef(
     typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
   );
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    try {
       const data = localStorage.getItem(STORAGE_KEY);
-      if (data) {
-        try {
-          setGroups({ ...initialGroups, ...JSON.parse(data) });
-        } catch {
-          // ignore bad data
-        }
-      }
+      if (data) setGroups(parseGroups(data));
+    } catch {
+      storageBlocked.current = true;
+      setStorageWarning('Could not read saved tasks. Changes are temporary. Export them before closing.');
     }
+    return () => clearTimeout(animationTimer.current);
   }, []);
 
-  useEffect(() => {
-    const handler = (e) => {
-      if (
-        e.key.toLowerCase() === 'q' &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
-      ) {
-        e.preventDefault();
-        quickRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && typeof Worker === 'function') {
-      workerRef.current = new Worker(new URL('./todoist.worker.js', import.meta.url));
-      workerRef.current.onmessage = (e) => {
-        const { groups: newGroups, taskTitle, to } = e.data || {};
-        if (newGroups && taskTitle && to) {
-          finalizeMove(newGroups, taskTitle, to);
-        }
-      };
+  const updateGroups = (newGroups) => {
+    setGroups(newGroups);
+    if (storageBlocked.current) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
+      setStorageWarning('');
+    } catch {
+      setStorageWarning('Tasks could not be saved. Export your changes before closing.');
     }
-    return () => workerRef.current?.terminate();
-  }, [finalizeMove]);
+  };
 
-  const announce = useCallback((task, group) => {
-    if (liveRef.current) {
-      liveRef.current.textContent = `Moved ${task} to ${group}`;
+  const announce = (task, group) => {
+    if (liveRef.current) liveRef.current.textContent = `Moved ${task} to ${group}`;
+  };
+
+  const finalizeMove = (newGroups, taskTitle, to) => {
+    updateGroups(newGroups);
+    announce(taskTitle, to);
+    if (!prefersReducedMotion.current) {
+      clearTimeout(animationTimer.current);
+      setAnimating(to);
+      animationTimer.current = setTimeout(() => setAnimating(''), 500);
     }
-  }, []);
-
-  const finalizeMove = useCallback(
-    (newGroups, taskTitle, to) => {
-      setGroups(newGroups);
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
-        } catch {
-          // ignore
-        }
-      }
-      announce(taskTitle, to);
-      if (!prefersReducedMotion.current) {
-        requestAnimationFrame(() => {
-          setAnimating(to);
-          setTimeout(() => setAnimating(''), 500);
-        });
-      }
-    },
-    [announce],
-  );
+  };
 
   const handleDragStart = (group, task) => (e) => {
     dragged.current = { group, id: task.id, title: task.title };
@@ -133,12 +129,7 @@ export default function Todoist() {
     const { group: from, id, title } = dragged.current;
     if (!id || from === group) return;
     if (WIP_LIMITS[group] && groups[group].length >= WIP_LIMITS[group]) return;
-    if (workerRef.current) {
-      workerRef.current.postMessage({ type: 'move', groups, from, to: group, id });
-    } else {
-      const newGroups = moveTask(groups, from, group, id);
-      finalizeMove(newGroups, title, group);
-    }
+    finalizeMove(moveTask(groups, from, group, id), title, group);
   };
 
   const handleDragOver = (e) => e.preventDefault();
@@ -157,17 +148,6 @@ export default function Todoist() {
     return newGroups;
   };
 
-  const updateGroups = (newGroups) => {
-    setGroups(newGroups);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
-      } catch {
-        // ignore
-      }
-    }
-  };
-
   const handleDayDrop = (date) => (e) => {
     e.preventDefault();
     const { group, id, title } = dragged.current;
@@ -178,14 +158,7 @@ export default function Todoist() {
         t.id === id ? { ...t, due: date } : t,
       ),
     };
-    setGroups(newGroups);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
-      } catch {
-        // ignore
-      }
-    }
+    updateGroups(newGroups);
     announce(title, date);
   };
 
@@ -197,14 +170,15 @@ export default function Todoist() {
       [group]: [...groups[group]],
     };
     const idx = newGroups[group].findIndex((t) => t.id === id);
-    if (idx > -1) {
-      newGroups[group][idx] = { ...newGroups[group][idx], title };
+    if (idx > -1 && title.trim()) {
+      newGroups[group][idx] = { ...newGroups[group][idx], title: title.trim() };
       updateGroups(newGroups);
     }
     setEditingTask({ id: null, group: '', title: '' });
   };
 
   const handleKeyDown = (group, task) => (e) => {
+    if (e.target !== e.currentTarget) return;
     const names = Object.keys(groups);
     const index = groups[group].findIndex((t) => t.id === task.id);
     if (e.key === ' ' || (e.ctrlKey && e.key.toLowerCase() === 'd')) {
@@ -234,18 +208,7 @@ export default function Todoist() {
       const colIndex = names.indexOf(group);
       const target = names[colIndex + dir];
       if (target && !(WIP_LIMITS[target] && groups[target].length >= WIP_LIMITS[target])) {
-        if (workerRef.current) {
-          workerRef.current.postMessage({
-            type: 'move',
-            groups,
-            from: group,
-            to: target,
-            id: task.id,
-          });
-        } else {
-          const newGroups = moveTask(groups, group, target, task.id);
-          finalizeMove(newGroups, task.title, target);
-        }
+        finalizeMove(moveTask(groups, group, target, task.id), task.title, target);
       }
     }
   };
@@ -253,36 +216,17 @@ export default function Todoist() {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setForm({ ...form, [name]: value });
-    if (name === 'recurring') {
-      const result = parseRecurring(
-        value,
-        form.due ? new Date(form.due) : new Date(),
-      );
-      setRecurringRule(result?.rrule || '');
-      setRecurringPreview(result?.preview || []);
-    }
   };
 
-  useEffect(() => {
-    if (form.recurring) {
-      const result = parseRecurring(
-        form.recurring,
-        form.due ? new Date(form.due) : new Date(),
-      );
-      setRecurringRule(result?.rrule || '');
-      setRecurringPreview(result?.preview || []);
-    } else {
-      setRecurringRule('');
-      setRecurringPreview([]);
-    }
-  }, [form.due, form.recurring]);
-
   const getNextDue = (task) => {
-    const baseDate = task.due ? new Date(task.due) : new Date();
+    const baseDate = new Date(task.due || localDay());
     if (task.rrule) {
       try {
-        const rule = RRule.fromString(task.rrule);
-        const next = rule.after(baseDate, true);
+        // Older exports omit DTSTART. Anchor those schedules at the saved due day.
+        const options = RRule.parseString(task.rrule);
+        if (!options.dtstart) options.dtstart = baseDate;
+        const rule = new RRule(options);
+        const next = rule.after(baseDate);
         return next ? next.toISOString().split('T')[0] : task.due;
       } catch {
         return task.due;
@@ -334,28 +278,21 @@ export default function Todoist() {
         return { ...t, completed: !t.completed };
       }),
     };
-    setGroups(newGroups);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
-      } catch {
-        // ignore
-      }
-    }
+    updateGroups(newGroups);
   };
 
   const handleAdd = (e) => {
     e.preventDefault();
-    if (!form.title) return;
+    if (!form.title.trim() || (form.recurring.trim() && !schedule)) return;
     if (WIP_LIMITS.Today && groups.Today.length >= WIP_LIMITS.Today) return;
     const newTask = {
       id: Date.now(),
-      title: form.title,
-      due: form.due || undefined,
+      title: form.title.trim(),
+      due: form.due || recurringPreview[0]?.toISOString().slice(0, 10),
       priority: form.priority,
       section: form.section || undefined,
-      recurring: form.recurring || undefined,
-      rrule: recurringRule || undefined,
+      recurring: form.recurring.trim() || undefined,
+      rrule: schedule?.rrule,
       completed: false,
     };
     const newGroups = {
@@ -364,8 +301,6 @@ export default function Todoist() {
     };
     finalizeMove(newGroups, form.title, 'Today');
     setForm({ title: '', due: '', priority: 'medium', section: '', recurring: '' });
-    setRecurringRule('');
-    setRecurringPreview([]);
   };
 
   const handleQuickAdd = (e) => {
@@ -377,11 +312,11 @@ export default function Todoist() {
     if (/\btomorrow\b/.test(inputLower)) {
       const d = new Date();
       d.setDate(d.getDate() + 1);
-      due = d.toISOString().split('T')[0];
+      due = localDay(d);
       dateText = 'tomorrow';
     } else if (/\btoday\b/.test(inputLower)) {
       const d = new Date();
-      due = d.toISOString().split('T')[0];
+      due = localDay(d);
       dateText = 'today';
     } else if (/next\s+(\w+)/.test(inputLower)) {
       const match = inputLower.match(/next\s+(\w+)/);
@@ -392,7 +327,7 @@ export default function Todoist() {
           if (word === 'week') d.setDate(d.getDate() + 7);
           if (word === 'month') d.setMonth(d.getMonth() + 1);
           if (word === 'year') d.setFullYear(d.getFullYear() + 1);
-          due = d.toISOString().split('T')[0];
+          due = localDay(d);
         } else {
           const dayIndex = [
             'sunday',
@@ -409,7 +344,7 @@ export default function Todoist() {
             if (add === 0) add = 7;
             const d = new Date();
             d.setDate(d.getDate() + add);
-            due = d.toISOString().split('T')[0];
+            due = localDay(d);
           }
         }
         dateText = match[0];
@@ -434,7 +369,7 @@ export default function Todoist() {
           if (add === 0) add = 7;
           const d = new Date();
           d.setDate(d.getDate() + add);
-          due = d.toISOString().split('T')[0];
+          due = localDay(d);
         }
         dateText = dayMatch[1];
       }
@@ -444,8 +379,8 @@ export default function Todoist() {
     const recurringMatch = quick.match(/every\s+([a-z0-9\s]+)/i);
     const priorityMap = { '1': 'high', '2': 'medium', '3': 'low' };
     const priority = priorityMatch ? priorityMap[priorityMatch[1]] : 'medium';
-    let title = quick;
-    if (dateText) {
+    let title = quick.trim();
+    if (dateText && !recurringMatch?.[0].toLowerCase().includes(dateText)) {
       title = title.replace(new RegExp(dateText, 'i'), '').trim();
     }
     if (priorityMatch) {
@@ -463,9 +398,14 @@ export default function Todoist() {
     if (recurringMatch) {
       const parsed = parseRecurring(
         recurringMatch[0],
-        due ? new Date(due) : new Date(),
+        new Date(due || localDay()),
       );
-      rrule = parsed?.rrule;
+      if (!parsed) {
+        setError('Try a schedule like every Monday or every 2 weeks.');
+        return;
+      }
+      setError('');
+      rrule = parsed.rrule;
       if (!due && parsed?.preview[0]) {
         due = parsed.preview[0].toISOString().split('T')[0];
       }
@@ -500,26 +440,28 @@ export default function Todoist() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      // ignore
+      setError('Export failed. Check your browser download settings.');
     }
   };
 
   const handleImport = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(reader.result);
-        const newGroups = { ...initialGroups, ...parsed };
-        setGroups(newGroups);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
-        }
+        const imported = parseGroups(reader.result);
+        if (Object.values(groups).some((tasks) => tasks.length)
+          && !window.confirm('Replace your current tasks with the imported list?')) return;
+        updateGroups(imported);
+        setActiveProject('all');
+        setError('');
       } catch {
-        // ignore
+        setError('Invalid task file. Existing tasks are unchanged.');
       }
     };
+    reader.onerror = () => setError('Could not read the task file.');
     reader.readAsText(file);
   };
 
@@ -550,7 +492,7 @@ export default function Todoist() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      // ignore
+      setError('Export failed. Check your browser download settings.');
     }
   };
 
@@ -587,6 +529,7 @@ export default function Todoist() {
   const handleImportCsv = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     const reader = new FileReader();
     reader.onload = () => {
       try {
@@ -595,7 +538,7 @@ export default function Todoist() {
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter(Boolean);
-        if (lines.length < 2) return;
+        if (lines.length < 2) throw new Error('Missing rows');
         const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
         const idx = {
           title: headers.indexOf('title'),
@@ -606,6 +549,7 @@ export default function Todoist() {
         };
         const imported = lines.slice(1).map((line) => {
           const cols = parseCsvLine(line);
+          if (!cols[idx.title]) throw new Error('Missing title');
           let due = cols[idx.due] || '';
           let recurring = cols[idx.recurring] || '';
           let rrule;
@@ -614,7 +558,7 @@ export default function Todoist() {
             const full = text.startsWith('every') ? text : `every ${text}`;
             const parsed = parseRecurring(
               full,
-              due ? new Date(due) : new Date()
+              new Date(due || localDay())
             );
             rrule = parsed?.rrule;
             if (!due && parsed?.preview[0]) {
@@ -636,14 +580,13 @@ export default function Todoist() {
           ...groups,
           Today: [...groups.Today, ...imported],
         };
-        setGroups(newGroups);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(newGroups));
-        }
+        updateGroups(newGroups);
+        setError('');
       } catch {
-        // ignore
+        setError('Invalid CSV. Check the title column and each row.');
       }
     };
+    reader.onerror = () => setError('Could not read the CSV file.');
     reader.readAsText(file);
   };
 
@@ -659,7 +602,7 @@ export default function Todoist() {
 
   const renderTask = (group, task) => {
     const isEditing = editingTask.id === task.id;
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDay();
     let chipColor = 'bg-blue-100 text-blue-700';
     if (task.due) {
       if (task.due < today) chipColor = 'bg-red-100 text-red-700';
@@ -684,13 +627,13 @@ export default function Todoist() {
               className="w-6 h-6 focus:ring-2 focus:ring-blue-500"
             />
           </label>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0 break-words">
             <div className="flex items-center">
               <span
                 className={`w-2 h-2 rounded-full mr-2 ${PRIORITY_COLORS[task.priority]}`}
                 aria-label={`priority ${task.priority}`}
               />
-              <div className={`font-medium ${task.completed ? 'line-through text-gray-500' : ''}`}>{task.title}</div>
+              <div className={`min-w-0 font-medium ${task.completed ? 'line-through text-gray-500' : ''}`}>{task.title}</div>
             </div>
             <div className="flex flex-wrap gap-2 text-xs text-gray-500">
               {task.due && (
@@ -716,6 +659,7 @@ export default function Todoist() {
         >
           {isEditing && (
             <input
+              aria-label="Edit task title"
               value={editingTask.title}
               onChange={(e) =>
                 setEditingTask({ ...editingTask, title: e.target.value })
@@ -733,13 +677,13 @@ export default function Todoist() {
 
   const renderGroup = (name) => {
     const filtered = groups[name].filter(matchesTask);
-    const bySection = {};
+    const bySection = Object.create(null);
     filtered.forEach((t) => {
       const sec = t.section || 'General';
       if (!bySection[sec]) bySection[sec] = [];
       bySection[sec].push(t);
     });
-    const groupClass = `flex-1 px-2 py-1.5 border-r last:border-r-0 border-gray-300 overflow-y-auto ${
+    const groupClass = `flex-1 min-w-[min(100%,14rem)] px-2 py-1.5 border-r last:border-r-0 border-gray-300 overflow-y-auto ${
       !prefersReducedMotion.current ? 'transition-colors' : ''
     } ${animating === name ? 'bg-blue-200' : ''}`;
     return (
@@ -772,7 +716,7 @@ export default function Todoist() {
     );
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDay();
   const flatTasks = Object.entries(groups).flatMap(([g, arr]) =>
     arr.map((t) => ({ ...t, group: g }))
   );
@@ -786,7 +730,7 @@ export default function Todoist() {
   const renderCalendar = () => {
     const start = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1);
     const end = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 0);
-    const tasksByDate = {};
+    const tasksByDate = Object.create(null);
     flatTasks
       .filter((t) => t.due && matchesTask(t))
       .forEach((t) => {
@@ -795,13 +739,7 @@ export default function Todoist() {
     const days = [];
     for (let i = 0; i < start.getDay(); i++) days.push(null);
     for (let d = 1; d <= end.getDate(); d++) {
-      const dateStr = new Date(
-        calendarDate.getFullYear(),
-        calendarDate.getMonth(),
-        d,
-      )
-        .toISOString()
-        .split('T')[0];
+      const dateStr = localDay(new Date(calendarDate.getFullYear(), calendarDate.getMonth(), d));
       days.push({ dateStr, tasks: tasksByDate[dateStr] || [] });
     }
     while (days.length % 7 !== 0) days.push(null);
@@ -862,7 +800,7 @@ export default function Todoist() {
                       key={t.id}
                       draggable
                       onDragStart={handleDragStart(t.group, t)}
-                      className="mt-1 p-1 bg-white text-black rounded text-xs"
+                      className="mt-1 p-1 bg-white text-black rounded text-xs break-words"
                     >
                       {t.title}
                     </div>
@@ -877,11 +815,22 @@ export default function Todoist() {
   };
 
   return (
-    <div className="flex h-full w-full" role="application">
-      <aside className="w-40 border-r p-1 space-y-1">
+    <div
+      className="flex h-full w-full flex-col overflow-auto bg-slate-100 text-slate-900 [&_input]:bg-white [&_select]:bg-white [&_input]:text-slate-900 [&_select]:text-slate-900 [&_input]:rounded [&_select]:rounded [&_input]:min-w-0 [&_input]:max-w-full"
+      role="region"
+      aria-label="Tasks"
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() === 'q' && !event.altKey && !event.metaKey && !event.ctrlKey
+          && !event.target.closest('input, textarea, select, [contenteditable]')) {
+          event.preventDefault();
+          quickRef.current?.focus();
+        }
+      }}
+    >
+      <aside className="flex gap-1 flex-wrap border-b p-2 bg-slate-200">
         <button
           onClick={() => setActiveProject('all')}
-          className={`w-full text-left px-2 py-1 rounded-full transition-colors ${
+          className={`text-left px-2 py-1 rounded-full transition-colors ${
             activeProject === 'all'
               ? 'bg-gray-800 text-white'
               : 'text-gray-700 hover:bg-gray-200'
@@ -893,7 +842,7 @@ export default function Todoist() {
           <button
             key={name}
             onClick={() => setActiveProject(name)}
-            className={`w-full text-left px-2 py-1 rounded-full transition-colors ${
+            className={`text-left px-2 py-1 rounded-full transition-colors ${
               activeProject === name
                 ? 'bg-gray-800 text-white'
                 : 'text-gray-700 hover:bg-gray-200'
@@ -905,9 +854,12 @@ export default function Todoist() {
       </aside>
       <div className="flex flex-1 flex-col">
         <div aria-live="polite" className="sr-only" ref={liveRef} />
+        {storageWarning && <p role="alert" className="bg-amber-100 p-2">{storageWarning}</p>}
+        {error && <p role="alert" className="bg-red-100 p-2">{error}</p>}
         <div className="p-2 border-b flex flex-col gap-2">
           <form onSubmit={handleQuickAdd} className="flex gap-2">
             <input
+              aria-label="Quick add"
               ref={quickRef}
               value={quick}
               onChange={(e) => setQuick(e.target.value)}
@@ -923,6 +875,7 @@ export default function Todoist() {
         </form>
         <form onSubmit={handleAdd} className="flex flex-wrap gap-2">
           <input
+            aria-label="Task title"
             name="title"
             value={form.title}
             onChange={handleChange}
@@ -933,12 +886,14 @@ export default function Todoist() {
           />
           <input
             type="date"
+            aria-label="Due date"
             name="due"
             value={form.due}
             onChange={handleChange}
             className="border p-1"
           />
           <input
+            aria-label="Section"
             name="section"
             value={form.section}
             onChange={handleChange}
@@ -946,12 +901,16 @@ export default function Todoist() {
             className="border p-1"
           />
           <input
+            aria-label="Recurring schedule"
             name="recurring"
             value={form.recurring}
             onChange={handleChange}
             placeholder="Recurring (e.g., every mon)"
             className="border p-1"
           />
+          {form.recurring.trim() && !schedule && (
+            <p role="alert">Try a schedule like every Monday or every 2 weeks.</p>
+          )}
           {recurringPreview.length > 0 && (
             <div className="text-xs text-gray-500">
               Next: {recurringPreview
@@ -960,6 +919,7 @@ export default function Todoist() {
             </div>
           )}
           <select
+            aria-label="Priority"
             name="priority"
             value={form.priority}
             onChange={handleChange}
@@ -978,12 +938,14 @@ export default function Todoist() {
         </form>
         <div className="flex flex-wrap gap-2">
           <input
+            aria-label="Search tasks"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search"
             className="border p-1 flex-1"
           />
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="border p-1"
@@ -993,6 +955,7 @@ export default function Todoist() {
             <option value="completed">Completed</option>
           </select>
           <select
+            aria-label="Filter by priority"
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
             className="border p-1"
@@ -1012,14 +975,14 @@ export default function Todoist() {
           <button className="px-2 py-1 border rounded" onClick={handleExportCsv}>Export CSV</button>
           <label className="px-2 py-1 border rounded cursor-pointer">
             Import
-            <input type="file" accept="application/json" onChange={handleImport} className="sr-only" />
+            <input aria-label="Import JSON" type="file" accept="application/json" onChange={handleImport} className="sr-only" />
           </label>
           <label className="px-2 py-1 border rounded cursor-pointer">
             Import CSV
-            <input type="file" accept="text/csv" onChange={handleImportCsv} className="sr-only" />
+            <input aria-label="Import CSV" type="file" accept="text/csv" onChange={handleImportCsv} className="sr-only" />
           </label>
         </div>
-        <div className="flex flex-1">
+        <div className="flex flex-1 flex-wrap">
           {view === 'all'
             ? (activeProject === 'all'
                 ? projectNames.map((name) => renderGroup(name))

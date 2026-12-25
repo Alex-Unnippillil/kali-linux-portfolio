@@ -21,9 +21,9 @@ export interface ParseResult {
  * upcoming occurrences. Only basic phrases are supported.
  */
 export function parseRecurring(text: string, start: Date = new Date()): ParseResult | null {
-  if (!text) return null;
+  if (!text || !Number.isFinite(start.getTime())) return null;
   const cleaned = text.trim().toLowerCase();
-  if (!cleaned.startsWith('every')) return null;
+  if (!/^every\s+(?:[1-9]\d*\s+)?[a-z]+$/.test(cleaned)) return null;
 
   const tokens = cleaned.split(/\s+/).slice(1); // remove "every"
   let interval = 1;
@@ -40,6 +40,7 @@ export function parseRecurring(text: string, start: Date = new Date()): ParseRes
   } else {
     const maybeNumber = parseInt(tokens[0], 10);
     if (!isNaN(maybeNumber)) {
+      if (!Number.isSafeInteger(maybeNumber) || maybeNumber > 9999) return null;
       interval = maybeNumber;
       tokens.shift();
     }
@@ -64,9 +65,12 @@ export function parseRecurring(text: string, start: Date = new Date()): ParseRes
         break;
       default:
         // handle specific days like Monday, Tuesday etc
-        if (DAY_MAP[unit]) {
+        const day = Object.keys(DAY_MAP).find(
+          (name) => name === unit || name.slice(0, 3) === unit,
+        );
+        if (day) {
           freq = RRule.WEEKLY;
-          byweekday = [DAY_MAP[unit]];
+          byweekday = [DAY_MAP[day]];
         }
         break;
     }
@@ -74,12 +78,10 @@ export function parseRecurring(text: string, start: Date = new Date()): ParseRes
 
   if (freq == null) return null;
 
-  const options: any = { freq, interval };
-  if (byweekday) options.byweekday = byweekday;
-
+  // Keep the schedule unbounded, but only materialize the five preview dates.
+  const options = { freq, interval, byweekday, dtstart: start };
   const rule = new RRule(options);
-  const previewRule = new RRule({ ...options, dtstart: start });
-  const preview = previewRule.all().slice(0, 5);
+  const preview = new RRule({ ...options, count: 5 }).all();
 
   return { rrule: rule.toString(), preview };
 }
