@@ -272,6 +272,7 @@
     "__tests__/simonEngine.test.ts",
     "__tests__/snake.config.test.ts",
     "__tests__/sokoban.test.ts",
+    "__tests__/solitaire.ui.test.tsx",
     "__tests__/solitaireEngine.test.ts",
     "__tests__/solitaireLogic.test.ts",
     "__tests__/spaceInvaders.test.tsx",

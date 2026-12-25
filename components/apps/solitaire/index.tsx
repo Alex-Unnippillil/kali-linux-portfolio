@@ -87,10 +87,9 @@ const CardView: React.FC<{
     }
     const next = !faceDown;
     if (prev.current !== next) {
-      requestAnimationFrame(() => {
-        setShowFront(next);
-      });
+      const frame = requestAnimationFrame(() => setShowFront(next));
       prev.current = next;
+      return () => cancelAnimationFrame(frame);
     }
   }, [faceDown, disableFlip, reducedMotion]);
 
@@ -148,7 +147,7 @@ const Solitaire = () => {
   const [cascade, setCascade] = useState<AnimatedCard[]>([]);
   const [ariaMessage, setAriaMessage] = useState('');
   const timer = useRef<NodeJS.Timeout | null>(null);
-  const [paused, setPaused] = useState(prefersReducedMotion);
+  const [paused, setPaused] = useState(false);
   const [scale, setScale] = useState(1);
   const foundationRefs = useRef<(HTMLDivElement | null)[]>([]);
   const tableauRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -174,7 +173,22 @@ const Solitaire = () => {
   const foundationCountRef = useRef(0);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [redoStack, setRedoStack] = useState<HistoryEntry[]>([]);
-  const historyGuardRef = useRef(false);
+  const pendingTimers = useRef(new Set<number>());
+  const flightFrame = useRef<number | null>(null);
+  const schedule = useCallback((callback: () => void, delay: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimers.current.delete(id);
+      callback();
+    }, delay);
+    pendingTimers.current.add(id);
+  }, []);
+  const cancelAnimations = useCallback(() => {
+    pendingTimers.current.forEach((id) => window.clearTimeout(id));
+    pendingTimers.current.clear();
+    if (flightFrame.current !== null) cancelAnimationFrame(flightFrame.current);
+    flightFrame.current = null;
+  }, []);
+  useEffect(() => cancelAnimations, [cancelAnimations]);
   const gameRef = useRef(game);
   const [isShuffling, setIsShuffling] = useState(false);
   const [confettiSeed, setConfettiSeed] = useState(0);
@@ -232,32 +246,24 @@ const Solitaire = () => {
       options: { countMove?: boolean; trackHistory?: boolean; moveDelta?: number } = {},
     ) => {
       const { countMove = true, trackHistory = true, moveDelta = 1 } = options;
-      let changed = false;
-      setGame((prev) => {
-        const next = updater(prev);
-        if (next !== prev) {
-          changed = true;
-          if (!historyGuardRef.current && trackHistory) {
-            setHistory((h) => [...h.slice(-99), { state: prev, moveDelta }]);
-            setRedoStack([]);
-          }
-          if (countMove && !historyGuardRef.current) {
-            setMoves((m) => m + moveDelta);
-          }
-        }
-        historyGuardRef.current = false;
-        return next;
-      });
-      return changed;
+      // Only user actions enter this path. Initial deals, animation frames and
+      // history traversal set a snapshot directly and never consume the next undo.
+      const prev = gameRef.current;
+      const next = updater(prev);
+      if (next === prev) return false;
+      if (trackHistory) {
+        setHistory((h) => [...h.slice(-99), { state: prev, moveDelta }]);
+        setRedoStack([]);
+      }
+      if (countMove) setMoves((m) => m + moveDelta);
+      gameRef.current = next;
+      setGame(next);
+      return true;
     },
     [],
   );
 
   const recordManualMove = useCallback((snapshot: GameState, moveCount = 1) => {
-    if (historyGuardRef.current) {
-      setMoves((m) => m + moveCount);
-      return;
-    }
     setHistory((h) => [...h.slice(-99), { state: snapshot, moveDelta: moveCount }]);
     setRedoStack([]);
     setMoves((m) => m + moveCount);
@@ -275,7 +281,12 @@ const Solitaire = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const saved = JSON.parse(localStorage.getItem(statsKey) || '{}');
+    let saved: Partial<Stats> = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(statsKey) || '{}');
+    } catch {
+      // A damaged optional score log should not block a new deal.
+    }
     setStats({
       gamesPlayed: 0,
       gamesWon: 0,
@@ -294,12 +305,17 @@ const Solitaire = () => {
     const updateScale = () => {
       const root = rootRef.current;
       if (!root) return;
-      const width = root.scrollWidth;
-      const s = Math.min(1, window.innerWidth / width);
+      const available = root.parentElement?.clientWidth || window.innerWidth;
+      const s = Math.min(1, available / Math.max(1, root.scrollWidth));
       const minScale = 24 / 64;
       setScale(Math.max(s, minScale));
     };
     updateScale();
+    if (typeof ResizeObserver === 'function' && rootRef.current?.parentElement) {
+      const observer = new ResizeObserver(updateScale);
+      observer.observe(rootRef.current.parentElement);
+      return () => observer.disconnect();
+    }
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, []);
@@ -312,10 +328,6 @@ const Solitaire = () => {
     return () => document.removeEventListener('visibilitychange', handleVis);
   }, []);
 
-  useEffect(() => {
-    if (prefersReducedMotion) setPaused(true);
-  }, [prefersReducedMotion]);
-
   const resume = useCallback(() => setPaused(false), []);
 
   const start = useCallback(
@@ -325,6 +337,10 @@ const Solitaire = () => {
       daily = false,
       winnable = winnableOnly,
     ) => {
+      cancelAnimations();
+      setFlying([]);
+      setInvalidDrop(null);
+      setIsShuffling(false);
       const seed = daily
         ? Number(new Date().toISOString().slice(0, 10).replace(/-/g, ''))
         : undefined;
@@ -341,9 +357,8 @@ const Solitaire = () => {
       }
       if (!prefersReducedMotion && typeof window !== 'undefined') {
         setIsShuffling(true);
-        window.setTimeout(() => setIsShuffling(false), 900);
+        schedule(() => setIsShuffling(false), 900);
       }
-      historyGuardRef.current = true;
       setGame(initializeGame(mode, deck, seed, passLimit));
       setWon(false);
       setCascade([]);
@@ -369,6 +384,8 @@ const Solitaire = () => {
     [
       drawMode,
       variant,
+      cancelAnimations,
+      schedule,
       winnableOnly,
       passLimit,
       prefersReducedMotion,
@@ -436,7 +453,7 @@ const Solitaire = () => {
 
   useEffect(() => {
     const count = game.foundations.reduce((sum, p) => sum + p.length, 0);
-    if (count > foundationCountRef.current) {
+    if (count !== foundationCountRef.current) {
       const diff = count - foundationCountRef.current;
       setBankroll((b) => {
         const nb = b + diff * 5;
@@ -468,7 +485,7 @@ const Solitaire = () => {
         };
       });
       setCascade(cards);
-      requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
         setCascade((c) =>
           c.map((card) => ({
             ...card,
@@ -478,6 +495,7 @@ const Solitaire = () => {
           })),
         );
       });
+      return () => cancelAnimationFrame(frame);
     }
   }, [won, prefersReducedMotion, game.foundations, scale]);
 
@@ -561,11 +579,11 @@ const Solitaire = () => {
   const triggerInvalidDrop = useCallback((payload: DragPayload) => {
     const id = Date.now();
     setInvalidDrop({ id, payload });
-    setTimeout(() => {
+    schedule(() => {
       setInvalidDrop((current) => (current?.id === id ? null : current));
     }, 500);
     setAriaMessage('Invalid move');
-  }, []);
+  }, [schedule]);
 
   const finishDrag = useCallback(() => {
     clearDragVisuals();
@@ -637,8 +655,7 @@ const Solitaire = () => {
       cb: () => void = () => {},
     ) => {
       const root = rootRef.current;
-      if (!root) {
-        historyGuardRef.current = true;
+      if (!root || prefersReducedMotion) {
         setGame(toState);
         cb();
         return;
@@ -681,7 +698,6 @@ const Solitaire = () => {
         foundations: tempFoundations,
         score: toState.score - 10,
       };
-      historyGuardRef.current = true;
       setGame(tempState);
       const anim: AnimatedCard = {
         ...card,
@@ -692,46 +708,52 @@ const Solitaire = () => {
         ty: toY,
       };
       setFlying((f) => [...f, anim]);
-      requestAnimationFrame(() => {
+      flightFrame.current = requestAnimationFrame(() => {
         setFlying((f) =>
           f.map((c) => (c === anim ? { ...c, x: toX, y: toY } : c)),
         );
       });
-      setTimeout(() => {
-        setFlying((f) => f.filter((c) => c !== anim));
-        historyGuardRef.current = true;
+      schedule(() => {
+        setFlying((f) => f.filter((c) => c.suit !== anim.suit || c.value !== anim.value));
         setGame(toState);
         cb();
       }, 300);
     },
-    [foundationRefs, tableauRefs, wasteRef, rootRef, scale, cardVerticalOffset],
+    [foundationRefs, tableauRefs, wasteRef, rootRef, scale, cardVerticalOffset, prefersReducedMotion, schedule],
   );
 
   const runSolver = useCallback(() => {
+    if (autoCompleting || flying.length) return;
     const moves = solve(game);
+    if (!moves.length) {
+      setAriaMessage('No solution found for this deal');
+      return;
+    }
+    setAutoCompleting(true);
     const play = (index: number, g: GameState) => {
-      if (index >= moves.length) return;
+      if (index >= moves.length) {
+        setAutoCompleting(false);
+        return;
+      }
       const m = moves[index];
+      recordManualMove(g);
       let next = g;
       if (m.type === 'draw') {
         next = drawFromStock(g);
-        historyGuardRef.current = true;
         setGame(next);
-        setTimeout(() => play(index + 1, next), 300);
+        schedule(() => play(index + 1, next), 300);
         return;
       }
       if (m.type === 'wasteToTableau') {
         next = moveWasteToTableau(g, m.to);
-        historyGuardRef.current = true;
         setGame(next);
-        setTimeout(() => play(index + 1, next), 300);
+        schedule(() => play(index + 1, next), 300);
         return;
       }
       if (m.type === 'tableauToTableau') {
         next = moveTableauToTableau(g, m.from, m.index, m.to);
-        historyGuardRef.current = true;
         setGame(next);
-        setTimeout(() => play(index + 1, next), 300);
+        schedule(() => play(index + 1, next), 300);
         return;
       }
       if (m.type === 'wasteToFoundation') {
@@ -745,7 +767,7 @@ const Solitaire = () => {
       }
     };
     play(0, game);
-  }, [game, flyMove]);
+  }, [game, flyMove, autoCompleting, flying.length, recordManualMove, schedule]);
 
   const dropToTableau = useCallback((pileIndex: number, payload: DragPayload | null) => {
     if (!payload || dragHandledRef.current) return;
@@ -902,46 +924,47 @@ const Solitaire = () => {
     }
   };
 
+  const restore = useCallback((entry: HistoryEntry, direction: 1 | -1) => {
+    cancelAnimations();
+    setAutoCompleting(false);
+    setFlying([]);
+    setInvalidDrop(null);
+    setIsShuffling(false);
+    setHint(null);
+    gameRef.current = entry.state;
+    setGame(entry.state);
+    setMoves((m) => Math.max(0, m + direction * entry.moveDelta));
+    setWon(false);
+    setCascade([]);
+    setConfettiSeed((s) => s + 1);
+  }, [cancelAnimations]);
+
   const undo = useCallback(() => {
-    const currentGame = gameRef.current;
-    setHistory((h) => {
-      if (!h.length) {
-        setAriaMessage('Nothing to undo');
-        return h;
-      }
-      const lastEntry = h[h.length - 1];
-      setRedoStack((r) => [...r.slice(-99), { state: currentGame, moveDelta: lastEntry.moveDelta }]);
-      historyGuardRef.current = true;
-      setGame(lastEntry.state);
-      setMoves((m) => Math.max(0, m - lastEntry.moveDelta));
-      setWon(false);
-      setCascade([]);
-      setConfettiSeed((s) => s + 1);
-      updateStats((s) => ({ ...s, totalUndos: s.totalUndos + 1 }));
-      setAriaMessage('Undid last move');
-      return h.slice(0, -1);
-    });
-  }, [updateStats]);
+    const entry = history[history.length - 1];
+    if (!entry) {
+      setAriaMessage('Nothing to undo');
+      return;
+    }
+    const current = gameRef.current;
+    setRedoStack((r) => [...r.slice(-99), { state: current, moveDelta: entry.moveDelta }]);
+    setHistory(history.slice(0, -1));
+    restore(entry, -1);
+    updateStats((s) => ({ ...s, totalUndos: s.totalUndos + 1 }));
+    setAriaMessage('Undid last move');
+  }, [history, restore, updateStats]);
 
   const redo = useCallback(() => {
-    const currentGame = gameRef.current;
-    setRedoStack((r) => {
-      if (!r.length) {
-        setAriaMessage('Nothing to redo');
-        return r;
-      }
-      const lastEntry = r[r.length - 1];
-      setHistory((h) => [...h.slice(-99), { state: currentGame, moveDelta: lastEntry.moveDelta }]);
-      historyGuardRef.current = true;
-      setGame(lastEntry.state);
-      setMoves((m) => m + lastEntry.moveDelta);
-      setWon(false);
-      setCascade([]);
-      setConfettiSeed((s) => s + 1);
-      setAriaMessage('Redid last move');
-      return r.slice(0, -1);
-    });
-  }, []);
+    const entry = redoStack[redoStack.length - 1];
+    if (!entry) {
+      setAriaMessage('Nothing to redo');
+      return;
+    }
+    const current = gameRef.current;
+    setHistory((h) => [...h.slice(-99), { state: current, moveDelta: entry.moveDelta }]);
+    setRedoStack(redoStack.slice(0, -1));
+    restore(entry, 1);
+    setAriaMessage('Redid last move');
+  }, [redoStack, restore]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -956,7 +979,7 @@ const Solitaire = () => {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || isTypingTarget(event.target)) return;
+      if (paused || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || isTypingTarget(event.target)) return;
       const root = rootRef.current;
       const active = document.activeElement;
       if (root && active && !root.contains(active)) return;
@@ -979,7 +1002,7 @@ const Solitaire = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo]);
+  }, [undo, redo, paused]);
 
   const handleStockKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -1102,7 +1125,6 @@ const Solitaire = () => {
           if (manual) {
             updateStats((s) => ({ ...s, autoFinishes: s.autoFinishes + 1 }));
           }
-          historyGuardRef.current = true;
           setGame(next);
           setAriaMessage('Auto-complete finished the game');
         }
@@ -1340,6 +1362,7 @@ const Solitaire = () => {
               type="button"
               className={controlButtonClasses}
               onClick={runSolver}
+              disabled={autoCompleting || flying.length > 0}
               title="Let the solver demonstrate a win"
             >
               Solve
