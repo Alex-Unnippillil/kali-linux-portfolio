@@ -3,24 +3,24 @@ import PseudoDisasmViewer from './PseudoDisasmViewer';
 import FunctionTree from './FunctionTree';
 import CallGraph from './CallGraph';
 import ImportAnnotate from './ImportAnnotate';
-import { Capstone, Const, loadCapstone } from 'capstone-wasm';
+import sample from '../../../public/demo-data/ghidra/disassembly.json';
+import stringTable from '../../../public/demo-data/ghidra/strings.json';
 
-// Applies S1–S8 guidelines for responsive and accessible binary analysis UI
-const DEFAULT_WASM = '/wasm/ghidra.wasm';
-
-async function loadCapstoneModule() {
-  if (typeof window === 'undefined') return null;
-  await loadCapstone();
-  return { Capstone, Const };
+// This simulation renders bundled examples. It needs neither a hosted
+// Ghidra binary nor permission to compile WASM when opening the window.
+const functions = sample.functions;
+const strings = stringTable.strings;
+const funcMap = Object.fromEntries(functions.map((func) => [func.name, func]));
+const xrefs = {};
+for (const func of functions) {
+  for (const target of func.calls) (xrefs[target] ??= []).push(func.name);
 }
-
-// Disassembly data is now loaded from pre-generated JSON
 
 // S6: Interactive control flow graph with accessible labelling
 function ControlFlowGraph({ blocks, selected, onSelect, prefersReducedMotion }) {
   return (
     <svg
-      role="img"
+      role="group"
       aria-label="Control flow graph"
       viewBox="0 0 300 120"
       className="w-full h-full bg-black"
@@ -41,7 +41,10 @@ function ControlFlowGraph({ blocks, selected, onSelect, prefersReducedMotion }) 
         })
       )}
       {blocks.map((b) => (
-        <g key={b.id} onClick={() => onSelect(b.id)} className="cursor-pointer">
+        <g key={b.id} role="button" tabIndex={0} aria-label={b.label} aria-pressed={selected === b.id}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(b.id); }
+          }} onClick={() => onSelect(b.id)} className="cursor-pointer">
           <rect
             x={b.x - 30}
             y={b.y - 20}
@@ -69,11 +72,11 @@ function ControlFlowGraph({ blocks, selected, onSelect, prefersReducedMotion }) 
 
 export default function GhidraApp() {
   const [engine, setEngine] = useState('ghidra');
-  const [functions, setFunctions] = useState([]);
-  const [funcMap, setFuncMap] = useState({});
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(functions[0]?.name ?? null);
+  const [block, setBlock] = useState(null);
   const [hexMap, setHexMap] = useState({});
-  const [xrefs, setXrefs] = useState({});
+  const [engineError, setEngineError] = useState('');
+  const [enginePending, setEnginePending] = useState(false);
   const [liveMessage, setLiveMessage] = useState('');
   const decompileRef = useRef(null);
   const hexRef = useRef(null);
@@ -82,34 +85,20 @@ export default function GhidraApp() {
   const hexWorkerRef = useRef(null);
   const [query, setQuery] = useState('');
   const [funcNotes, setFuncNotes] = useState({});
-  const [strings, setStrings] = useState([]);
-  const [selectedString, setSelectedString] = useState(null);
+  const [selectedString, setSelectedString] = useState(strings[0]?.id ?? null);
   const [stringNotes, setStringNotes] = useState({});
   const [stringQuery, setStringQuery] = useState('');
   const [lineNotes, setLineNotes] = useState({});
   const capstoneRef = useRef(null);
   const [instructions, setInstructions] = useState([]);
   const [arch, setArch] = useState('x86');
-  // S1: Detect GHIDRA web support and fall back to Capstone
   const ensureCapstone = useCallback(async () => {
     if (capstoneRef.current) return capstoneRef.current;
-    const mod = await loadCapstoneModule();
+    const mod = await import('capstone-wasm');
+    await mod.loadCapstone();
     capstoneRef.current = mod;
     return mod;
   }, []);
-
-  useEffect(() => {
-    const wasmUrl = process.env.NEXT_PUBLIC_GHIDRA_WASM || DEFAULT_WASM;
-    if (typeof WebAssembly === 'undefined') {
-      setEngine('capstone');
-      ensureCapstone();
-      return;
-    }
-    WebAssembly.instantiateStreaming(fetch(wasmUrl), {}).catch(() => {
-      setEngine('capstone');
-      ensureCapstone();
-    });
-  }, [ensureCapstone]);
 
   const handleDrop = useCallback(
     async (e) => {
@@ -138,47 +127,21 @@ export default function GhidraApp() {
   );
 
   const switchEngine = async () => {
-    const next = engine === 'ghidra' ? 'capstone' : 'ghidra';
-    setEngine(next);
-    if (next === 'capstone') {
+    if (engine === 'capstone') {
+      setEngine('ghidra');
+      return;
+    }
+    setEnginePending(true);
+    try {
       await ensureCapstone();
+      setEngineError('');
+      setEngine('capstone');
+    } catch {
+      setEngineError('The optional WebAssembly engine is unavailable. You can still explore the local example.');
+    } finally {
+      setEnginePending(false);
     }
   };
-
-  // Load pre-generated disassembly JSON
-  useEffect(() => {
-    fetch('/demo-data/ghidra/disassembly.json')
-      .then((r) => r.json())
-      .then((data) => {
-        const map = {};
-        const xr = {};
-        data.functions.forEach((f) => {
-          map[f.name] = f;
-        });
-        data.functions.forEach((f) => {
-          (f.calls || []).forEach((c) => {
-            if (!xr[c]) xr[c] = [];
-            xr[c].push(f.name);
-          });
-        });
-        setFunctions(data.functions);
-        setFuncMap(map);
-        setXrefs(xr);
-        setSelected(data.functions[0]?.name || null);
-      });
-  }, []);
-
-  useEffect(() => {
-    fetch('/demo-data/ghidra/strings.json')
-      .then((r) => r.json())
-      .then((data) => {
-        setStrings(data.strings || []);
-        if (data.strings && data.strings[0]) {
-          setSelectedString(data.strings[0].id);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   // S2: Respect reduced motion preference
   useEffect(() => {
@@ -202,19 +165,25 @@ export default function GhidraApp() {
   }, []);
 
   useEffect(() => {
-    if (!hexWorkerRef.current || !selected) return;
+    if (!selected) return;
     const func = funcMap[selected];
     if (func && !hexMap[func.name]) {
+      if (!hexWorkerRef.current) {
+        const hex = Array.from(new TextEncoder().encode(func.code.join('\n')), (b) => b.toString(16).padStart(2, '0')).join(' ');
+        setHexMap((prev) => ({ ...prev, [func.name]: hex }));
+        return;
+      }
       hexWorkerRef.current.postMessage({
         id: func.name,
         code: func.code.join('\n'),
       });
     }
-  }, [selected, hexMap, funcMap]);
+  }, [selected, hexMap]);
 
   // S4: Announce selected function changes via live region
   useEffect(() => {
     if (selected) {
+      setBlock(null);
       setLiveMessage(`Selected function ${selected}`);
     }
   }, [selected]);
@@ -223,10 +192,12 @@ export default function GhidraApp() {
   useEffect(() => {
     const d = decompileRef.current;
     const h = hexRef.current;
+    if (!d || !h) return;
+    let frame;
     const sync = (source, target) => {
       if (syncing.current) return;
       syncing.current = true;
-      requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
         target.scrollTop = source.scrollTop;
         syncing.current = false;
       });
@@ -236,17 +207,19 @@ export default function GhidraApp() {
     d.addEventListener('scroll', onD);
     h.addEventListener('scroll', onH);
     return () => {
+      cancelAnimationFrame(frame);
+      syncing.current = false;
       d.removeEventListener('scroll', onD);
       h.removeEventListener('scroll', onH);
     };
-  }, []);
+  }, [engine]);
 
   if (engine === 'capstone') {
     return (
       <div
         className="w-full h-full flex flex-col bg-gray-900 text-gray-100"
         onDragOver={(e) => e.preventDefault()}
-        onDrop={handleDrop}
+        onDrop={(e) => handleDrop(e).catch(() => setEngineError('The local file could not be read.'))}
       >
         <div className="p-2 flex space-x-2">
           <button
@@ -256,6 +229,7 @@ export default function GhidraApp() {
             Use Ghidra
           </button>
           <select
+            aria-label="Architecture"
             value={arch}
             onChange={(e) => setArch(e.target.value)}
             className="text-black rounded"
@@ -264,6 +238,7 @@ export default function GhidraApp() {
             <option value="arm">ARM</option>
           </select>
         </div>
+        {engineError && <p role="alert">{engineError}</p>}
         {instructions.length === 0 ? (
           <div className="flex-1 flex items-center justify-center m-2 border-2 border-dashed border-gray-600">
             Drop a binary file here
@@ -293,25 +268,29 @@ export default function GhidraApp() {
   );
 
   return (
-    <div className="w-full h-full flex flex-col bg-gray-900 text-gray-100">
-      <div className="p-2">
+    <div className="w-full min-h-full flex flex-col bg-gray-900 text-gray-100">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+        <span className="text-sm text-sky-200">Offline example · Select a function to inspect its code and references.</span>
+        {engineError && <p role="status">{engineError}</p>}
         <button
+          disabled={enginePending}
           onClick={switchEngine}
           className="px-2 py-1 bg-gray-700 rounded"
         >
-          Use Capstone
+          {enginePending ? 'Loading…' : 'Use Capstone'}
         </button>
       </div>
       <div className="p-2 border-t border-gray-700">
         <ImportAnnotate />
       </div>
-      <div className="grid flex-1 grid-cols-1 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid auto-rows-[14rem] grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))]">
         <div className="border-b md:border-b-0 md:border-r border-gray-700 overflow-auto min-h-0 last:border-b-0 md:last:border-r-0">
           <div className="p-2">
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search symbols"
               placeholder="Search symbols"
               className="w-full mb-2 p-1 rounded text-black"
             />
@@ -336,8 +315,8 @@ export default function GhidraApp() {
         <div className="border-b md:border-b-0 md:border-r border-gray-700 min-h-0 last:border-b-0 md:last:border-r-0">
           <ControlFlowGraph
             blocks={currentFunc.blocks}
-            selected={null}
-            onSelect={() => {}}
+            selected={block}
+            onSelect={setBlock}
             prefersReducedMotion={prefersReducedMotion}
           />
         </div>
@@ -378,6 +357,7 @@ export default function GhidraApp() {
                       },
                     })
                   }
+                  aria-label={`Note for line ${idx + 1}`}
                   placeholder="note"
                   className="ml-2 w-24 text-xs text-black rounded"
                 />
@@ -420,6 +400,7 @@ export default function GhidraApp() {
           Notes for {selected || 'function'}
         </label>
         <textarea
+          aria-label="Function notes"
           value={funcNotes[selected] || ''}
           onChange={(e) =>
             setFuncNotes({ ...funcNotes, [selected]: e.target.value })
@@ -433,6 +414,7 @@ export default function GhidraApp() {
             type="text"
             value={stringQuery}
             onChange={(e) => setStringQuery(e.target.value)}
+            aria-label="Search strings"
             placeholder="Search strings"
             className="w-full mb-2 p-1 rounded text-black"
           />
@@ -458,6 +440,7 @@ export default function GhidraApp() {
             }
           </label>
           <textarea
+            aria-label="String notes"
             value={stringNotes[selectedString] || ''}
             onChange={(e) =>
               setStringNotes({

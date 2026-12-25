@@ -1,28 +1,12 @@
-import React, { useEffect, useState } from 'react';
-
-const DEFAULT_SNIPPET = [
-  { pseudo: 'int square(int x) {', asm: 'square:' },
-  { pseudo: '  return x * x;', asm: '  imul eax, edi, edi' },
-  { pseudo: '}', asm: '  ret' },
-];
+import React, { useState } from 'react';
+import { copyToClipboard } from '../../../utils/clipboard';
+import { snippet } from '../../../public/demo-data/ghidra/pseudocode.json';
 
 export default function PseudoDisasmViewer() {
   const [hover, setHover] = useState(null);
-  const [snippet, setSnippet] = useState(DEFAULT_SNIPPET);
-
-  useEffect(() => {
-    fetch('/demo-data/ghidra/pseudocode.json')
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.snippet) setSnippet(data.snippet);
-      })
-      .catch(() => {});
-  }, []);
-
-  const handleCopy = (text) => {
-    if (navigator && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-    }
+  const [feedback, setFeedback] = useState('');
+  const handleCopy = async (text) => {
+    setFeedback(await copyToClipboard(text) ? 'Copied line.' : 'Copy unavailable. Select the line manually.');
   };
 
   const renderColumn = (key, label, descId) => (
@@ -32,23 +16,24 @@ export default function PseudoDisasmViewer() {
       className="w-1/2 overflow-auto p-2 whitespace-pre-wrap"
     >
       {snippet.map((line, idx) => (
-        <div
+        <button type="button"
           key={`${key}-${idx}`}
           onMouseEnter={() => setHover(idx)}
           onMouseLeave={() => setHover(null)}
           onClick={() => handleCopy(line[key])}
-          className={`cursor-pointer ${
+          className={`block w-full text-left cursor-pointer ${
             hover === idx ? 'bg-yellow-700' : ''
           }`}
         >
           {line[key]}
-        </div>
+        </button>
       ))}
     </pre>
   );
 
   return (
     <div className="w-full h-48 flex border-t border-gray-700 bg-gray-800 text-sm text-gray-100">
+      <p role="status" className="sr-only">{feedback}</p>
       <p id="pseudo-desc" className="sr-only">
         Pseudocode pane. Lines highlight with matching assembly and copy on click.
       </p>
