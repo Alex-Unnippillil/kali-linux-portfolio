@@ -98,6 +98,10 @@ const runStage = async (label, fn) => {
       runYarnScript('smoke', { env: { BASE_URL: baseUrl } }),
     );
 
+    await runStage('Offline and recovery smoke', () =>
+      runYarnScript('smoke:offline', { env: { BASE_URL: baseUrl } }),
+    );
+
     await runStage('Pa11y accessibility scan', () =>
       runYarnScript('a11y', { env: { BASE_URL: baseUrl } }),
     );

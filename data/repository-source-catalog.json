@@ -1350,6 +1350,7 @@
     "scripts/a11y-snap-overlay.js",
     "scripts/a11y.mjs",
     "scripts/changed-files.mjs",
+    "scripts/check-offline.mjs",
     "scripts/cron-next-run.mjs",
     "scripts/dev.mjs",
     "scripts/examples/hash.ts",

@@ -69,7 +69,7 @@ function MyApp({ Component, pageProps }: AppProps): ReactElement {
     const register = async (): Promise<void> => {
       try {
         const registration = await navigator.serviceWorker.register(resolveServiceWorkerPath());
-        if (cancelled) return;
+        if (cancelled || !registration) return;
         window.manualRefresh = async () => { await registration.update(); };
         if (registration.periodicSync) {
           try {
@@ -77,7 +77,7 @@ function MyApp({ Component, pageProps }: AppProps): ReactElement {
             if (status.state === 'granted') await registration.periodicSync.register('content-sync', { minInterval: 24 * 60 * 60 * 1000 });
           } catch { /* Periodic sync is optional; ordinary update remains available. */ }
         }
-        await registration.update();
+        if (navigator.onLine) await registration.update();
       } catch (error) { console.error('Service worker registration failed', error); }
     };
     let cancelIdle: (() => void) | undefined;

@@ -86,7 +86,7 @@ export const createRegistryMap = (apps: AppEntry[]): Record<string, AppMetadata>
   }, {});
 
 export const loadAppRegistry = async () => {
-  const mod = await import('../apps.config');
+  const mod = await import(/* webpackChunkName: "app-registry" */ '../apps.config');
   const list: AppEntry[] = Array.isArray(mod.default) ? mod.default : [];
   return {
     apps: list,

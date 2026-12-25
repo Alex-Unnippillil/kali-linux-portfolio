@@ -185,21 +185,30 @@ for (const viewport of [
     }
   });
 }
-test("standalone editor recovers a failed source file without an iframe", async ({
-  page,
-}) => {
-  let failed = true;
-  await page.route("**/showcase/repository/files/*.json", async (route) => {
-    if (failed) await route.fulfill({ status: 503, body: "unavailable" });
-    else await route.continue();
+test.describe("Source file outage", () => {
+  // Let Playwright deliver the injected 503 before the offline cache can answer.
+  test.use({ serviceWorkers: "block" });
+
+  test("standalone editor recovers a failed source file without an iframe", async ({
+    page,
+  }) => {
+    let failed = true;
+    let outages = 0;
+    await page.route("**/showcase/repository/files/*.json", async (route) => {
+      if (failed) {
+        outages++;
+        await route.fulfill({ status: 503, body: "unavailable" });
+      } else await route.continue();
+    });
+    await page.goto("/apps/vscode");
+    const app = page.getByTestId("repository-editor");
+    await expect(app.getByRole("alert")).toContainText(
+      "This file could not be loaded",
+    );
+    expect(outages).toBeGreaterThan(0);
+    failed = false;
+    await app.getByRole("button", { name: "Retry" }).click();
+    await expect(app.locator(".view-lines")).toContainText("Kali");
+    await expect(app.getByRole("alert")).toHaveCount(0);
   });
-  await page.goto("/apps/vscode");
-  const app = page.getByTestId("repository-editor");
-  await expect(app.getByRole("alert")).toContainText(
-    "This file could not be loaded",
-  );
-  failed = false;
-  await app.getByRole("button", { name: "Retry" }).click();
-  await expect(app.locator(".view-lines")).toContainText("Kali");
-  await expect(app.getByRole("alert")).toHaveCount(0);
 });

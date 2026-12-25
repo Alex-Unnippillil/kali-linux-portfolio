@@ -1,6 +1,9 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 
+// Provider fixtures must reach the page route even after a reload.
+test.use({ serviceWorkers: "block" });
+
 // Deterministic API fixtures test the real app/shell, not Google's availability or quota.
 const playlists = [
   {
@@ -140,6 +143,9 @@ for (const viewport of [
     const touch = viewport.width < 1000 && browserName !== "firefox";
     const context = await browser.newContext({
       viewport,
+      // Only the mock provider requests in this context should supply playlist data.
+      // A service worker can claim the page before WebKit reaches page.route.
+      serviceWorkers: "block",
       hasTouch: touch,
       isMobile: viewport.width < 640 && browserName !== "firefox",
       baseURL,

@@ -5,6 +5,10 @@
 const { validateServerEnv: validateEnv } = require('./lib/validate.js');
 const { EMBED_FRAME_ALLOWED_ORIGINS } = require('./lib/embed-origins');
 
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+
 const frameSrcDirectives = ["'self'", ...EMBED_FRAME_ALLOWED_ORIGINS];
 
 const ContentSecurityPolicy = [
@@ -97,34 +101,62 @@ function buildAwareCacheName(name) {
   return resolvedBuildId ? `${name}-${resolvedBuildId}` : name;
 }
 
-const normalizedBasePath = (() => {
-  const rawBasePath = process.env.NEXT_PUBLIC_BASE_PATH ?? process.env.BASE_PATH ?? '';
-  if (!rawBasePath) return '/';
-  const prefixed = rawBasePath.startsWith('/') ? rawBasePath : `/${rawBasePath}`;
-  return prefixed.endsWith('/') && prefixed !== '/' ? prefixed.slice(0, -1) : prefixed;
-})();
+// Only cache the shell up front. Lazy application chunks are cached on first use.
+// Workbox serializes route callbacks into the worker, so they must not reference
+// variables from this Node configuration.
+const shellPages = [
+  '/', '/about', '/projects', '/contact', '/apps', '/apps/weather', '/apps/checkers',
+];
+const shellRevision = resolvedBuildId || Date.now().toString(36);
 
-const startUrlRuntimeCaching = {
-  urlPattern: ({ sameOrigin, url }) => {
-    if (!sameOrigin) return false;
-    const path = url.pathname.endsWith('/') && url.pathname !== '/' ? url.pathname.slice(0, -1) : url.pathname || '/';
-    return path === normalizedBasePath;
-  },
+// Keep catalog icons available even on the first offline reload. Only changed
+// icons should need another download when a new build is published.
+const iconDir = 'themes/Yaru/apps';
+const catalogAssets = [
+  ...fs.readdirSync(path.join(__dirname, 'public', iconDir))
+    .filter((file) => /\.(?:png|svg|webp)$/i.test(file)).sort().map((file) => iconDir + '/' + file),
+  'themes/Yaru/system/folder.png', 'themes/Yaru/system/user-home.png',
+  'themes/Yaru/status/user-trash-symbolic.svg', 'apps/password_generator/icon.svg',
+  'theme.js', 'themes/Yaru/status/icons8-kali-linux.svg',
+].map((asset) => ({
+  url: '/' + asset,
+  revision: createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'public', asset))).digest('hex'),
+}));
+
+async function shellManifest(entries, compilation) {
+  const files = new Set();
+  for (const page of ['/_app', '/_error', ...shellPages]) {
+    const entry = compilation.entrypoints.get(page === '/' ? 'pages/index' : 'pages' + page);
+    for (const file of entry?.getFiles() || []) files.add(file);
+  }
+  // The lazy registry can have shared dependencies split out of its own chunk.
+  const registry = compilation.namedChunkGroups.get('app-registry');
+  for (const file of registry?.getFiles() || []) files.add(file);
+  for (const name of ['webpack', 'framework', 'main']) {
+    for (const file of compilation.namedChunks.get(name)?.files || []) files.add(file);
+  }
+  return {
+    manifest: entries.filter(({ url }) => {
+      const file = url.split('/_next/').pop();
+      return files.has(file) || /\/(?:_buildManifest|_ssgManifest|polyfills-[^/]+)\.js$/.test(url) ||
+        url.endsWith('.woff2');
+    }),
+    warnings: [],
+  };
+}
+
+const navigationCaching = {
+  urlPattern: ({ sameOrigin, request }) => sameOrigin && request.mode === 'navigate',
   handler: 'NetworkFirst',
   options: {
-    cacheName: buildAwareCacheName('start-url'),
-    plugins: [
-      {
-        cacheWillUpdate: async ({ response }) =>
-          response && response.type === 'opaqueredirect'
-            ? new Response(response.body, {
-              status: 200,
-              statusText: 'OK',
-              headers: response.headers,
-            })
-            : response,
-      },
-    ],
+    cacheName: buildAwareCacheName('pages'),
+    networkTimeoutSeconds: 5,
+    expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+    plugins: [{
+      handlerDidError: async () => caches.match(
+        new URL('offline.html', self.registration.scope), { ignoreSearch: true },
+      ),
+    }],
   },
 };
 
@@ -140,14 +172,13 @@ const runtimeCaching = [
     handler: 'CacheFirst',
     options: { cacheName: buildAwareCacheName('repository-source'), expiration: { maxEntries: 80, maxAgeSeconds: 604800 } },
   },
-  // Profile posts may be deleted or protected. Do not persist X API results
-  // (or configuration failures) in the visitor's service-worker cache.
+  // Keep private pages, administrator responses and provider data out of Cache Storage.
   {
-    urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/api\/x\/profile\/?$/.test(url.pathname),
+    urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/(?:api|admin|private)(?:\/|$)/.test(url.pathname),
     handler: 'NetworkOnly',
     method: 'GET',
   },
-  startUrlRuntimeCaching,
+  navigationCaching,
   ...defaultRuntimeCaching.map((entry) => ({
     ...entry,
     ...(entry.options
@@ -172,24 +203,18 @@ const isVercelPreview =
 const withPWA = withPWAInit({
   dest: 'public',
   sw: 'sw.js',
+  // pages/_app handles registration, updates and optional periodic sync.
+  register: false,
+  cacheStartUrl: false,
+  // Reconnecting must not discard open editors or interrupt a game.
+  reloadOnOnline: false,
   disable: process.env.NODE_ENV === 'development' || isVercelPreview,
-  publicExcludes: ["!noprecache/**/*", "!showcase/repository/**/*", "!showcase/x-media/**/*"],
-  buildExcludes: [/dynamic-css-manifest\.json$/],
   workboxOptions: {
-    navigateFallback: '/offline.html',
-    additionalManifestEntries: [
-      { url: '/', revision: null },
-      { url: '/contact', revision: null },
-      { url: '/about', revision: null },
-      { url: '/projects', revision: null },
-      { url: '/projects.json', revision: null },
-      { url: '/apps', revision: null },
-      { url: '/apps/weather', revision: null },
-      { url: '/?app=terminal', revision: null },
-      { url: '/apps/checkers', revision: null },
-      { url: '/offline.html', revision: null },
-      { url: '/manifest.webmanifest', revision: null },
-    ],
+    manifestTransforms: [shellManifest],
+    additionalManifestEntries: catalogAssets.concat([
+      ...shellPages, '/?app=terminal', '/projects.json', '/offline.html', '/offline.css',
+      '/offline.js', '/manifest.webmanifest', '/favicon.ico',
+    ].map((url) => ({ url, revision: shellRevision }))),
     runtimeCaching,
     ...(workboxCacheId && { cacheId: workboxCacheId }),
   },
