@@ -286,6 +286,7 @@
     "__tests__/sudokuEliminationHelper.test.ts",
     "__tests__/sudokuSolver.test.ts",
     "__tests__/sudokuState.test.ts",
+    "__tests__/supabaseContact.test.ts",
     "__tests__/taskbar-menu-keyboard.test.tsx",
     "__tests__/taskbarPayload.test.ts",
     "__tests__/terminal.man.test.ts",

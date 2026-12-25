@@ -1,30 +1,5 @@
-export function getServiceSupabase() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    console.warn(
-      'Supabase service credentials missing; service functionality disabled',
-    );
-    return null;
-  }
-  return {
-    from(table: string) {
-      return {
-        insert(values: unknown) {
-          return fetch(`${url}/rest/v1/${table}`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              apikey: key,
-              Authorization: `Bearer ${key}`,
-            },
-            body: JSON.stringify(values),
-          });
-        },
-      };
-    },
-  };
-}
+// Keep the contact API on the SDK result contract, including non-2xx responses.
+export { getServiceClient as getServiceSupabase } from './service-client';
 
 export function getAnonSupabaseServer() {
   const url = process.env.SUPABASE_URL;

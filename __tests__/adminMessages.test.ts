@@ -14,6 +14,16 @@ describe('admin messages api', () => {
     delete process.env.ADMIN_READ_KEY;
   });
 
+  it.each([undefined, '', ' '])('denies access when no admin key is configured (%s)', async (adminKey) => {
+    if (adminKey === undefined) delete process.env.ADMIN_READ_KEY;
+    else process.env.ADMIN_READ_KEY = adminKey;
+    const { req, res } = createMocks({ method: 'GET', headers: {} });
+    const { default: handler } = await import('../pages/api/admin/messages');
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(401);
+    expect(res._getJSONData()).toEqual({ error: 'Unauthorized' });
+  });
+
   it('logs unauthorized access', async () => {
     process.env.ADMIN_READ_KEY = 'secret';
     const { req, res } = createMocks({ method: 'GET', headers: {} });

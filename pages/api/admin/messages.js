@@ -13,7 +13,7 @@ export default async function handler(
   }
 
   const key = req.headers['x-admin-key'];
-  if (key !== process.env.ADMIN_READ_KEY) {
+  if (!process.env.ADMIN_READ_KEY?.trim() || key !== process.env.ADMIN_READ_KEY) {
     logger.warn('unauthorized admin access attempt');
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -40,6 +40,6 @@ export default async function handler(
     res.status(200).json({ messages: data });
   } catch (err) {
     logger.error('failed to load admin messages', { err: err.message });
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Could not load messages' });
   }
 }
