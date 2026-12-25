@@ -463,7 +463,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
           )}
         </button>
       </nav>
-      <main ref={mainRef} className={styles.main} aria-label="YouTube library">
+      <section ref={mainRef} className={styles.main} aria-label="YouTube library">
         <div className={styles.intro}>
           <div>
             <p className={styles.eyebrow}>CURATED BY ALEX UNNIPPILLIL</p>
@@ -901,7 +901,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
           Curated by Alex Unnippillil · Videos play on YouTube. This portfolio
           library is not affiliated with YouTube.
         </footer>
-      </main>
+      </section>
       <p className={styles.srOnly} role="status" aria-live="polite">
         {announcement}
       </p>

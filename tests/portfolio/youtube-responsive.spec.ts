@@ -103,7 +103,7 @@ async function noHorizontalOverflow(page: Page) {
   ).toBe(true);
   expect(
     await page
-      .getByRole("main", { name: "YouTube library" })
+      .getByRole("region", { name: "YouTube library" })
       .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
   ).toBe(true);
 }
@@ -251,7 +251,7 @@ for (const viewport of [
         animations: "disabled",
       });
       await app
-        .getByRole("main", { name: "YouTube library" })
+        .getByRole("region", { name: "YouTube library" })
         .evaluate((node) => node.scrollTo(0, 0));
       await intactWindowLayout(page);
       await page.screenshot({

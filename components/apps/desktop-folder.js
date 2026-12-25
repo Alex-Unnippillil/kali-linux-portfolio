@@ -21,8 +21,10 @@ const sortByTitle = (items = []) => {
 };
 
 const DesktopFolder = ({ context = {}, openApp }) => {
-  const items = Array.isArray(context.folderItems) ? context.folderItems : [];
-  const sortedItems = useMemo(() => sortByTitle(items), [items]);
+  const sortedItems = useMemo(
+    () => sortByTitle(Array.isArray(context.folderItems) ? context.folderItems : []),
+    [context.folderItems],
+  );
   const handleOpen = (id) => {
     if (typeof openApp === 'function' && id) {
       openApp(id);
@@ -43,25 +45,25 @@ const DesktopFolder = ({ context = {}, openApp }) => {
       </header>
       <div className="flex-1 overflow-y-auto p-5">
         {sortedItems.length ? (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,6rem),1fr))] gap-2">
             {sortedItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleOpen(item.id)}
                 title={item.title || item.id}
-                className="group flex flex-col items-center justify-start gap-2 rounded-xl border border-transparent p-2 text-center transition-all duration-200 hover:bg-white/10 active:bg-white/20 active:scale-95 sm:p-4"
+                className="group flex min-w-0 flex-col items-center justify-start gap-2 rounded-xl border border-transparent p-2 text-center transition-all duration-200 hover:bg-white/10 active:bg-white/20 active:scale-95 focus-visible:ring-2 focus-visible:ring-sky-300"
               >
                 <div className="relative">
                   <Image
                     src={normalizeIcon(item.icon)}
-                    alt={item.title || item.id}
+                    alt=""
                     width={56}
                     height={56}
                     className="h-10 w-10 object-contain drop-shadow-md transition-transform duration-300 group-hover:scale-110 sm:h-14 sm:w-14"
                   />
                 </div>
-                <span className="w-full text-xs font-medium leading-tight text-slate-100 line-clamp-2 group-hover:text-white sm:text-sm">
+                <span className="w-full text-xs font-medium leading-tight text-slate-100 break-words group-hover:text-white sm:text-sm">
                   {item.title || item.id}
                 </span>
               </button>
