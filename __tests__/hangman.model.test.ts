@@ -55,4 +55,13 @@ describe('hangman model', () => {
     );
     expect(result.words).toEqual(['alpha', 'beta', 'spider-man']);
   });
+
+  test('rejects separator-only or one-letter imports after removing unsupported characters', () => {
+    const list = sanitizeWordList(['1234 -- !', ' - - - ', ' 7 a - 2', '3 blue-sky !', 'Blue-Sky']);
+    expect(list.words).toEqual(['blue-sky']);
+  });
+
+  test('a challenge with no guessable characters stays idle', () => {
+    expect(makeGame(' - - ')).toMatchObject({ word: '', status: 'idle' });
+  });
 });

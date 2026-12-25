@@ -107,18 +107,19 @@ const Hangman = ({ windowMeta } = {}) => {
   const audioCtxRef = useRef(null);
   const reduceMotionRef = useRef(false);
   const endKeyRef = useRef('');
-  const didInitDraftRef = useRef(false);
 
   const [difficulty, setDifficulty] = usePersistentState(
     'hangman-difficulty',
     'standard',
     isDifficulty,
   );
-  const [customWords, setCustomWords] = usePersistentState(
+  const [storedWords, setCustomWords] = usePersistentState(
     'hangman-custom-words',
     [],
     isStringArray,
   );
+  // Filter legacy lists for play without writing over the original on load.
+  const customWords = useMemo(() => sanitizeWordList(storedWords).words, [storedWords]);
   const dictionaries = useMemo(
     () => buildDictionaries(customWords, DICTIONARIES),
     [customWords],
@@ -138,7 +139,8 @@ const Hangman = ({ windowMeta } = {}) => {
   const [seed, setSeed] = useState(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
-  const [customDraft, setCustomDraft] = useState('');
+  const [draft, setCustomDraft] = useState(null);
+  const customDraft = draft ?? customWords.join('\n');
   const [customStatus, setCustomStatus] = useState('');
   const [sound, setSound] = usePersistentState(
     'hangman-sound',
@@ -203,18 +205,6 @@ const Hangman = ({ windowMeta } = {}) => {
     }, 250);
     return () => clearInterval(interval);
   }, [timer.running]);
-
-  useEffect(() => {
-    if (didInitDraftRef.current) return;
-    if (customDraft) {
-      didInitDraftRef.current = true;
-      return;
-    }
-    if (customWords.length) {
-      setCustomDraft(customWords.join('\n'));
-    }
-    didInitDraftRef.current = true;
-  }, [customDraft, customWords, setCustomDraft]);
 
   useEffect(() => {
     return () => {
@@ -335,9 +325,10 @@ const Hangman = ({ windowMeta } = {}) => {
       setStats((prev) => {
         const next = { ...(prev || {}) };
         const entry = next[game.category] || { plays: 0, wins: 0 };
-        entry.plays += 1;
-        if (game.status === 'won') entry.wins += 1;
-        next[game.category] = entry;
+        next[game.category] = {
+          plays: entry.plays + 1,
+          wins: entry.wins + (game.status === 'won' ? 1 : 0),
+        };
         return next;
       });
 
@@ -615,7 +606,7 @@ const Hangman = ({ windowMeta } = {}) => {
   const handleImport = useCallback(() => {
     const result = sanitizeWordList(customDraft);
     if (!result.words.length) {
-      setCustomStatus('No valid words found. Use letters, spaces, or hyphens.');
+      setCustomStatus('No valid words found. Use at least two letters per line.');
       return;
     }
     setCustomWords(result.words);
@@ -942,7 +933,7 @@ const Hangman = ({ windowMeta } = {}) => {
                   Custom word list
                 </div>
                 <div className="text-xs text-[var(--kali-text-muted)]">
-                  Paste words or short phrases (letters, spaces, hyphens). One per line.
+                  One word or phrase per line. Use at least two letters and up to 32 characters, including spaces and hyphens.
                 </div>
               </div>
               <div className="text-xs text-[var(--kali-text-muted)]">
@@ -953,7 +944,10 @@ const Hangman = ({ windowMeta } = {}) => {
               className="mt-2 h-24 w-full rounded border border-[color:var(--kali-border)] bg-[var(--kali-bg)] p-2 text-xs text-[var(--kali-text)] focus:outline-none focus:ring focus:ring-[color:var(--kali-control)]"
               placeholder="e.g. red moon\nblue-sky\nstar wars"
               value={customDraft}
-              onChange={(e) => setCustomDraft(e.target.value)}
+              onChange={(e) => {
+                setCustomDraft(e.target.value);
+                setCustomStatus('');
+              }}
               aria-label="Custom word list"
             />
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -981,7 +975,7 @@ const Hangman = ({ windowMeta } = {}) => {
                 Play custom
               </button>
               {customStatus && (
-                <span className="text-xs text-[var(--kali-text)]">{customStatus}</span>
+                <span role="status" className="text-xs text-[var(--kali-text)]">{customStatus}</span>
               )}
             </div>
           </div>

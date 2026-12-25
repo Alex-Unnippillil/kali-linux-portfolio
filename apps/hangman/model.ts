@@ -186,16 +186,16 @@ export const sanitizeWordList = (input: string | string[]) => {
   const MAX_LENGTH = 32;
 
   lines.forEach((line) => {
-    const next = line
+    const cleanedLine = line
       .trim()
       .toLowerCase()
       .replace(/[^a-z\s-]/g, '')
       .replace(/\s+/g, ' ')
       .replace(/-+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    if (!next) return;
-    if (!SAFE_WORD_RE.test(next)) return;
-    if (next.length < 2 || next.length > MAX_LENGTH) return;
+      .trim();
+    if (cleanedLine.length > MAX_LENGTH) return;
+    const next = cleanedLine.replace(/^[ -]+|[ -]+$/g, '');
+    if (!SAFE_WORD_RE.test(next) || wordLetterCount(next) < 2) return;
     if (seen.has(next)) return;
     seen.add(next);
     cleaned.push(next);
@@ -217,15 +217,20 @@ export const newGame = ({
 }: NewGameOptions): HangmanState => {
   const preset = DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.standard;
   const rngState = toSeed(seed);
-  const dictionary = dictionaries[category] || [];
+  const source = dictionaries[category];
+  const dictionary = Array.isArray(source)
+    ? source.filter((entry) => typeof entry === 'string' && /[a-z]/i.test(entry))
+    : [];
   let chosenWord = word ? normalizeWord(word) : '';
+  if (word && !wordLetterCount(chosenWord)) {
+    return { ...createEmptyState(preset.id), category, rngState };
+  }
   let nextRngState = rngState;
   if (!chosenWord) {
     const [minLength, maxLength] =
       DIFFICULTY_LENGTHS[preset.id] || DIFFICULTY_LENGTHS.standard;
     const filtered = dictionary.filter((entry) => {
-      if (typeof entry !== 'string') return false;
-      const length = wordLetterCount(entry);
+      const length = wordLetterCount(entry.toLowerCase());
       return length >= minLength && length <= maxLength;
     });
     const wordPool = filtered.length ? filtered : dictionary;

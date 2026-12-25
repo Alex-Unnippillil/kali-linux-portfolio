@@ -12,6 +12,25 @@ if (typeof ResizeObserver === 'undefined') {
 }
 
 describe('Hangman app', () => {
+  test('restores an editable custom list and preserves it after a rejected import', () => {
+    window.localStorage.clear();
+    const key = 'hangman-custom-words';
+    window.localStorage.setItem(key, JSON.stringify(['red-moon', ' - ']));
+    render(<Hangman />);
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    const editor = screen.getByLabelText('Custom word list');
+    expect(editor).toHaveValue('red-moon');
+    expect(screen.getByText('1 saved')).toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: '' } });
+    expect(editor).toHaveValue('');
+    fireEvent.change(editor, { target: { value: '1234 -- !' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import list' }));
+    expect(screen.getByText(/No valid words found/)).toBeVisible();
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual(['red-moon', ' - ']);
+    fireEvent.click(screen.getByRole('button', { name: 'Play custom' }));
+    expect(screen.getByTestId('hangman-phrase')).toHaveTextContent('___-____');
+  });
+
   test('imports a custom list and starts a game', () => {
     window.localStorage.clear();
     render(<Hangman />);
