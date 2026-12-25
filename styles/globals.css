@@ -1,5 +1,12 @@
 @import './tokens.css';
 
+/* Direct app routes have no desktop window to provide a definite height.
+   Limit this to direct children so independently sized windows stay intact. */
+#application-content > [data-game-viewport] {
+  height: 100vh;
+  height: 100dvh;
+}
+
 /* Accessible theme color palette meeting WCAG AA contrast ratios */
 :root {
   /* Base colors (RGB tokens for opacity-safe Tailwind utilities) */

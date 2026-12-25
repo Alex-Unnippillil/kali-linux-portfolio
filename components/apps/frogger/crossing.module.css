@@ -1,0 +1,79 @@
+.field {
+  container: crossing / size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  width: 100%;
+  background: radial-gradient(ellipse at center, #132e3a, #091423);
+  overflow: auto;
+  flex-wrap: wrap;
+}
+.river {
+  position: relative;
+  flex: none;
+  width: min(86cqh, 64cqw);
+  height: min(98cqh, 73cqw);
+  display: grid;
+  place-items: center;
+}
+.guide {
+  display: grid;
+  gap: clamp(6px, 3cqh, 24px);
+  justify-items: center;
+  width: min(34cqw, 212px);
+  padding-inline: 10px;
+}
+.meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 10px;
+  width: 100%;
+  font-size: 14px;
+  color: #c6ddea;
+}
+.meter b { display: block; font-size: 20px; color: #8bffe4; font-variant-numeric: tabular-nums; }
+.meter b[class] { color: #ffae93; }
+.guide p { font-size: 15px; line-height: 1.4; text-align: center; color: #d4e9f2; }
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: min(100%, 51cqh, 172px);
+}
+.pad button, .end button {
+  border-radius: 12px;
+  background: linear-gradient(#294963, #1b314a);
+  border: 1px solid #4a657e;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+  aspect-ratio: 1;
+  touch-action: none;
+}
+.pad button:hover, .pad button:active, .end button:hover { background: #087893; }
+.pad button:active { transform: translateY(2px); }
+.end {
+  position: absolute;
+  inset: 0;
+  background: #04162aca;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 12px;
+  font-size: 26px;
+}
+.end button { font-size: 18px; padding: 12px 20px; aspect-ratio: auto; }
+@container crossing (aspect-ratio < 1/1) {
+  .river { width: min(97cqw, 59cqh); height: min(111cqw, 67cqh); }
+  .guide { width: min(100%, 425px); grid-template-columns: 1fr 1fr; gap: 6px; }
+  .guide p { font-size: 14px; }
+  .meter { align-self: end; }
+  .pad { width: min(28cqh, 158px); grid-column: 2; grid-row: 1 / 3; }
+}
+@container crossing (height < 330px) or (width < 355px) {
+  .guide p { display: none; }
+  .meter { align-self: center; }
+  .meter b { font-size: 16px; }
+}

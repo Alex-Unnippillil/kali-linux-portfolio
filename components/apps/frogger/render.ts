@@ -97,6 +97,7 @@ export interface FroggerRenderOptions {
   status: string;
   timeLeft: number;
   gradientCache: Record<string, CanvasGradient>;
+  sprite?: HTMLImageElement | null;
   showPauseOverlay?: boolean;
 }
 
@@ -155,7 +156,8 @@ export const renderFroggerFrame = (
 
   for (let y = 0; y < GRID_HEIGHT; y += 1) {
     const top = y * CELL_SIZE;
-    if (y === 3 || y === 6) {
+    const road = state.cars.some(lane => lane.y === y);
+    if (!road && y >= 3) {
       const gradient = ensureGradient(`grass-${y}`, () => {
         const grad = ctx.createLinearGradient(0, top, 0, top + CELL_SIZE);
         grad.addColorStop(0, grassHighlight);
@@ -183,7 +185,7 @@ export const renderFroggerFrame = (
         ctx.fillStyle = withAlpha(hudAccent, 0.25);
         ctx.fillRect(0, top, widthPx, CELL_SIZE);
       }
-    } else if (y >= 4 && y <= 5) {
+    } else if (road) {
       const gradient = ensureGradient(`road-${y}`, () => {
         const grad = ctx.createLinearGradient(0, top, 0, top + CELL_SIZE);
         grad.addColorStop(0, roadLight);
@@ -198,7 +200,7 @@ export const renderFroggerFrame = (
       ctx.fillRect(0, top + CELL_SIZE * 0.8, widthPx, 1);
       drawTextureDots(ctx, 0, top, widthPx, CELL_SIZE, laneEdge, 0.18, 0.6, y);
       ctx.fillStyle = withAlpha(laneStripe, 0.55 + sparkle * 0.25);
-      ctx.fillRect(0, top + CELL_SIZE / 2 - 1, widthPx, 2);
+      for (let x = 2; x < widthPx; x += 20) ctx.fillRect(x, top + 1, 13, 1.5);
       ctx.fillStyle = withAlpha(laneEdge, 0.35);
       ctx.fillRect(0, top, widthPx, 2);
       ctx.fillRect(0, top + CELL_SIZE - 2, widthPx, 2);
@@ -265,7 +267,9 @@ export const renderFroggerFrame = (
     );
     ctx.fillStyle = padGradient;
     ctx.beginPath();
-    ctx.arc(0, 0, CELL_SIZE * 0.45, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, CELL_SIZE * 0.46, 0.13, Math.PI * 2 - 0.32);
+    ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = withAlpha(padHighlight, 0.35);
     ctx.lineWidth = 1.5;
@@ -277,7 +281,9 @@ export const renderFroggerFrame = (
     ctx.beginPath();
     ctx.arc(0, 0, CELL_SIZE * 0.38, 0, Math.PI * 2);
     ctx.stroke();
-    if (padActive) {
+    if (padActive && options.sprite?.naturalWidth) {
+      ctx.drawImage(options.sprite, -14, -12, 28, 23);
+    } else if (padActive) {
       ctx.fillStyle = withAlpha(hudAccent, 0.6 + sparkle * 0.2);
       ctx.beginPath();
       ctx.arc(0, 0, CELL_SIZE * 0.2, 0, Math.PI * 2);
@@ -298,16 +304,27 @@ export const renderFroggerFrame = (
       gradient.addColorStop(0.7, colors.log);
       gradient.addColorStop(1, logShadow);
       ctx.fillStyle = gradient;
-      ctx.fillRect(x, y, width, CELL_SIZE);
+      ctx.beginPath();
+      ctx.roundRect(x, y + 3, width, CELL_SIZE - 6, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffdf9869';
+      ctx.fillRect(x + 5, y + 5, width - 10, 2);
       drawDiagonalHatch(ctx, x, y + 2, width, CELL_SIZE - 4, logShadow, 0.08, 8);
       ctx.fillStyle = withAlpha(logShadow, 0.35);
       ctx.fillRect(x, y + CELL_SIZE * 0.3, width, 2);
       ctx.fillRect(x, y + CELL_SIZE * 0.7, width, 2);
       ctx.fillStyle = withAlpha(logShadow, 0.35);
       ctx.beginPath();
-      ctx.arc(x + 4, y + CELL_SIZE / 2, CELL_SIZE * 0.18, 0, Math.PI * 2);
-      ctx.arc(x + width - 4, y + CELL_SIZE / 2, CELL_SIZE * 0.18, 0, Math.PI * 2);
-      ctx.fill();
+      for (const cap of [x + 4, x + width - 4]) {
+        ctx.fillStyle = logLight;
+        ctx.beginPath();
+        ctx.ellipse(cap, y + 16, 4, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = logShadow;
+        ctx.beginPath();
+        ctx.ellipse(cap, y + 16, 2, 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       const reflectionTop = y + CELL_SIZE;
       if (reflectionTop < heightPx) {
         const reflectionGradient = ctx.createLinearGradient(
@@ -339,20 +356,33 @@ export const renderFroggerFrame = (
       gradient.addColorStop(0, carLight);
       gradient.addColorStop(0.6, colors.car);
       gradient.addColorStop(1, carShadow);
-      ctx.fillStyle = gradient;
-      ctx.fillRect(x, y, width, CELL_SIZE);
-      ctx.fillStyle = withAlpha('#ffffff', 0.08);
-      ctx.fillRect(x + 2, y + 2, width - 4, 3);
-      ctx.fillStyle = withAlpha(colors.carAccent || carLight, 0.35 + sparkle * 0.2);
-      ctx.fillRect(x + 4, y + CELL_SIZE * 0.25, width - 8, 3);
       ctx.save();
-      const lightLength = CELL_SIZE * 0.6;
-      ctx.globalAlpha = 0.3 + sparkle * 0.2;
-      ctx.fillStyle = withAlpha(colors.carAccent || carLight, 1);
-      if (lane.dir === 1) {
-        ctx.fillRect(x + width - 2, y + CELL_SIZE * 0.35, lightLength, 4);
-      } else {
-        ctx.fillRect(x - lightLength + 2, y + CELL_SIZE * 0.35, lightLength, 4);
+      ctx.translate(x + (lane.dir < 0 ? width : 0), y);
+      ctx.scale(lane.dir, 1);
+      // The length of each body matches the lane's collision interval.
+      ctx.fillStyle = '#080f1d';
+      for (const wheel of [4, width - 10]) {
+        ctx.fillRect(wheel, 4, 6, 24);
+      }
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.roundRect(0, 6, width, 20, 5);
+      ctx.fill();
+      ctx.fillStyle = '#13273b';
+      ctx.beginPath();
+      ctx.roundRect(5, 8, width - 13, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = '#8fddf4';
+      ctx.fillRect(width - 12, 10, 3, 12);
+      ctx.fillStyle = carLight;
+      ctx.fillRect(8, 8, width - 21, 16);
+      ctx.fillStyle = '#ffffff88';
+      ctx.fillRect(9, 9, width - 23, 2);
+      for (const h of [9, 20]) {
+        ctx.fillStyle = '#ffe695';
+        ctx.fillRect(width - 3, h, 3, 3);
+        ctx.fillStyle = '#f05260';
+        ctx.fillRect(0, h, 2, 3);
       }
       ctx.restore();
     });
@@ -382,7 +412,7 @@ export const renderFroggerFrame = (
       : 0;
   const frogPixelX = frogX * CELL_SIZE + CELL_SIZE / 2;
   const frogPixelY = frogY * CELL_SIZE + CELL_SIZE / 2;
-  const isOnWater = frogY <= 2 || frogY === 7 || frogY === 0;
+  const isOnWater = frogY <= 2;
   if (!isOnWater) {
     ctx.save();
     ctx.globalAlpha = 0.35 * (1 - hopHeight / (CELL_SIZE * 0.35 || 1));
@@ -404,28 +434,32 @@ export const renderFroggerFrame = (
   ctx.translate(frogPixelX, frogPixelY - hopHeight);
   const tilt = anim.progress < 1 ? (anim.end.x - anim.start.x) * 0.25 : 0;
   ctx.rotate(tilt);
-  const frogGradient = ctx.createLinearGradient(0, -CELL_SIZE * 0.35, 0, CELL_SIZE * 0.35);
-  frogGradient.addColorStop(0, colors.frogLight || colors.frog);
-  frogGradient.addColorStop(1, colors.frogShadow || colors.frog);
-  ctx.fillStyle = frogGradient;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, CELL_SIZE * 0.32, CELL_SIZE * 0.3, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = colors.frogOutline || withAlpha(colors.frog, 0.8);
-  ctx.beginPath();
-  ctx.arc(-CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.1, 0, Math.PI * 2);
-  ctx.arc(CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(-CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.055, 0, Math.PI * 2);
-  ctx.arc(CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.055, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(-CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.025, 0, Math.PI * 2);
-  ctx.arc(CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.025, 0, Math.PI * 2);
-  ctx.fill();
+  if (options.sprite?.naturalWidth) {
+    ctx.drawImage(options.sprite, -17, -15, 34, 28);
+  } else {
+    const frogGradient = ctx.createLinearGradient(0, -CELL_SIZE * 0.35, 0, CELL_SIZE * 0.35);
+    frogGradient.addColorStop(0, colors.frogLight || colors.frog);
+    frogGradient.addColorStop(1, colors.frogShadow || colors.frog);
+    ctx.fillStyle = frogGradient;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, CELL_SIZE * 0.32, CELL_SIZE * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = colors.frogOutline || withAlpha(colors.frog, 0.8);
+    ctx.beginPath();
+    ctx.arc(-CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.1, 0, Math.PI * 2);
+    ctx.arc(CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.055, 0, Math.PI * 2);
+    ctx.arc(CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(-CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.025, 0, Math.PI * 2);
+    ctx.arc(CELL_SIZE * 0.12, -CELL_SIZE * 0.12, CELL_SIZE * 0.025, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 
   if (showHitboxes) {
@@ -472,7 +506,7 @@ export const renderFroggerFrame = (
     heightPx * 0.75,
   );
   vignette.addColorStop(0, 'rgba(0,0,0,0)');
-  vignette.addColorStop(1, withAlpha(vignetteColor, 0.55));
+  vignette.addColorStop(1, withAlpha(vignetteColor, 0.32));
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, widthPx, heightPx);
 

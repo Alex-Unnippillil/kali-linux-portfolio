@@ -9,7 +9,7 @@ import {
   logLaneDefs,
 } from '../components/apps/frogger';
 
-import { updateLogs } from '../components/apps/frogger/engine';
+import { populateLane, updateLogs } from '../components/apps/frogger/engine';
 
 describe('frogger mechanics', () => {
   test('lane spawn variance via lane-local RNG', () => {
@@ -83,4 +83,20 @@ test('only water lanes require support at the frog center', () => {
   lane.entities.push({ x: 1 });
   expect(updateLogs([lane], { x: 2.6, y: 2 }, 0.1).dead).toBe(true);
   expect(updateLogs([], { x: 2, y: 3 }, 0.1).dead).toBe(false);
+});
+
+test('roads and logs are already visible at the first hop and do not stack', () => {
+  for (const water of [true, false]) {
+    for (const def of water ? logLaneDefs : carLaneDefs) {
+      let lane = populateLane(initLane(def, 31), water);
+      expect(lane.entities.length).toBeGreaterThan(0);
+      for (let step = 0; step < 100; step++) {
+        lane = (water ? updateLogs : updateCars)([lane], { x: 3, y: 7 }, 0.2).lanes[0];
+        const sorted = lane.entities.map(e => e.x).sort((a, b) => a - b);
+        for (let i = 1; i < sorted.length; i++) {
+          expect(sorted[i] - sorted[i - 1]).toBeGreaterThanOrEqual(lane.length + (water ? 0.35 : 1.35));
+        }
+      }
+    }
+  }
 });

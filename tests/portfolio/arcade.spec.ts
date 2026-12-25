@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_DESKTOP_FOLDERS } from '../../data/desktopFolders';
 
 const folder = DEFAULT_DESKTOP_FOLDERS.find(group => group.id === 'desktop-folder-games')!;
@@ -32,3 +32,54 @@ test('arcade filters and keyboard navigation open the selected game', async ({ p
   await expect(page.locator('[data-window-state][id="connect-four"] .windowMainScreen')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+async function enterGame(page: Page, id: string) {
+  await page.goto('/?app=' + id);
+  const game = page.locator('[data-window-state][id="' + id + '"] .windowMainScreen');
+  await game.getByRole('dialog', { name: /Help/i }).getByRole('button', { name: 'Close', exact: true }).click();
+  return game;
+}
+
+test('Frogger waits for a hop and keeps the theme and difficulty across restarts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const game = await enterGame(page, 'frogger');
+  const press = (name: string) => game.getByRole('button', { name, exact: true }).click();
+  await press('Settings');
+  await press('Easy');
+  await game.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('spring');
+  await press('Close settings');
+  await press('Restart');
+  await expect(game.getByText('72s')).toBeVisible();
+  await press('Hop up');
+  await expect(game.getByText('Score: 10', { exact: true })).toBeVisible();
+  await expect(game.getByText('71s')).toBeVisible();
+  await press('Settings');
+  await expect(game.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('spring');
+  await press('Close settings');
+  await page.reload();
+  await expect(game.getByText('72s')).toBeVisible();
+});
+
+test('a flight starts on the field, ends and can be replayed without duplicate input', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const game = await enterGame(page, 'flappy-bird');
+  await expect(game.getByRole('button', { name: 'Start', exact: true })).toBeInViewport();
+  await game.getByRole('button', { name: 'Flap', exact: true }).click();
+  await expect(game.getByText('Game Over', { exact: true })).toBeVisible();
+  await game.getByRole('button', { name: 'Replay Last' }).click();
+  await expect(game.getByText('Game Over', { exact: true })).toHaveCount(0);
+  await expect(game.getByRole('button', { name: 'Play Again' })).toBeInViewport();
+  await game.getByRole('button', { name: 'Play Again' }).click();
+  await expect(game.getByText('Get Ready', { exact: true })).toBeVisible();
+});
+
+for (const id of ['frogger', 'tower-defense']) {
+  test(id + ' has a playable field on its direct route', async ({ page }) => {
+    await page.goto('/apps/' + id);
+    const game = page.locator('#application-content > [data-game-viewport]');
+    await expect(game.getByRole('group', { name: 'Game controls', includeHidden: true })).toHaveCount(1);
+    const field = game.locator('canvas').first();
+    await expect(field).toBeInViewport();
+    await expect.poll(async () => field.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThan(160);
+  });
+}

@@ -9,6 +9,7 @@ import {
 } from '../../../apps/games/frogger/config';
 import type { SkinGroup, SkinName } from '../../../apps/games/frogger/config';
 import { getLevelConfig } from '../../../apps/games/frogger/levels';
+import styles from './crossing.module.css';
 import GameLayout from '../GameLayout';
 import { GAME_INSTRUCTIONS } from '../HelpOverlay';
 import useInputMapping from '../Games/common/input-remap/useInputMapping';
@@ -18,6 +19,7 @@ import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
 import {
   clampDelta,
   handlePads,
+  populateLane,
   initLane,
   updateCars,
   updateLogs,
@@ -63,8 +65,8 @@ const buildLaneState = (level: number, diff: Difficulty) => {
   const base = getLevelConfig(level);
   const lanes = generateLaneConfig(level, mult, base);
   return {
-    cars: lanes.cars.map((lane, index) => initLane(lane, index + 1)),
-    logs: lanes.logs.map((lane, index) => initLane(lane, index + 101)),
+    cars: lanes.cars.map((lane, index) => populateLane(initLane(lane, index + 1), false)),
+    logs: lanes.logs.map((lane, index) => populateLane(initLane(lane, index + 101), true)),
   };
 };
 
@@ -93,6 +95,15 @@ const isNonNegativeNumber = (value: unknown): value is number =>
 
 const Frogger = ({ windowMeta }: FroggerProps = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
+  const hasMoved = useRef(false);
+  const frogSprite = useRef<HTMLImageElement | null>(null);
+  useEffect(() => {
+    const sprite = new Image();
+    sprite.src = '/games/sprites/frog-0.webp';
+    frogSprite.current = sprite;
+    return () => { frogSprite.current = null; };
+  }, []);
+
   const initialTime = getLevelTime('normal', 1);
   const initialLanes = useMemo(() => buildLaneState(1, 'normal'), []);
   const [bindings] = useInputMapping('frogger', GAME_INSTRUCTIONS.frogger.actions);
@@ -156,7 +167,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
   );
   const [skin, setSkin] = usePersistentState<SkinName>(
     'frogger:skin',
-    () => getRandomSkin(DEFAULT_COLOR_MODE as SkinGroup),
+    'spring',
     isSkinName,
   );
   const [showHitboxes, setShowHitboxes] = usePersistentState<boolean>(
@@ -292,6 +303,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
       const y = prev.y + dy;
       const x = y === 1 || y === 2 ? prev.x + dx : Math.round(prev.x + dx);
       if (x < 0 || x >= GRID_WIDTH || y < 0 || y >= GRID_HEIGHT) return;
+      hasMoved.current = true;
       const next = { x, y };
       frogRef.current = next;
       if (!reduceMotionRef.current) {
@@ -400,6 +412,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
     (full = false, diff: Difficulty = difficulty, lvl: number = level) => {
       endHold();
       alignFrogToStart();
+      hasMoved.current = false;
       hitFlashRef.current = 0;
       pendingDeathRef.current = null;
       const targetLevel = full ? 1 : lvl;
@@ -415,7 +428,6 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         setPads(PAD_POSITIONS.map(() => false));
         setLevel(1);
         setGoals(0);
-        setSkin(getRandomSkin(colorMode));
         nextLife.current = 500;
         deathStreakRef.current = 0;
         logEvent({
@@ -425,8 +437,17 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         });
       }
     },
-    [alignFrogToStart, colorMode, difficulty, endHold, level, setSkin, syncTimer],
+    [alignFrogToStart, difficulty, endHold, level, syncTimer],
   );
+
+  // Persisted difficulty arrives after the initial render. Apply it to
+  // both the lane velocities and the countdown before the first move.
+  const appliedDifficulty = useRef<Difficulty>('normal');
+  useEffect(() => {
+    if (appliedDifficulty.current === difficulty) return;
+    appliedDifficulty.current = difficulty;
+    reset(true, difficulty);
+  }, [difficulty, reset]);
 
   const loseLife = useCallback(
     (pos?: FrogPosition | null) => {
@@ -481,11 +502,11 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
           frogAnimationRef.current.progress + dtSim / hopDuration,
         );
       }
-      if (!isPaused) {
+      if (!isPaused && hasMoved.current) {
         const nextTime = Math.max(0, timeRef.current - dtSim);
         if (nextTime !== timeRef.current) {
           timeRef.current = nextTime;
-          if (Math.floor(nextTime) !== Math.floor(lastTimerBroadcastRef.current)) {
+          if (Math.ceil(nextTime) !== Math.ceil(lastTimerBroadcastRef.current)) {
             lastTimerBroadcastRef.current = nextTime;
             setTimeLeft(nextTime);
           }
@@ -577,6 +598,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         },
         {
           colors: SKINS[skin],
+          sprite: colorMode === 'vibrant' ? frogSprite.current : null,
           reduceMotion: reduceMotionRef.current,
           showHitboxes,
           paused: pausedRef.current,
@@ -602,6 +624,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
     playTone,
     reset,
     showHitboxes,
+    colorMode,
     skin,
   ]);
 
@@ -625,17 +648,8 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
   ];
 
   const activeColors = SKINS[skin];
-  const hudBg = activeColors.hudBg || 'rgba(15,23,42,0.85)';
   const hudText = activeColors.hudText || '#e2e8f0';
-  const accentColor = activeColors.hudAccent || '#38bdf8';
-  const labelColor = 'rgba(226,232,240,0.75)';
-  const timerMax = getLevelTime(difficulty, level);
-  const liveTime = timeRef.current;
   const timerSeconds = Math.max(0, Math.ceil(timeLeft));
-  const timerColor = timerSeconds <= 10 ? '#fca5a5' : hudText;
-  const timerProgress = timerMax
-    ? Math.max(0, Math.min(1, liveTime / timerMax))
-    : 0;
   const availableSkinList = useMemo(
     () =>
       SKIN_GROUPS[colorMode] && SKIN_GROUPS[colorMode].length
@@ -643,34 +657,8 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
         : Object.keys(SKINS),
     [colorMode],
   );
-  const displayDifficulty = `${difficulty.charAt(0).toUpperCase()}${difficulty.slice(1)}`;
-  const displaySkin = `${skin.charAt(0).toUpperCase()}${skin.slice(1)}`;
-  const statusMessage =
-    status || (paused ? 'Paused' : 'Hop across the river and claim each glowing pad!');
   const selectClasses =
     'px-3 py-1.5 rounded-lg border border-slate-600/60 bg-slate-900/70 text-sm shadow focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-300 focus:ring-offset-slate-900';
-
-  const primaryStats = [
-    { label: 'Lives', value: lives, color: hudText },
-    {
-      label: 'Goals',
-      value: `${goals}/${PAD_POSITIONS.length}`,
-      color: goals === PAD_POSITIONS.length ? accentColor : hudText,
-    },
-    {
-      label: 'Timer',
-      value: `${timerSeconds}s`,
-      color: timerColor,
-      progress: timerProgress,
-    },
-    { label: 'Level', value: level, color: hudText },
-  ];
-  const secondaryStats = [
-    { label: 'Score', value: score, color: hudText },
-    { label: 'High Score', value: highScore, color: hudText },
-    { label: 'Difficulty', value: displayDifficulty, color: accentColor },
-    { label: 'Skin', value: displaySkin, color: accentColor },
-  ];
 
   const settingsPanel = (
     <div className="space-y-4 text-sm text-slate-100">
@@ -690,7 +678,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
               }`}
               onClick={() => {
                 setDifficulty(mode);
-                reset(true, mode);
+                if (mode === difficulty) reset(true, mode);
               }}
             >
               {mode.charAt(0).toUpperCase() + mode.slice(1)}
@@ -744,6 +732,8 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
       </div>
 
       <div className="space-y-2">
+        <button type="button" onClick={() => setSkin(getRandomSkin(colorMode))}
+          className="rounded-md bg-slate-700 px-3 py-2 text-sm">Random theme</button>
         <div className="text-xs uppercase tracking-wide text-slate-300">Audio</div>
         <button
           type="button"
@@ -824,119 +814,35 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
       settingsPanel={settingsPanel}
       isFocused={isFocused}
     >
-      <div
-        id="frogger-container"
-        className="h-full w-full overflow-auto bg-ub-cool-grey text-white"
-      >
-        <div className="mx-auto flex h-full w-full max-w-4xl flex-col items-center gap-5 px-4 py-6">
-          <div
-            className="w-full rounded-2xl border border-slate-700/70 px-4 py-3 text-sm shadow-lg backdrop-blur"
-            style={{ background: hudBg, color: hudText }}
-          >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="text-lg font-semibold">Frogger</div>
-                <div className="text-xs text-slate-300">
-                  Hop to the pads, dodge traffic, and ride the logs safely.
-                </div>
-              </div>
-              <div className="text-xs text-slate-300">
-                Arrow keys or WASD · P/Space pause · R restart
-              </div>
+      <div id="frogger-container" className={styles.field}>
+        <div className={styles.river}>
+          <canvas
+            ref={canvasRef}
+            width={GRID_WIDTH * CELL_SIZE}
+            height={GRID_HEIGHT * CELL_SIZE}
+            className="block touch-none rounded-xl"
+            role="img"
+            aria-label="Frogger playfield"
+          />
+          {!lives && (
+            <div role="status" className={styles.end}>
+              <strong>Game Over</strong>
+              <button type="button" onClick={() => reset(true)}>Play again</button>
             </div>
+          )}
+        </div>
+        <div className={styles.guide}>
+          <div className={styles.meter}>
+            <span>Goals <b>{goals}/{PAD_POSITIONS.length}</b></span>
+            <span>Time <b className={timerSeconds <= 10 ? 'text-red-300' : ''}>{timerSeconds}s</b></span>
           </div>
-          <div className="flex h-[calc(100%-6rem)] min-h-48 max-h-[448px] w-full shrink-0 justify-center">
-            <div className="relative flex aspect-[7/8] h-full max-w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-700/70 bg-black/50 shadow-2xl">
-              <canvas
-                ref={canvasRef}
-                width={GRID_WIDTH * CELL_SIZE}
-                height={GRID_HEIGHT * CELL_SIZE}
-                className="block h-full w-full touch-none"
-                role="img"
-                aria-label="Frogger playfield"
-              />
-              <div className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-black/40" />
-            </div>
-          </div>
-
-          <div className="w-full space-y-3 text-sm">
-            <div
-              className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-700/60 p-3 shadow-lg backdrop-blur sm:grid-cols-4"
-              style={{ background: hudBg }}
-            >
-              {primaryStats.map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-lg border border-slate-600/40 bg-black/30 px-3 py-2 text-center shadow-sm"
-                >
-                  <p
-                    className="text-[0.65rem] uppercase tracking-wide"
-                    style={{ color: labelColor }}
-                  >
-                    {stat.label}
-                  </p>
-                  <p className="text-lg font-semibold" style={{ color: stat.color }}>
-                    {stat.value}
-                  </p>
-                  {stat.label === 'Timer' && (
-                    <div
-                      className="mt-1 h-1.5 w-full rounded-full bg-slate-700/60"
-                      aria-hidden="true"
-                    >
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          background: accentColor,
-                          width: `${Math.max(
-                            5,
-                            Math.min(100, (stat.progress ?? 0) * 100),
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div
-              className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-700/60 p-3 shadow-lg backdrop-blur sm:grid-cols-4"
-              style={{ background: hudBg }}
-            >
-              {secondaryStats.map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-lg border border-slate-600/40 bg-black/30 px-3 py-2 text-center shadow-sm"
-                >
-                  <p
-                    className="text-[0.65rem] uppercase tracking-wide"
-                    style={{ color: labelColor }}
-                  >
-                    {stat.label}
-                  </p>
-                  <p className="text-lg font-semibold" style={{ color: stat.color }}>
-                    {stat.value}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div
-            className="w-full rounded-2xl border border-slate-700/60 px-4 py-3 text-center text-sm shadow-lg backdrop-blur"
-            role="status"
-            aria-live="polite"
-            style={{ background: hudBg, color: hudText }}
-          >
-            {statusMessage}
-          </div>
-
-          <div className="grid w-full grid-cols-3 gap-2 sm:hidden">
+          <p>Ride the logs and hop onto each glowing pad.</p>
+          <div className={styles.pad}>
             {mobileControls.map((control, index) =>
               control ? (
                 <button
-                  key={`${control.label}-${index}`}
-                  className="flex h-14 w-14 touch-none items-center justify-center rounded-xl border border-slate-700/60 bg-slate-800/70 text-lg font-semibold shadow focus:outline-none focus:ring-2 focus:ring-slate-300 focus:ring-offset-2 focus:ring-offset-slate-900"
+                  key={control.label}
+                  aria-label={control.dy ? (control.dy < 0 ? 'Hop up' : 'Hop down') : (control.dx < 0 ? 'Hop left' : 'Hop right')}
                   style={{ color: hudText }}
                   disabled={!lives}
                   onPointerDown={(event) => {
@@ -953,7 +859,7 @@ const Frogger = ({ windowMeta }: FroggerProps = {}) => {
                   {control.label}
                 </button>
               ) : (
-                <div key={`spacer-${index}`} className="h-14 w-14" />
+                <div key={`spacer-${index}`} aria-hidden="true" />
               ),
             )}
           </div>

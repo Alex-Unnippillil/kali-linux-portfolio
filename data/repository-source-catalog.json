@@ -793,6 +793,7 @@
     "components/apps/flappy-bird.js",
     "components/apps/flappy-bird.module.css",
     "components/apps/fps-game.js",
+    "components/apps/frogger/crossing.module.css",
     "components/apps/frogger/engine.ts",
     "components/apps/frogger/index.tsx",
     "components/apps/frogger/render.ts",

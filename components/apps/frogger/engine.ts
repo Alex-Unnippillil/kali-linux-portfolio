@@ -25,6 +25,20 @@ export const initLane = (lane: Omit<LaneState, 'entities' | 'rng' | 'timer'>, se
   };
 };
 
+// Space cars far enough apart to give the whole frog a place to land.
+// Logs need a smaller break so that the river remains crossable.
+const delay = (lane: LaneState, gap: number) =>
+  Math.max((lane.length + gap) / lane.speed, lane.spawnRate) * (1 + 0.22 * lane.rng());
+
+export const populateLane = (lane: LaneState, water: boolean): LaneState => {
+  const stride = water ? lane.length + 1.2 : lane.length + 2.4;
+  const offset = lane.y % 2 ? 0.4 : 1.6;
+  const entities = [];
+  for (let x = offset; x < GRID_WIDTH; x += stride) entities.push({ x });
+  const closest = lane.dir === 1 ? entities[0].x : GRID_WIDTH - entities[entities.length - 1].x - lane.length;
+  return { ...lane, entities, timer: Math.max(0, stride - lane.length - closest) / lane.speed };
+};
+
 export const updateCars = (prev: LaneState[], frogPos: FrogPosition, dt: number) => {
   let dead = false;
   const newLanes = prev.map((lane) => {
@@ -44,7 +58,7 @@ export const updateCars = (prev: LaneState[], frogPos: FrogPosition, dt: number)
     entities = entities.filter((e) => e.x + lane.length > 0 && e.x < GRID_WIDTH);
     if (timer <= 0) {
       entities.push({ x: lane.dir === 1 ? -lane.length : GRID_WIDTH });
-      timer += lane.spawnRate * (0.5 + lane.rng());
+      timer += delay(lane, 1.65);
     }
     return { ...lane, entities, timer };
   });
@@ -69,7 +83,7 @@ export const updateLogs = (prev: LaneState[], frogPos: FrogPosition, dt: number)
     entities = entities.filter((e) => e.x + lane.length > 0 && e.x < GRID_WIDTH);
     if (timer <= 0) {
       entities.push({ x: lane.dir === 1 ? -lane.length : GRID_WIDTH });
-      timer += lane.spawnRate * (0.5 + lane.rng());
+      timer += delay(lane, 0.65);
     }
     return { ...lane, entities, timer };
   });
