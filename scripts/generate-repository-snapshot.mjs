@@ -96,10 +96,13 @@ function trackedSource(root) {
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error("Invalid Git revision");
   return {
     revision,
-    tracked: execFileSync("git", ["ls-files", "-z"], options)
+    // With core.symlinks=false links are ordinary text files in the working
+    // tree. Filter index modes as well as checking lstat before reading.
+    tracked: execFileSync("git", ["ls-files", "--stage", "-z"], options)
       .toString("utf8")
       .split("\0")
-      .filter(Boolean)
+      .filter((entry) => /^100(?:644|755) [a-f0-9]+ 0\t/.test(entry))
+      .map((entry) => entry.slice(entry.indexOf("\t") + 1))
       .sort(),
   };
 }

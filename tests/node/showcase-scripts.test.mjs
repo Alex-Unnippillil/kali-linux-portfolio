@@ -60,7 +60,17 @@ test("generator publishes only bounded tracked public source, excludes secrets a
       "invalid.ts": Buffer.from([255, 0, 255]),
     }))
       await writeFile(path.join(root, name), body);
-    await symlink(".env.local", path.join(root, "symlink.ts"));
+    // Unprivileged Windows checkouts store the link target as plain text.
+    try {
+      await symlink(".env.local", path.join(root, "symlink.ts"));
+    } catch (error) {
+      if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+      await writeFile(path.join(root, "symlink.ts"), ".env.local");
+    }
+    const link = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: root, input: ".env.local", encoding: "utf8",
+    }).trim();
+    execFileSync("git", ["update-index", "--add", "--cacheinfo", `120000,${link},symlink.ts`], { cwd: root });
     execFileSync(
       "git",
       [
@@ -71,7 +81,6 @@ test("generator publishes only bounded tracked public source, excludes secrets a
         "public/data.json",
         "large.ts",
         "invalid.ts",
-        "symlink.ts",
       ],
       { cwd: root },
     );
@@ -332,10 +341,11 @@ test("the committed deployment catalog matches the complete tracked public-sourc
       "utf8",
     ),
   );
-  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root })
+  const tracked = execFileSync("git", ["ls-files", "--stage", "-z"], { cwd: root })
     .toString("utf8")
     .split("\0")
-    .filter(Boolean)
+    .filter((entry) => entry.startsWith("100") && entry.includes(" 0\t"))
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1))
     .filter(isPublicSource)
     .sort();
   assert.deepEqual(

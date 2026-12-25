@@ -1,4 +1,4 @@
-import { execSync, spawn } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
@@ -11,14 +11,17 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const packageJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 
-const run = (cmd, args = [], opts = {}) =>
+// Windows cannot spawn a .cmd shim directly. Use the pinned Yarn release.
+const yarn = path.join(rootDir, '.yarn', 'releases', `yarn-${packageJson.packageManager.split('@')[1]}.cjs`);
+const run = (args = [], opts = {}) =>
   new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: 'inherit', ...opts });
+    const child = spawn(process.execPath, [yarn, ...args], { stdio: 'inherit', ...opts });
+    child.once('error', reject);
     child.on('exit', (code) => {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`${cmd} ${args.join(' ')} exited with code ${code}`));
+        reject(new Error(`yarn ${args.join(' ')} exited with code ${code}`));
       }
     });
   });
@@ -30,12 +33,12 @@ const runYarnScript = async (scriptNames, { optional = false, fallbackArgs, env 
   const scriptName = names.find((name) => scriptExists(name));
 
   if (scriptName) {
-    await run('yarn', [scriptName], { env: { ...process.env, ...env } });
+    await run([scriptName], { env: { ...process.env, ...env } });
     return true;
   }
 
   if (fallbackArgs) {
-    await run('yarn', fallbackArgs, { env: { ...process.env, ...env } });
+    await run(fallbackArgs, { env: { ...process.env, ...env } });
     return true;
   }
 
@@ -62,13 +65,13 @@ const runStage = async (label, fn) => {
 (async () => {
   let server;
   try {
-    const yarnVersion = execSync('yarn --version', { encoding: 'utf8' }).trim();
+    const yarnVersion = execFileSync(process.execPath, [yarn, '--version'], { encoding: 'utf8' }).trim();
     const nextVersion = require('next/package.json').version;
     console.log(`node: ${process.version}`);
     console.log(`yarn: ${yarnVersion}`);
     console.log(`next: ${nextVersion}`);
 
-    await runStage('Install dependencies', () => run('yarn', ['install', '--immutable']));
+    await runStage('Install dependencies', () => run(['install', '--immutable']));
     await runStage('Check dependency dedupe', () =>
       runYarnScript('dedupe:check', { fallbackArgs: ['dedupe', '--check'] }),
     );
@@ -81,7 +84,8 @@ const runStage = async (label, fn) => {
     const baseUrl = `http://localhost:${port}`;
 
     await runStage('Start production server', async () => {
-      server = spawn('yarn', ['start', '-p', String(port)], { stdio: 'inherit' });
+      // Keep a direct process handle so cleanup also stops Next on Windows.
+      server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'start', '-p', String(port)], { stdio: 'inherit' });
       process.on('exit', () => {
         if (server) {
           server.kill();
