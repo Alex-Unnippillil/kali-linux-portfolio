@@ -677,6 +677,7 @@
     "components/apps/About/index.tsx",
     "components/apps/About/slides/data.ts",
     "components/apps/About/slides/index.tsx",
+    "components/apps/GameControls.module.css",
     "components/apps/GameLayout.js",
     "components/apps/GameLayout.tsx",
     "components/apps/GameSettingsContext.tsx",

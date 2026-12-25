@@ -117,3 +117,29 @@ test('read-only snapshot replays bound idle time, retain the final move and do n
   act(() => jest.advanceTimersByTime(1000));
   expect(result.current.replaying).toBe(false);
 });
+
+test('More pauses play until a dismissal, an action, or loss of focus', () => {
+  const onPauseChange = jest.fn();
+  const layout = (isFocused: boolean) =>
+    <GameLayout gameId="snake" highScore={12} isFocused={isFocused} onPauseChange={onPauseChange}>
+      Board
+    </GameLayout>;
+  const { rerender } = render(layout(true));
+  const more = screen.getByRole('button', { name: 'More' });
+  const sharing = () => screen.queryByRole('button', { name: 'Share Score' });
+  expect(sharing()).toBeNull();
+  fireEvent.click(more);
+  expect(sharing()).toBeVisible();
+  expect(onPauseChange).toHaveBeenLastCalledWith(true);
+  fireEvent.keyDown(sharing()!, { key: 'Escape' });
+  expect(sharing()).toBeNull();
+  expect(more).toHaveFocus();
+  expect(onPauseChange).toHaveBeenLastCalledWith(false);
+  fireEvent.click(more);
+  fireEvent.pointerDown(document.body);
+  expect(sharing()).toBeNull();
+  fireEvent.click(more);
+  rerender(layout(false));
+  expect(sharing()).toBeNull();
+  expect(onPauseChange).toHaveBeenLastCalledWith(true);
+});

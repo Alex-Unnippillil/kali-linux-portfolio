@@ -1,4 +1,7 @@
 import React, { useEffect, useRef } from "react";
+import Image from "next/image";
+import { coverFor } from "./arcade/catalog";
+import styles from "./GameControls.module.css";
 import InputRemap from "./Games/common/input-remap/InputRemap";
 import { formatGameKey } from "../../utils/gameInput";
 import useInputMapping from "./Games/common/input-remap/useInputMapping";
@@ -17,7 +20,7 @@ interface Instruction {
 export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   "2048": {
     objective: "Reach the 2048 tile by merging numbers.",
-    controls: "Use the arrow keys to slide and combine tiles.",
+    controls: "Swipe or use the arrow keys. Equal tiles merge once per turn.",
     actions: {
       up: "ArrowUp",
       down: "ArrowDown",
@@ -28,7 +31,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   asteroids: {
     objective: "Destroy asteroids without crashing your ship.",
     controls:
-      "Arrow keys to rotate and thrust, Space to fire, H for hyperspace. Use 1-9 to trigger inventory power-ups. Touch: left side drag for thrust/turn, top-right fires, bottom-right hyperspace.",
+      "Steer with the arrows and fire with Space. On touch, drag on the left to steer and tap the upper right to fire. Use H or tap the lower right to escape.",
     actions: {
       left: "ArrowLeft",
       right: "ArrowRight",
@@ -98,7 +101,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   frogger: {
     objective: "Cross the road and river, then land on each glowing pad.",
     controls:
-      "Use the arrow keys or WASD to hop. Space or P pauses, R restarts. Touch players can swipe or use the on-screen pad.",
+      "Swipe, tap a direction or use the arrow keys to hop. Dodge traffic and ride the logs across the river.",
     actions: {
       up: "ArrowUp",
       down: "ArrowDown",
@@ -168,7 +171,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   "tower-defense": {
     objective: "Stop enemies before they reach the goal.",
     controls:
-      "Edit Route: click cells to paint the path (first is start, last is goal). Play: click to place/select towers, right-click to sell. Keyboard: arrows move cursor, Enter/Space paint/place, Delete/Backspace sells, Esc clears selection, P pauses.",
+      "Place towers beside the path. Tap a tower to select it. Right-click or press Delete to sell. Press P to pause.",
   },
   "word-search": {
     objective: "Find all listed words in the grid.",
@@ -201,9 +204,9 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   },
   "flappy-bird": {
     objective:
-      "Fly through gaps between pipes. Practice mode, skins, ghost runs, and reduced motion are available from Settings.",
+      "Fly through the gaps between pipes.",
     controls:
-      "Click/tap the play area to flap. Pause from the toolbar or with the mapped Pause key. Press R on the game-over screen to replay your last run.",
+      "Tap anywhere on the field or press Space to flap. Short, steady taps keep you level. Try practice mode in Settings.",
     actions: {
       flap: "Space",
       pause: "Escape",
@@ -229,92 +232,73 @@ const HelpOverlay: React.FC<HelpOverlayProps> = ({ gameId, onClose }) => {
   const info = GAME_INSTRUCTIONS[gameId];
   const [mapping, setKey] = useInputMapping(gameId, info?.actions || {});
   const overlayRef = useRef<HTMLDivElement>(null);
-  const prevFocus = useRef<HTMLElement | null>(null);
-
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!overlayRef.current) return;
-    prevFocus.current = document.activeElement as HTMLElement | null;
-    const selectors =
-      'a[href], button, textarea, input, select, [tabindex]:not([tabindex="-1"])';
-    const focusables = Array.from(
-      overlayRef.current.querySelectorAll<HTMLElement>(selectors),
-    );
-    focusables[0]?.focus();
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Tab" && focusables.length > 0) {
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey) {
-          if (document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
     const node = overlayRef.current;
-    node.addEventListener("keydown", handleKey);
+    if (!node) return;
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus({ preventScroll: true });
     return () => {
-      node.removeEventListener("keydown", handleKey);
       if (document.activeElement === document.body || node.contains(document.activeElement)) {
-        prevFocus.current?.focus({ preventScroll: true });
+        previous?.focus({ preventScroll: true });
       }
     };
-  }, [onClose]);
+  }, [gameId]);
 
   if (!info) return null;
+  const cover = coverFor(gameId);
+  const title = gameId.replace(/(^|[-_])(\w)/g, (_, gap, initial) =>
+    (gap ? " " : "") + initial.toUpperCase(),
+  );
+
+  const handleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Let the remapper consume Escape first when listening for a replacement.
+    event.stopPropagation();
+    if (event.key === "Escape" || event.key === "?") {
+      event.preventDefault();
+      onClose();
+    } else if (event.key === "Tab") {
+      const controls = Array.from(
+        event.currentTarget.querySelectorAll<HTMLElement>("button:enabled,summary"),
+      ).filter(item => item.matches("summary") || !item.closest("details:not([open])"));
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+  };
+
   return (
-    <div
-      ref={overlayRef}
-      className="absolute inset-0 bg-black bg-opacity-75 text-white flex items-center justify-center z-50"
-      role="dialog"
-      aria-label={gameId + " Help"}
-      aria-modal="true"
-    >
-      <div className="max-h-full overflow-auto max-w-md p-4 bg-gray-800 rounded shadow-lg">
-        <h2 className="text-xl font-bold mb-2">{gameId} Help</h2>
-        <p className="mb-2">
-          <strong>Objective:</strong> {info.objective}
-        </p>
-        {info.actions ? (
-          <>
-            <p>
-              <strong>Controls:</strong>{" "}
-            {Object.entries(mapping)
-                .map(([a, k]) => `${a}: ${formatGameKey(k)}`)
-                .join(", ")}
-            </p>
-            {info.controls && (
-              <p className="mt-2 text-sm text-white/80">
-                {info.controls}
-              </p>
-            )}
-            <div className="mt-2">
-              <InputRemap
-                mapping={mapping}
-                setKey={setKey as (action: string, key: string) => string | null}
-                actions={info.actions}
-              />
-            </div>
-          </>
-        ) : (
-          <p>
-            <strong>Controls:</strong> {info.controls}
-          </p>
-        )}
-        <button
-          onClick={onClose}
-          className="mt-4 px-3 py-1 bg-gray-700 rounded focus:outline-none focus:ring"
-        >
+    <div ref={overlayRef} className={styles.shade} role="dialog"
+      aria-label={gameId + " Help"} aria-modal="true" onKeyDown={handleKey}>
+      <div className={styles.card}>
+        <div className={styles.heading}>
+          {cover && <Image src={cover} alt="" width={544} height={320} unoptimized />}
+          <div>
+            <h2>{title} Help</h2>
+            <p>{info.objective}</p>
+          </div>
+        </div>
+        <p className={styles.instructions}>{info.controls}</p>
+        <button type="button" ref={closeRef} className={styles.primary} onClick={onClose}>
           Close
         </button>
+        {info.actions && (
+          <details className={styles.keys}>
+            <summary>Customize keys</summary>
+            <p className="sr-only">
+              {Object.entries(mapping).map(([a, k]) => a + ": " + formatGameKey(k)).join(", ")}
+            </p>
+            <InputRemap
+              mapping={mapping}
+              setKey={setKey as (action: string, key: string) => string | null}
+              actions={info.actions}
+            />
+          </details>
+        )}
       </div>
     </div>
   );

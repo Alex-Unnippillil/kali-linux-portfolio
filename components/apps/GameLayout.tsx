@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import HelpOverlay, { GAME_INSTRUCTIONS } from './HelpOverlay';
+import styles from './GameControls.module.css';
 import PerfOverlay from './Games/common/perf';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import {
@@ -105,6 +106,26 @@ const matchesHotkey = (e: KeyboardEvent, hotkeys: string[]) => {
 
 const buttonStyle = 'shrink-0 rounded-md border border-slate-600/70 bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50 aria-expanded:border-cyan-300';
 
+const icons = {
+  Pause: 'M8 5v14M16 5v14',
+  Restart: 'M3 5v6h6M3 11a9 9 0 1 1 2.4 7',
+  Help: 'M9 9a3 3 0 1 1 4.3 2.7Q12 12.4 12 14m0 2.9v.2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z',
+  Settings: 'M3 8h3m5 0h10M3 16h10m5 0h3M11 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
+  Replay: 'M3 5v6h6M3 11a9 9 0 1 1 2.4 7M11 9l5 3-5 3Z',
+  'Stop replay': 'M6 6h12v12H6Z',
+  More: 'M5 12h.3m6.6 0h.3m6.5 0h.3',
+};
+
+function ToolLabel({ name }: { name: keyof typeof icons }) {
+  return <>
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={name === 'More' ? 3.5 : 2} strokeLinecap="round" strokeLinejoin="round">
+      <path d={icons[name]} />
+    </svg>
+    <span>{name}</span>
+  </>;
+}
+
 const GameLayout: React.FC<GameLayoutProps> = ({
   gameId = 'unknown', children, stage, lives, score, highScore, highScoreLabel = 'High',
   editor, onPauseChange, onOverlayChange, onRestart, pauseHotkeys = [], restartHotkeys = [],
@@ -119,7 +140,32 @@ const GameLayout: React.FC<GameLayoutProps> = ({
   const helpId = gameId.replaceAll('_', '-');
   const hasHelp = Boolean(GAME_INSTRUCTIONS[helpId]);
   const canPause = Boolean(onPauseChange);
-  const suspended = paused || showHelp || showSettings || !isFocused;
+  const [showMore, setShowMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const morePanel = useRef<HTMLDivElement>(null);
+  const overlay = showHelp || showSettings || showMore;
+  const suspended = paused || overlay || !isFocused;
+  const replayLabel = recorder?.replaying ? 'Stop replay' : 'Replay';
+
+  useEffect(() => {
+    if (!showMore) return;
+    if (!isFocused || paused) {
+      setShowMore(false);
+      return;
+    }
+    const dismiss = (event: Event) => {
+      const target = event.target as Node;
+      if (!moreButton.current?.contains(target) && !morePanel.current?.contains(target)) {
+        setShowMore(false);
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [showMore, paused, isFocused]);
   const closeHelp = useCallback(() => setShowHelp(false), []);
   const lastFocus = useRef<HTMLElement | null>(null);
   const pauseButton = useRef<HTMLButtonElement>(null);
@@ -191,8 +237,8 @@ const GameLayout: React.FC<GameLayoutProps> = ({
     onPauseChange?.(suspended);
   }, [onPauseChange, suspended]);
   useEffect(() => {
-    onOverlayChange?.(showHelp || showSettings);
-  }, [onOverlayChange, showHelp, showSettings]);
+    onOverlayChange?.(overlay);
+  }, [onOverlayChange, overlay]);
   const cancelReplay = recorder?.cancel;
   useEffect(() => {
     if (suspended) cancelReplay?.();
@@ -222,6 +268,14 @@ const GameLayout: React.FC<GameLayoutProps> = ({
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.repeat || !shouldHandleGameKey(event, { isFocused })) return;
+      if (showMore) {
+        if (event.key === 'Escape') {
+          consumeGameKey(event);
+          setShowMore(false);
+          moreButton.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
       if (showHelp || showSettings) {
         if (event.key === 'Escape' || (event.key === '?' && showHelp)) {
           consumeGameKey(event);
@@ -256,35 +310,54 @@ const GameLayout: React.FC<GameLayoutProps> = ({
         role="group"
         aria-label="Game controls"
         inert={paused || showHelp}
-        className="flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-700 bg-slate-900 p-1.5"
+        className={styles.toolbar}
       >
-        {canPause && <button type="button" onClick={() => setPaused(true)} className={buttonStyle}>Pause</button>}
-        {onRestart && <button type="button" onClick={restart} className={buttonStyle}>Restart</button>}
-        {hasHelp && <button type="button" onClick={() => { setShowSettings(false); setShowHelp(true); }} className={buttonStyle}>Help</button>}
-        {settingsPanel && (
-          <button type="button" aria-expanded={showSettings} onClick={() => setShowSettings((s) => !s)} className={buttonStyle}>
-            Settings
+        <div className={styles.tools}>
+          {canPause && <button type="button" title="Pause" onClick={() => setPaused(true)}><ToolLabel name="Pause" /></button>}
+          {onRestart && <button type="button" title="Restart" onClick={restart}><ToolLabel name="Restart" /></button>}
+          {hasHelp && <button type="button" title="Help" onClick={() => { setShowSettings(false); setShowHelp(true); }}>
+            <ToolLabel name="Help" />
+          </button>}
+          {settingsPanel && (
+            <button type="button" title="Settings" aria-expanded={showSettings}
+              onClick={() => { setShowMore(false); setShowSettings(s => !s); }}>
+              <ToolLabel name="Settings" />
+            </button>
+          )}
+          {recorder && (
+            <button type="button" title={replayLabel} onClick={recorder.replaying ? recorder.cancel : recorder.replay}
+              disabled={!recorder.available || showSettings}>
+              <ToolLabel name={replayLabel} />
+            </button>
+          )}
+          <div className={styles.stats}>
+            {stage !== undefined && <span>Stage: {stage}</span>}
+            {lives !== undefined && <span>Lives: {lives}</span>}
+            {score !== undefined && <span className="text-emerald-300">Score: {score}</span>}
+            {highScore !== undefined && <span className="text-cyan-200">{highScoreLabel}: {highScore}</span>}
+          </div>
+          <button ref={moreButton} type="button" title="More" aria-expanded={showMore}
+            onClick={() => { setShowSettings(false); setShowMore(s => !s); }}>
+            <ToolLabel name="More" />
           </button>
-        )}
-        <div className="flex shrink-0 gap-3 px-2 text-xs tabular-nums text-slate-200">
-          {stage !== undefined && <span>Stage: {stage}</span>}
-          {lives !== undefined && <span>Lives: {lives}</span>}
-          {score !== undefined && <span className="text-emerald-300">Score: {score}</span>}
-          {highScore !== undefined && <span className="text-cyan-200">{highScoreLabel}: {highScore}</span>}
         </div>
-        {recorder && <>
-          <button type="button" onClick={snapshot} disabled={!recorder.available} className={buttonStyle}>Snapshot</button>
-          <button type="button" onClick={recorder.replaying ? recorder.cancel : recorder.replay} disabled={!recorder.available || showSettings} className={buttonStyle}>
-            {recorder.replaying ? 'Stop replay' : 'Replay'}
-          </button>
-        </>}
-        <button type="button" onClick={() => share(false)} className={buttonStyle}>Share</button>
-        {highScore !== undefined && <button type="button" onClick={() => share(true)} className={buttonStyle}>Share Score</button>}
-        {!prefersReducedMotion && (
-          <button type="button" onClick={() => setShowStats(!showStats)} aria-expanded={showStats} className={buttonStyle}>FPS</button>
+        {showMore && (
+          <div ref={morePanel} className={styles.more} onClick={event => {
+            if ((event.target as HTMLElement).closest('button:enabled')) {
+              setShowMore(false);
+              moreButton.current?.focus({ preventScroll: true });
+            }
+          }}>
+            {recorder && <button type="button" onClick={snapshot} disabled={!recorder.available}>Snapshot</button>}
+            <button type="button" onClick={() => share(false)}>Share</button>
+            {highScore !== undefined && <button type="button" onClick={() => share(true)}>Share Score</button>}
+            {!prefersReducedMotion && (
+              <button type="button" onClick={() => setShowStats(s => !s)} aria-pressed={showStats}>FPS</button>
+            )}
+          </div>
         )}
       </div>
-      <div ref={viewport} inert={paused || showHelp || showSettings} className="relative isolate min-h-0 flex-1 overflow-auto">
+      <div ref={viewport} inert={paused || overlay} className="relative isolate min-h-0 flex-1 overflow-auto">
         {children}
         {editor && <div className="absolute bottom-2 left-2 z-30 max-h-full max-w-full overflow-auto">{editor}</div>}
         {showStats && isFocused && !prefersReducedMotion && <PerfOverlay />}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import HelpOverlay from '../components/apps/HelpOverlay';
 
 describe('HelpOverlay', () => {
@@ -16,4 +16,21 @@ describe('HelpOverlay', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/up: ArrowUp/i)).toBeInTheDocument();
   });
+});
+
+it('keeps the first action focused and lets Esc cancel a key change before closing', () => {
+  const close = jest.fn();
+  render(<HelpOverlay gameId="2048" onClose={close} />);
+  const start = screen.getByRole('button', { name: 'Close' });
+  expect(start).toHaveFocus();
+  const summary = screen.getByText('Customize keys');
+  fireEvent.keyDown(start, { key: 'Tab', shiftKey: true });
+  expect(summary).toHaveFocus();
+  fireEvent.click(summary);
+  const remap = screen.getByRole('button', { name: 'ArrowUp' });
+  fireEvent.click(remap);
+  fireEvent.keyDown(remap, { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.keyDown(remap, { key: 'Escape' });
+  expect(close).toHaveBeenCalledTimes(1);
 });

@@ -1,0 +1,133 @@
+.shade {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  color: #f5faff;
+  background: #030914c4;
+  container: help / size;
+}
+.card {
+  width: min(100%, 388px);
+  max-height: 100cqh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 17px;
+  background: linear-gradient(135deg, #14263d, #0e192c 70%);
+  border-radius: 16px;
+  border: 1px solid #89b4e34d;
+  box-shadow: 0 12px 48px #01071682;
+  line-height: 1.35;
+  font-size: 15px;
+  text-align: left;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.heading img { width: 31%; border-radius: 10px; }
+.heading h2 { font-size: 21px; font-weight: 700; margin: 0 0 3px; }
+.heading p { color: #c5d9ee; margin: 0; }
+.instructions { margin: 15px 0; }
+.primary {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: 9px;
+  background: #64e1ff;
+  color: #042032;
+}
+.primary:hover { background: #b6f4ff; }
+.primary:focus-visible, .keys summary:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.keys { margin-top: 11px; color: #d3e4f8; font-size: 14px; }
+.keys summary { cursor: pointer; text-align: center; padding: 5px; }
+.keys[open] summary { margin-bottom: 8px; }
+@container help (height < 260px) {
+  .card { padding: 10px 14px; font-size: 14px; }
+  .heading h2 { font-size: 18px; }
+  .instructions { margin-block: 8px; }
+  .keys { margin-top: 6px; }
+}
+@container help (height < 210px) or (width < 300px) {
+  .heading img { display: none; }
+}
+
+.toolbar {
+  flex: none;
+  min-width: 0;
+  background: #101c2e;
+  border-bottom: 1px solid #29384e;
+}
+.tools {
+  container: tools / inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 7px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tools button, .more button {
+  font-weight: 550;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 5px;
+  border-radius: 8px;
+  padding: 6px 9px;
+  min-width: 36px;
+  min-height: 34px;
+  background: #21324a;
+  white-space: nowrap;
+  color: #f1f7ff;
+}
+.tools button:enabled:hover, .more button:enabled:hover { background: #314868; }
+.tools button:focus-visible, .more button:focus-visible { outline: 2px solid #6ce4ff; }
+.tools button[aria-expanded=true], .more button[aria-pressed=true] { color: #78edff; background: #214664; }
+.tools button:disabled, .more button:disabled { opacity: .52; }
+.stats {
+  display: flex;
+  flex: 1 0 0%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 12px;
+  line-height: 1.2;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-inline: 6px;
+}
+.stats:empty { margin: 0; }
+.more {
+  position: absolute;
+  right: 6px;
+  top: 46px;
+  max-height: calc(100% - 50px);
+  width: min(165px, 95%);
+  overflow-y: auto;
+  z-index: 45;
+  padding: 5px;
+  box-shadow: 0 8px 25px #0007;
+  background: #142237;
+  border: 1px solid #394d68;
+  border-radius: 12px;
+}
+.more button { justify-content: flex-start; background: transparent; width: 100%; }
+.more button[aria-pressed=true]::after { content: "✓"; margin-left: auto; }
+@container tools (width < 625px) {
+  .tools button { padding: 7px; }
+  .tools button span { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stats { flex-basis: 0; gap: 0 8px; font-size: 13px; }
+}
+@container tools (width < 390px) {
+  .stats { font-size: 12px; gap: 0 6px; margin-inline: 0; }
+}
