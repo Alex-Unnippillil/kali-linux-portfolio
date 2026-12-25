@@ -80,7 +80,7 @@ export default function Calculator() {
       { label: ')', value: ')', keyBinding: ')', ariaLabel: 'right parenthesis' },
       {
         label: <span className="text-xs font-medium uppercase tracking-[0.3em]">mod</span>,
-        value: 'mod(',
+        value: ' mod ',
         ariaLabel: 'modulus',
         extraClassName: operatorBtnCls,
       },
@@ -222,6 +222,17 @@ export default function Calculator() {
 
       const clearError = () => {
         display.classList.remove('error');
+        display.removeAttribute('aria-invalid');
+        setStatusMessage('');
+      };
+
+      const reportError = (error: unknown) => {
+        const index = error instanceof Error && 'index' in error ? Number(error.index) : 0;
+        display.classList.add('error');
+        display.setAttribute('aria-invalid', 'true');
+        display.focus();
+        display.setSelectionRange(index, index + 1);
+        setStatusMessage(error instanceof Error ? error.message : 'Invalid expression');
       };
 
       const updateParenIndicator = () => {
@@ -244,6 +255,14 @@ export default function Calculator() {
           parenIndicator.style.background = '';
           parenIndicator.setAttribute('aria-label', 'Parentheses balanced');
         }
+      };
+
+      const deleteAtCursor = () => {
+        clearError();
+        const start = display.selectionStart ?? display.value.length;
+        const end = display.selectionEnd ?? start;
+        display.setRangeText('', start === end ? Math.max(0, start - 1) : start, end, 'end');
+        updateParenIndicator();
       };
 
       const insertAtCursor = (text: string) => {
@@ -282,9 +301,7 @@ export default function Calculator() {
           }
 
           if (action === 'backspace') {
-            clearError();
-            display.value = display.value.slice(0, -1);
-            updateParenIndicator();
+            deleteAtCursor();
             return;
           }
 
@@ -299,11 +316,8 @@ export default function Calculator() {
               display.value = result;
               clearError();
               updateParenIndicator();
-            } catch (e: any) {
-              const idx = e.index || 0;
-              display.classList.add('error');
-              display.focus();
-              display.setSelectionRange(idx, idx + 1);
+            } catch (error) {
+              reportError(error);
             }
             return;
           }
@@ -317,13 +331,15 @@ export default function Calculator() {
             return;
           }
 
-          if (action === 'mplus') {
-            apiRef.current?.memoryAdd?.(display.value);
-            return;
-          }
-
-          if (action === 'mminus') {
-            apiRef.current?.memorySubtract?.(display.value);
+          if (action === 'mplus' || action === 'mminus') {
+            try {
+              if (action === 'mplus') apiRef.current?.memoryAdd?.(display.value);
+              else apiRef.current?.memorySubtract?.(display.value);
+              clearError();
+              setStatusMessage('Memory updated.');
+            } catch (error) {
+              reportError(error);
+            }
             return;
           }
 
@@ -401,12 +417,10 @@ export default function Calculator() {
         }
         if (e.key === 'Backspace') {
           e.preventDefault();
-          clearError();
-          display.value = display.value.slice(0, -1);
-          updateParenIndicator();
+          deleteAtCursor();
           return;
         }
-        if (e.key === 'Escape' || e.key.toLowerCase() === 'c') {
+        if (e.key === 'Escape' || (e.key.toLowerCase() === 'c' && modeRef.current !== 'programmer')) {
           e.preventDefault();
           clearError();
           display.value = '';
@@ -429,7 +443,10 @@ export default function Calculator() {
       };
       addListener(root, 'keydown', keyHandler);
 
-      addListener(display, 'input', updateParenIndicator);
+      addListener(display, 'input', () => {
+        clearError();
+        updateParenIndicator();
+      });
 
       if (historyToggle) {
         addListener(historyToggle as HTMLElement, 'click', () => {
@@ -450,6 +467,7 @@ export default function Calculator() {
       }
 
       if (baseSelect) {
+        apiRef.current?.setBase?.(Number(baseSelect.value));
         addListener(baseSelect, 'change', () => {
           apiRef.current?.setBase?.(parseInt(baseSelect.value, 10));
         });
@@ -457,6 +475,7 @@ export default function Calculator() {
 
       if (preciseToggle) {
         let preciseOn = preciseToggle.getAttribute('aria-pressed') === 'true';
+        apiRef.current?.setPreciseMode?.(preciseOn);
         const handlePrecise = () => {
           preciseOn = !preciseOn;
           preciseToggle.setAttribute('aria-pressed', String(preciseOn));
@@ -530,8 +549,7 @@ export default function Calculator() {
           onClick={() => {
             const display = rootRef.current?.querySelector<HTMLElement>('#display') as HTMLInputElement | null;
             if (display) {
-              display.value = display.value.slice(0, -1);
-              display.dispatchEvent(new Event('input', { bubbles: true }));
+              rootRef.current?.querySelector<HTMLButtonElement>('[data-action="backspace"]')?.click();
               display.focus();
             }
           }}
@@ -772,7 +790,7 @@ export default function Calculator() {
           )}
         </div>
         {statusMessage && (
-          <div className="mt-2 text-xs font-semibold uppercase tracking-[0.3em] text-[color:color-mix(in_srgb,var(--kali-text)_75%,rgba(148,163,184,0.35))]" data-testid="calc-status-message">
+          <div className="mt-2 text-xs font-semibold uppercase tracking-[0.3em] text-[color:color-mix(in_srgb,var(--kali-text)_75%,rgba(148,163,184,0.35))]" role="status" data-testid="calc-status-message">
             {statusMessage}
           </div>
         )}
@@ -813,6 +831,7 @@ export default function Calculator() {
           <option value="10">Decimal</option>
           <option value="16">Hex</option>
         </select>
+        <p className="normal-case">Integer division truncates toward zero. Bitwise operations use signed 32-bit integers.</p>
         <div className="grid grid-cols-3 gap-2 pt-2">
           <button className={keypadBtnCls} data-value="&amp;" data-key="&amp;" aria-label="bitwise and">
             &amp;

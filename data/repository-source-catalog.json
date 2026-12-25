@@ -73,6 +73,7 @@
     "__tests__/calc.test.ts",
     "__tests__/calc.test.tsx",
     "__tests__/calculator.app.test.js",
+    "__tests__/calculator.errors.test.js",
     "__tests__/calculator.formulas.test.ts",
     "__tests__/calculator.interaction.test.tsx",
     "__tests__/calculator.tape.test.tsx",

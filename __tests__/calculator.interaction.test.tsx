@@ -11,6 +11,34 @@ describe('Calculator interactions', () => {
     (globalThis as any).math = math;
   });
 
+  it('evaluates programmer and modulus buttons and recovers from invalid memory input', async () => {
+    render(<Calculator />);
+    const display = await screen.findByLabelText('Calculator display') as HTMLInputElement;
+    await act(async () => { await Promise.resolve(); });
+    const click = (label: string) => fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.change(display, { target: { value: '12+' } });
+    click('add to memory');
+    expect(display).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('calc-status-message')).toHaveTextContent('Missing operand');
+    click('clear');
+    click('seven');
+    click('modulus');
+    click('three');
+    click('equals');
+    expect(display).toHaveValue('1');
+    click('toggle programmer mode');
+    fireEvent.change(screen.getByLabelText('Number base'), { target: { value: '16' } });
+    fireEvent.change(display, { target: { value: 'AF' } });
+    click('bitwise and');
+    click('three');
+    click('equals');
+    expect(display).toHaveValue('3');
+    fireEvent.change(display, { target: { value: '12345' } });
+    display.setSelectionRange(1, 4);
+    fireEvent.click(screen.getByRole('button', { name: 'backspace' }));
+    expect(display).toHaveValue('15');
+  });
+
   it('updates the summary region when history changes', async () => {
     render(<Calculator />);
 

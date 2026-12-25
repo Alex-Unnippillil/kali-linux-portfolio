@@ -35,148 +35,110 @@ function convertBase(val, from, to) {
   return sign + Math.abs(num).toString(to);
 }
 
-function formatBase(value, base = currentBase) {
+function formatBase(value, base = programmerMode ? currentBase : 10) {
+  if (base === 10) return String(value);
   return convertBase(String(value), 10, base).toUpperCase();
 }
 
-function sanitizeExpression(expression) {
-  return expression.replace(/(\d*\.?\d+)%/g, '($1/100)');
+function invalid(message, index = 0) {
+  const error = new Error(message);
+  error.index = index;
+  throw error;
 }
 
-// --- Tokenizer ---
+const mathPrecedence = { '+': 1, '-': 1, '*': 2, '/': 2, mod: 2, neg: 3, '^': 4 };
+const programmerPrecedence = {
+  '|': 1, '^': 2, '&': 3, '<<': 4, '>>': 4, '+': 5, '-': 5,
+  '*': 6, '/': 6, mod: 6, neg: 7, '~': 7,
+};
+
 function tokenize(expr) {
   const tokens = [];
-  let i = 0;
-  while (i < expr.length) {
-    const ch = expr[i];
-    if (/\s/.test(ch)) {
-      i++;
-      continue;
-    }
-    if (
-      ch === '-' &&
-      (tokens.length === 0 ||
-        tokens[tokens.length - 1].type === 'operator' ||
-        tokens[tokens.length - 1].value === '(')
-    ) {
-      const next = expr[i + 1];
-      if (/\d|\./.test(next)) {
-        let num = '-';
-        const start = i;
-        i++;
-        while (i < expr.length && /[0-9.]/.test(expr[i])) {
-          num += expr[i];
-          i++;
-        }
-        tokens.push({ type: 'number', value: num, start });
-        let unit = '';
-        while (i < expr.length && /[A-Za-z]/.test(expr[i])) {
-          unit += expr[i];
-          i++;
-        }
-        if (unit) tokens.push({ type: 'unit', value: unit, start: i - unit.length });
-        continue;
+  // Keep token offsets for selecting the invalid input in the display.
+  const pattern = programmerMode
+    ? /\s+|<<|>>|[\da-z]+|./giy
+    : /\s+|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z]+|./giy;
+  for (const match of expr.matchAll(pattern)) {
+    let value = match[0];
+    const start = match.index;
+    if (!value.trim()) continue;
+    const prev = tokens[tokens.length - 1];
+    const unary = !prev || prev.type === 'operator' || prev.value === '(' || prev.type === 'comma';
+    let type = 'operator';
+    if (programmerMode && /^[\da-f]+$/i.test(value)) {
+      const parsed = parseInt(value, currentBase);
+      if (!Number.isSafeInteger(parsed) || [...value].some((digit) => parseInt(digit, 16) >= currentBase)) {
+        invalid('Invalid digit or integer outside the supported range', start);
       }
-      tokens.push({ type: 'number', value: '0', start: i });
-      tokens.push({ type: 'operator', value: '-', start: i });
-      i++;
-      continue;
-    }
-    if (/[0-9.]/.test(ch)) {
-      let num = ch;
-      const start = i;
-      i++;
-      while (i < expr.length && /[0-9.]/.test(expr[i])) {
-        num += expr[i];
-        i++;
+      type = 'number';
+      value = String(parsed);
+    } else if (!programmerMode && /^[\d.]/.test(value)) {
+      if (value === '.') invalid('Missing digits', start);
+      type = 'number';
+    } else if (/^[a-z]+$/i.test(value)) {
+      const isCall = expr.slice(start + value.length).trimStart().startsWith('(');
+      if (value.toLowerCase() === 'mod' && !unary) value = 'mod';
+      else type = isCall ? 'func' : 'id';
+    } else if (value === '(' || value === ')') type = 'paren';
+    else if (value === ',') type = 'comma';
+    else if (value === '-' && unary) value = 'neg';
+    else if (value === '%' && !unary) type = 'percent';
+    else {
+      const precedence = programmerMode ? programmerPrecedence : mathPrecedence;
+      if (!Object.hasOwn(precedence, value) || (unary !== (value === '~'))) {
+        invalid(`Unexpected '${value}'`, start);
       }
-      tokens.push({ type: 'number', value: num, start });
-      let unit = '';
-      while (i < expr.length && /[A-Za-z]/.test(expr[i])) {
-        unit += expr[i];
-        i++;
-      }
-      if (unit) tokens.push({ type: 'unit', value: unit, start: i - unit.length });
-      continue;
     }
-    if (/[A-Za-z]/.test(ch)) {
-      const start = i;
-      const id = expr.slice(i).match(/^[A-Za-z]+/)[0];
-      i += id.length;
-      if (expr[i] === '(') {
-        tokens.push({ type: 'func', value: id, start });
-      } else {
-        tokens.push({ type: 'id', value: id, start });
-      }
-      continue;
+    if (!unary && prev.type !== 'func' && (value === '(' || type === 'id' || type === 'func')) {
+      tokens.push({ type: 'operator', value: '*', start });
     }
-    if ('+-*/^(),'.includes(ch)) {
-      tokens.push({
-        type: ch === '(' || ch === ')' ? 'paren' : ch === ',' ? 'comma' : 'operator',
-        value: ch,
-        start: i,
-      });
-      i++;
-      continue;
-    }
-    const err = new Error(`Unexpected '${ch}'`);
-    err.index = i;
-    throw err;
+    if ((type === 'comma' || value === ')') && unary) invalid('Missing value', start);
+    tokens.push({ type, value, start });
   }
   return tokens;
 }
 
-// --- Shunting-yard evaluator ---
+// Shunting-yard with prefix signs and postfix percent. Prefix minus stays
+// below exponentiation in math mode, while 2^-2 still binds the sign to 2.
 function toRPN(tokens) {
   const output = [];
   const ops = [];
-  const prec = { '+': 1, '-': 1, '*': 2, '/': 2, '^': 3 };
-  const rightAssoc = { '^': true };
+  const prec = programmerMode ? programmerPrecedence : mathPrecedence;
   for (const token of tokens) {
-    if (token.type === 'number' || token.type === 'id' || token.type === 'unit') {
+    const { type, value, start } = token;
+    if (type === 'number' || type === 'id' || type === 'percent') {
       output.push(token);
-    } else if (token.type === 'func') {
-      ops.push(token);
-    } else if (token.type === 'operator') {
-      while (ops.length) {
-        const top = ops[ops.length - 1];
-        if (
-          (top.type === 'operator' &&
-            (rightAssoc[token.value]
-              ? prec[token.value] < prec[top.value]
-              : prec[token.value] <= prec[top.value])) ||
-          top.type === 'func'
-        ) {
-          output.push(ops.pop());
-        } else {
-          break;
-        }
-      }
-      ops.push(token);
-    } else if (token.type === 'paren' && token.value === '(') {
-      ops.push(token);
-    } else if (token.type === 'paren' && token.value === ')') {
-      while (ops.length && ops[ops.length - 1].value !== '(') {
+    } else if (type === 'func' || value === '(' || value === 'neg' || value === '~') {
+      ops.push({ ...token, commas: 0 });
+    } else if (type === 'operator') {
+      const rightAssoc = !programmerMode && value === '^';
+      while (ops.length && ops.at(-1).type === 'operator') {
+        const previous = prec[ops.at(-1).value];
+        if (previous < prec[value] || (rightAssoc && previous === prec[value])) break;
         output.push(ops.pop());
       }
-      if (!ops.length) {
-        const err = new Error('Mismatched parenthesis');
-        err.index = token.start;
-        throw err;
+      ops.push(token);
+    } else if (type === 'comma' || value === ')') {
+      while (ops.length && ops.at(-1).value !== '(') output.push(ops.pop());
+      if (!ops.length) invalid('Missing opening parenthesis', start);
+      const fn = ops.at(-2);
+      if (type === 'comma') {
+        if (fn?.type !== 'func') invalid('Unexpected comma', start);
+        ops.at(-1).commas++;
+        continue;
       }
-      ops.pop();
-      if (ops.length && ops[ops.length - 1].type === 'func') {
-        output.push(ops.pop());
+      const opening = ops.pop();
+      if (fn?.type === 'func') {
+        const expected = fn.value.toLowerCase() === 'mod' ? 2 : 1;
+        if (opening.commas + 1 !== expected) invalid(`Expected ${expected} argument(s)`, start);
+        ops.pop();
+        output.push(expected === 2 ? { type: 'operator', value: 'mod', start } : fn);
       }
     }
   }
   while (ops.length) {
     const op = ops.pop();
-    if (op.type === 'paren') {
-      const err = new Error('Mismatched parenthesis');
-      err.index = op.start;
-      throw err;
-    }
+    if (op.type === 'paren') invalid('Missing closing parenthesis', op.start);
     output.push(op);
   }
   return output;
@@ -195,14 +157,26 @@ function evalRPN(rpn, vars = {}) {
         stack.push(preciseMode ? new Decimal(Math.PI) : Math.PI);
       } else if (token.value.toLowerCase() === 'e') {
         stack.push(preciseMode ? new Decimal(Math.E) : Math.E);
-      } else if (vars[token.value] !== undefined) {
+      } else if (Object.hasOwn(vars, token.value)) {
         const v = vars[token.value];
         const num = preciseMode ? new Decimal(v) : Number(v);
         stack.push(num);
       } else {
-        stack.push(0);
+        invalid('Unknown variable', token.start);
+      }
+    } else if (token.value === 'neg' || token.value === '~' || token.type === 'percent') {
+      if (!stack.length) invalid('Missing value', token.start);
+      const a = stack.pop();
+      if (token.value === '~') {
+        if (!Number.isSafeInteger(Number(a))) invalid('Bitwise operations require integers', token.start);
+        stack.push(~Number(a));
+      } else if (token.value === 'neg') {
+        stack.push(preciseMode ? new Decimal(a).negated() : -a);
+      } else {
+        stack.push(preciseMode ? Decimal.div(a, 100) : a / 100);
       }
     } else if (token.type === 'func') {
+      if (!stack.length) invalid('Missing argument', token.start);
       const a = stack.pop();
       const fnName = token.value.toLowerCase();
       const value = Decimal.isDecimal(a) ? a.toNumber() : a;
@@ -239,15 +213,23 @@ function evalRPN(rpn, vars = {}) {
           resultVal = Math.round(value);
           break;
         default:
-          resultVal = value;
-          break;
+          invalid('Unknown function', token.start);
       }
       stack.push(preciseMode ? new Decimal(resultVal) : resultVal);
     } else if (token.type === 'operator') {
+      if (stack.length < 2) invalid('Missing operand', token.start);
       const b = stack.pop();
       const a = stack.pop();
       let res;
+      if (programmerMode && ![a, b].every((n) => Number.isSafeInteger(Number(n)))) {
+        invalid('Programmer mode requires integers', token.start);
+      }
       switch (token.value) {
+        case '&': res = a & b; break;
+        case '|': res = a | b; break;
+        case '<<': res = a << b; break;
+        case '>>': res = a >> b; break;
+        case 'mod': res = preciseMode ? Decimal.mod(a, b) : a % b; break;
         case '+':
           res = preciseMode ? Decimal.add(a, b) : a + b;
           break;
@@ -258,20 +240,25 @@ function evalRPN(rpn, vars = {}) {
           res = preciseMode ? Decimal.mul(a, b) : a * b;
           break;
         case '/':
-          res = preciseMode ? Decimal.div(a, b) : a / b;
+          if (Number(b) === 0) invalid('Cannot divide by zero', token.start);
+          res = programmerMode ? Math.trunc(a / b) : preciseMode ? Decimal.div(a, b) : a / b;
           break;
         case '^':
-          res = preciseMode ? Decimal.pow(a, b) : a ** b;
+          res = programmerMode ? a ^ b : preciseMode ? Decimal.pow(a, b) : a ** b;
           break;
       }
       stack.push(res);
     }
+    const top = stack.at(-1);
+    if (Decimal.isDecimal(top) ? !top.isFinite() : !Number.isFinite(top)) {
+      invalid('Result is outside the supported range', token.start);
+    }
   }
-  return stack.pop();
+  if (stack.length !== 1) invalid('Enter a complete expression');
+  return stack[0];
 }
 
 function evaluate(expression, vars = {}) {
-  const sanitizedExpression = sanitizeExpression(expression);
   let scope = { ...vars };
   if (typeof window !== 'undefined') {
     try {
@@ -281,21 +268,12 @@ function evaluate(expression, vars = {}) {
       // ignore
     }
   }
-  if (programmerMode) {
-    const decimalExpr = sanitizedExpression.replace(/\b[0-9A-F]+\b/gi, (m) =>
-      String(parseInt(m, currentBase))
-    );
-    const tokens = tokenize(decimalExpr);
-    const rpn = toRPN(tokens);
-    const result = evalRPN(rpn, scope);
-    lastResult = result;
-    return formatBase(result);
+  const result = evalRPN(toRPN(tokenize(expression)), scope);
+  if (programmerMode && !Number.isSafeInteger(Number(result))) {
+    invalid('Programmer mode requires a safe integer result');
   }
-  const tokens = tokenize(sanitizedExpression);
-  const rpn = toRPN(tokens);
-  const result = evalRPN(rpn, scope);
   lastResult = result;
-  return result.toString();
+  return formatBase(result);
 }
 
 function memoryAdd(expr) {
