@@ -1,4 +1,4 @@
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { SettingsProvider, useSettings } from '../hooks/useSettings';
 import { getTheme, getUnlockedThemes, setTheme } from '../utils/theme';
 
@@ -10,14 +10,19 @@ describe('theme persistence and unlocking', () => {
     document.documentElement.className = '';
   });
 
-  test('theme persists across sessions', () => {
-    const { result } = renderHook(() => useSettings(), {
+  test('theme persists across sessions', async () => {
+    const { result, unmount } = renderHook(() => useSettings(), {
       wrapper: SettingsProvider,
     });
     act(() => result.current.setTheme('dark'));
+    await waitFor(() => expect(result.current.preferencesReady).toBe(true));
     expect(result.current.theme).toBe('dark');
     expect(getTheme()).toBe('dark');
     expect(window.localStorage.getItem('app:theme')).toBe('dark');
+    unmount();
+    const next = renderHook(() => useSettings(), { wrapper: SettingsProvider });
+    await waitFor(() => expect(next.result.current.preferencesReady).toBe(true));
+    expect(next.result.current.theme).toBe('dark');
   });
 
   test('themes unlock at score milestones', () => {

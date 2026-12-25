@@ -11,7 +11,7 @@ describe('Input Lab status region', () => {
   });
 
   afterEach(() => {
-    jest.runOnlyPendingTimers();
+    act(() => { jest.runOnlyPendingTimers(); });
     jest.useRealTimers();
   });
 
@@ -41,6 +41,24 @@ describe('Input Lab status region', () => {
     const statusRegion = screen.getByRole('status');
     expect(statusRegion).toHaveAttribute('aria-live', 'polite');
     expect(statusRegion).toHaveTextContent('Saved');
+  });
+
+  it('does not restore stale text or lose the final edit when closed during debounce', async () => {
+    localStorage.setItem('input-lab:text', 'Older');
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    const { unmount } = render(<InputLab />);
+    const input = screen.getByLabelText('Text');
+    expect(input).toHaveValue('Older');
+    await user.type(input, ' draft');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Saved');
+    unmount();
+    expect(localStorage.getItem('input-lab:text')).toBe('Older draft');
+    render(<InputLab />);
+    expect(screen.getByLabelText('Text')).toHaveValue('Older draft');
+    await user.click(screen.getByRole('button', { name: 'Clear saved text' }));
+    act(() => { jest.runOnlyPendingTimers(); });
+    expect(screen.getByLabelText('Text')).toHaveValue('');
+    expect(localStorage.getItem('input-lab:text')).toBeNull();
   });
 
 

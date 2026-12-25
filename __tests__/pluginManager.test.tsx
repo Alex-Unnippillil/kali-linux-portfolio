@@ -96,8 +96,19 @@ describe('PluginManager', () => {
     expect(await screen.findByText(/Last Run: demo/)).toBeInTheDocument();
     expect(screen.getByText(/Export CSV/)).toBeInTheDocument();
     const exportBtn = screen.getByText('Export CSV');
-    fireEvent.click(exportBtn);
-    expect((global as any).URL.createObjectURL).toHaveBeenCalled();
+    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        expect(this.download).toBe('demo.csv');
+        expect(this.href).toBe('blob:csv');
+      });
+    try {
+      fireEvent.click(exportBtn);
+      expect(URL.createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: 'text/csv' }));
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:csv');
+    } finally {
+      click.mockRestore();
+    }
   });
 
   test('uninstalls plugin, reverts actions, and clears stale last run state', async () => {

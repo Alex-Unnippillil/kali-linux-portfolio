@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 test('Sticky Notes keeps the original through a failed migration and retries on edit', async ({ page }) => {
@@ -72,4 +73,63 @@ test('Notepad preserves both drafts when a second tab saves over the same note',
   await expect(second.getByLabel('Note content')).toHaveValue('From the second tab');
   await second.getByRole('button', { name: 'Open note About Me', exact: true }).click();
   await expect(second.getByLabel('Note content')).toHaveValue('From the first tab');
+});
+
+test('Input Lab exports exactly the filtered event log and forgets saved text', async ({ page }) => {
+  await page.goto('/?app=input-lab');
+  const lab = page.locator('#input-lab[data-window-state]');
+  const input = lab.getByLabel('Text', { exact: true });
+  await input.click();
+  await input.pressSequentially('Lab42');
+  await expect(lab.getByRole('status')).toContainText('Saved');
+  await lab.getByLabel('Filter events').selectOption('keydown');
+  const preview = JSON.parse(await lab.locator('pre code').innerText());
+  expect(preview.map((entry: {key: string}) => entry.key)).toEqual(['L', 'a', 'b', '4', '2']);
+  const pending = page.waitForEvent('download');
+  await lab.getByRole('button', { name: 'Export JSON' }).click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('input-lab-log.json');
+  expect(JSON.parse(await readFile(await file.path(), 'utf8'))).toEqual(preview);
+  await page.reload();
+  await expect(input).toHaveValue('Lab42');
+  await lab.getByRole('button', { name: 'Clear saved text' }).click();
+  await expect(input).toHaveValue('');
+  await page.reload();
+  await expect(input).toHaveValue('');
+});
+
+test('Input Lab stays usable on a storage failure and reports recovery', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('pageerror', (error) => failures.push(error.message));
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === 'input-lab:text') {
+        Storage.prototype.getItem = get;
+        throw new DOMException('Blocked', 'SecurityError');
+      }
+      return get.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'input-lab:text') {
+        Storage.prototype.setItem = set;
+        throw new DOMException('Full', 'QuotaExceededError');
+      }
+      return set.call(this, key, value);
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/apps/input-lab');
+  const input = page.getByLabel('Text', { exact: true });
+  const status = page.locator('form').getByRole('status');
+  await expect(status).toContainText('Storage unavailable');
+  await input.fill('First edit');
+  await expect(status).toContainText('Could not save');
+  await expect(input).toHaveValue('First edit');
+  expect(await page.evaluate(() => localStorage.getItem('input-lab:text'))).toBeNull();
+  await input.fill('Try again');
+  await expect(status).toContainText('Saved');
+  expect(await page.evaluate(() => localStorage.getItem('input-lab:text'))).toBe('Try again');
+  expect(failures).toEqual([]);
 });
