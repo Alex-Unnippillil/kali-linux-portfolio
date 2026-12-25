@@ -818,7 +818,6 @@
     "components/apps/metasploit-post.jsx",
     "components/apps/metasploit/ConsolePane.tsx",
     "components/apps/metasploit/commandParser.js",
-    "components/apps/metasploit/exploit.worker.js",
     "components/apps/metasploit/index.js",
     "components/apps/metasploit/metasploit.jsx",
     "components/apps/metasploit/modules.json",

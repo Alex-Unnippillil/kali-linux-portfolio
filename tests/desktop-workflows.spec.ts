@@ -237,6 +237,14 @@ for (const id of ['wireshark', 'metasploit', 'nmap-nse', 'hashcat', 'john']) {
     await expect(button(frame, 'Hide')).toHaveAttribute('aria-expanded', 'true');
     await button(frame, 'Hide').click();
     await expect(button(frame, 'About this tool')).toHaveAttribute('aria-expanded', 'false');
+    if (id === 'metasploit') {
+      await button(frame, 'Run Demo').click();
+      await expect(frame).toContainText('Demo complete.');
+      await button(frame, 'Replay Mock Exploit').click();
+      await expect(frame.getByRole('progressbar')).toBeVisible();
+      await button(frame, 'Cancel replay').click();
+      await expect(frame.getByRole('progressbar')).toHaveCount(0);
+    }
   };
 }
 

@@ -21,7 +21,14 @@ const severityStyles = {
 
 const moduleTypes = ['auxiliary', 'exploit', 'post'];
 
-const timelineSteps = 5;
+const replaySteps = [
+  'Initializing exploit...',
+  'Checking target...',
+  'Sending payload...',
+  'Gaining access...',
+  'Session established.'
+];
+const lootItem = { host: '10.0.0.3', data: 'ssh-creds.txt' };
 
 
 
@@ -154,15 +161,15 @@ const MetasploitApp = ({
 
   const [timeline, setTimeline] = useState([]);
   const [replaying, setReplaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const progress = Math.round(100 * timeline.length / replaySteps.length);
 
   useEffect(() => {
     onLoadingChange(loading);
   }, [loading, onLoadingChange]);
 
-  const workerRef = useRef();
+  const scenarioTimer = useRef();
   const moduleRaf = useRef();
-  const progressRaf = useRef();
+  useEffect(() => () => clearTimeout(scenarioTimer.current), []);
 
   const allTags = useMemo(
     () => Array.from(new Set(modules.flatMap((m) => m.tags || []))).sort(),
@@ -190,8 +197,8 @@ const MetasploitApp = ({
         const res = await fetch('/fixtures/metasploit_loot.json');
         const data = await res.json();
         if (active) {
-          setLoot(data.loot || []);
-          setNotes(data.notes || []);
+          if (Array.isArray(data.loot)) setLoot(current => [...data.loot, ...current]);
+          if (Array.isArray(data.notes)) setNotes(current => [...data.notes, ...current]);
         }
       } catch (e) { }
     })();
@@ -282,7 +289,7 @@ const MetasploitApp = ({
           summary: step.note,
           data: { scenario: activeScenario.id },
         });
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((resolve) => { scenarioTimer.current = setTimeout(resolve, 300); });
       }
       setNotes((prev) => [
         ...prev,
@@ -341,35 +348,23 @@ const MetasploitApp = ({
     }
   };
 
-  const runDemo = async () => {
-    setLoading(true);
-    try {
-      const exploit = modules[0];
-      const post = modules.find((m) => m.type === 'post');
-      if (!exploit || !post) return;
-      recordSimulation({
-        tool: 'metasploit',
-        title: 'Guided demo',
-        summary: `${exploit.name} → ${post.name} `,
-        data: { exploit: exploit.name, post: post.name },
-      });
-      setOutput(
-        (prev) =>
-          `${prev} \nmsf6 > use ${exploit.name} \n${exploit.transcript || ''} `
-      );
-      await new Promise((r) => setTimeout(r, 500));
-      setOutput(
-        (prev) =>
-          `${prev} \nmsf6 exploit(${exploit.name}) > sessions - i 1\n[*] Session 1 opened`
-      );
-      await new Promise((r) => setTimeout(r, 500));
-      setOutput(
-        (prev) =>
-          `${prev} \nmsf6 exploit(${exploit.name}) > run ${post.name} \n${post.transcript || ''} `
-      );
-    } finally {
-      setLoading(false);
+  // The catalog can contain only one category. A walkthrough needs a
+  // packaged example, never a second module or an external session.
+  const runDemo = () => {
+    const example = modules.find(item => item.transcript);
+    if (!example) {
+      setOutput(previous => previous + '\nNo recorded example is available.');
+      return;
     }
+    setSelectedModule(example);
+    setOutput(previous => [previous, 'Recorded demo', example.name, example.transcript,
+      'Demo complete. Review the example and its documentation in the sidebar.'].join('\n'));
+    recordSimulation({
+      tool: 'metasploit',
+      title: 'Guided demo',
+      summary: 'Reviewed a recorded transcript',
+      data: { example: example.name },
+    });
   };
 
   const showModule = (mod) => {
@@ -383,67 +378,32 @@ const MetasploitApp = ({
     });
   };
 
+  // One timer per caption. Progress is derived from the visible steps,
+  // including in reduced-motion mode and after background throttling.
   const startReplay = () => {
-    if (workerRef.current) workerRef.current.terminate();
-    setTimeline([]);
-    setProgress(0);
-    setReplaying(true);
-    const steps = [
-      'Initializing exploit...',
-      'Checking target...',
-      'Sending payload...',
-      'Gaining access...',
-      'Session established.'
-    ];
-    const lootItem = { host: '10.0.0.3', data: 'ssh-creds.txt' };
-    if (typeof Worker === 'function') {
-      const worker = new Worker(new URL('./exploit.worker.js', import.meta.url));
-      worker.onmessage = (e) => {
-        if (e.data.step) {
-          setTimeline((t) => [...t, e.data.step]);
-        } else if (e.data.loot) {
-          setLoot((l) => [...l, e.data.loot]);
-          setShowLoot(true);
-        } else if (e.data.done) {
-          setReplaying(false);
-          worker.terminate();
-        }
-      };
-      worker.postMessage('start');
-      workerRef.current = worker;
-    } else {
-      let i = 0;
-      const sendStep = () => {
-        if (i < steps.length) {
-          const step = steps[i];
-          setTimeline((t) => [...t, step]);
-          if (i === 2) {
-            setLoot((l) => [...l, lootItem]);
-            setShowLoot(true);
-          }
-          i += 1;
-          setTimeout(sendStep, 1000);
-        } else {
-          setReplaying(false);
-        }
-      };
-      sendStep();
+    if (replaying) {
+      setReplaying(false);
+      setTimeline([]);
+      return;
     }
+    setTimeline([replaySteps[0]]);
+    setReplaying(true);
   };
 
   useEffect(() => {
-    if (!replaying || reduceMotion) return;
-    let start;
-    const total = timelineSteps * 1000;
-    const step = (ts) => {
-      if (!start) start = ts;
-      const pct = Math.min(((ts - start) / total) * 100, 100);
-      setProgress(pct);
-      if (pct < 100) progressRaf.current = requestAnimationFrame(step);
-    };
-    progressRaf.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(progressRaf.current);
-  }, [replaying, reduceMotion]);
+    if (!replaying) return;
+    const next = timeline.length;
+    const timer = setTimeout(() => {
+      setTimeline(replaySteps.slice(0, next + 1));
+      if (next === 2) {
+        setLoot(current => current.some(item => item.host === lootItem.host && item.data === lootItem.data)
+          ? current : [...current, lootItem]);
+        setShowLoot(true);
+      }
+      if (next + 1 === replaySteps.length) setReplaying(false);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [replaying, timeline.length]);
 
   useEffect(() => {
     const regex = /Session\s+(\d+)\s+opened/g;
@@ -466,7 +426,7 @@ const MetasploitApp = ({
       <SimulationBanner
         toolName="Metasploit"
         className="[--color-muted:#bae6fd] [--color-text:#f8fafc] [&>span]:shrink-0 [&>span]:whitespace-nowrap"
-        message="Module searches and console output are deterministic and stay inside this browser."
+        message="For authorized security testing and educational use only. Module searches and console output are deterministic and stay inside this browser."
       />
       <div className="flex items-center gap-2 px-2 pb-2 text-xs text-white/80">
         <button
@@ -521,6 +481,7 @@ const MetasploitApp = ({
         </button>
         <button
           onClick={runScenario}
+          disabled={loading}
           className="px-2 py-1 bg-sky-700 rounded text-white"
         >
           Run Guided Steps
@@ -543,12 +504,14 @@ const MetasploitApp = ({
         />
         <button
           onClick={runCommand}
+          disabled={loading}
           className="rounded bg-sky-700 px-3 py-1 text-white"
         >
           Run
         </button>
         <button
           onClick={runDemo}
+          disabled={loading}
           className="rounded bg-emerald-700 px-2 py-1 text-white"
         >
           Run Demo
@@ -719,7 +682,7 @@ const MetasploitApp = ({
               onClick={startReplay}
               className="px-2 py-1 bg-sky-700 rounded text-white"
             >
-              Replay Mock Exploit
+              {replaying ? 'Cancel replay' : 'Replay Mock Exploit'}
             </button>
             {timeline.length > 0 && (
               <>
