@@ -807,7 +807,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   const infoCardClass =
     'rounded-2xl border border-white/5 bg-slate-900/60 p-4 shadow-[0_35px_60px_rgba(2,6,23,0.45)] backdrop-blur';
   const boardContainerClass =
-    'relative aspect-square w-full max-w-[min(90vw,28rem)] overflow-hidden [container-type:inline-size] rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
+    'relative aspect-square w-full max-w-[clamp(14rem,100cqh_-_1rem,28rem)] overflow-hidden [container-type:inline-size] rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
   const instructionsCopy =
     'Use arrow keys, swipe gestures, or a connected gamepad to slide tiles. Press U to undo and R to reset.';
 
@@ -1028,7 +1028,7 @@ const Game2048 = ({ windowMeta } = {}) => {
             <div className={boardContainerClass} ref={boardRef}>
               <div ref={celebrationRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10" />
               <div
-                className="grid h-full w-full grid-rows-4 gap-2 sm:gap-3"
+                className="grid aspect-square w-full grid-rows-4 gap-2 sm:gap-3"
                 role="grid"
                 aria-label="2048 board"
               >

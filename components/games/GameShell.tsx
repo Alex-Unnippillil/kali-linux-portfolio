@@ -126,7 +126,7 @@ export default function GameShell({
   };
 
   return (
-    <div className={`game-shell${paused ? ' paused' : ''}${muted ? ' muted' : ''}`}
+    <div className={`game-shell flex h-full flex-col [color-scheme:dark]${paused ? ' paused' : ''}${muted ? ' muted' : ''}`}
          data-speed={speed}>
       <div role="group" aria-label="Game controls" className="flex flex-wrap items-center gap-2 border-b border-slate-700 bg-slate-950/90 p-2 text-sm text-slate-200">
         <button className={buttonClass} onClick={paused ? resume : pause}>
@@ -155,8 +155,11 @@ export default function GameShell({
         </p>
       )}
       {showSettings && settings && <div className="game-settings p-2">{settings}</div>}
-      <div className="game-content">{children}</div>
-      {controls && <div className="game-controls">{controls}</div>}
+      {/* Size the play area after the toolbar wraps. The GameLayout viewport owns scrolling. */}
+      <div className="min-h-0 flex-1 [container-type:size]">
+        <div className="game-content">{children}</div>
+        {controls && <div className="game-controls">{controls}</div>}
+      </div>
       <input
         type="file"
         accept="application/json"

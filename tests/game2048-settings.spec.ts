@@ -1,5 +1,22 @@
 import { expect, test } from '@playwright/test';
 
+test('2048 keeps all sixteen cells in view when the window and toolbar change size', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?app=2048');
+  const game = page.locator('[data-window-state][id="2048"]');
+  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  const board = game.getByRole('grid', { name: '2048 board' });
+  await expect(board.getByRole('gridcell')).toHaveCount(16);
+  for (const size of [
+    { width: 1366, height: 768 }, { width: 390, height: 844 },
+    { width: 768, height: 1024 }, { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(board).toBeInViewport({ ratio: 0.999 });
+    await expect(board.getByRole('gridcell').last()).toBeInViewport({ ratio: 0.999 });
+  }
+});
+
 test('2048 transfers real preferences and rejects an invalid file without altering play', async ({ page }) => {
   await page.goto('/?app=2048');
   const game = page.locator('[data-window-state][id="2048"]');
