@@ -24,6 +24,35 @@ describe('PasswordGenerator', () => {
     });
   });
 
+  it('uses Web Crypto, invalidates stale copies and reports unavailable clipboard access', async () => {
+    const random = jest.spyOn(globalThis.crypto, 'getRandomValues');
+    Reflect.deleteProperty(navigator, 'clipboard');
+    const { getByText, getByRole, getByTestId, getByLabelText } = render(<PasswordGenerator />);
+    fireEvent.click(getByText('Generate'));
+    expect(random).toHaveBeenCalled();
+    random.mockRestore();
+    fireEvent.click(getByText('Copy'));
+    expect(await waitFor(() => getByRole('alert'))).toHaveTextContent(/copy/i);
+    fireEvent.click(getByLabelText(/Include numbers/i));
+    expect(getByTestId('password-display')).toHaveValue('');
+    expect(getByText('Copy')).toBeDisabled();
+    fireEvent.click(getByLabelText(/Include uppercase/i));
+    fireEvent.click(getByLabelText(/Include lowercase/i));
+    expect(getByText('Generate')).toBeDisabled();
+    expect(getByRole('alert')).toHaveTextContent(/character/i);
+  });
+
+  it('reports missing randomness without a weak fallback', () => {
+    const random = jest.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(() => {
+      throw new Error('disabled');
+    });
+    const { getByText, getByRole, getByTestId } = render(<PasswordGenerator />);
+    fireEvent.click(getByText('Generate'));
+    expect(getByRole('alert')).toHaveTextContent(/unavailable/i);
+    expect(getByTestId('password-display')).toHaveValue('');
+    random.mockRestore();
+  });
+
   it('updates entropy when options change', () => {
     const { getByLabelText, getByText } = render(<PasswordGenerator />);
     const initial = getByText(/bits/i).textContent;

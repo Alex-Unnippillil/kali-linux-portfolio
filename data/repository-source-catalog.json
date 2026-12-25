@@ -289,6 +289,7 @@
     "__tests__/themePersistence.test.ts",
     "__tests__/tictactoe.test.ts",
     "__tests__/tictactoe.ui.test.tsx",
+    "__tests__/timerStopwatch.test.tsx",
     "__tests__/todoist.test.tsx",
     "__tests__/touch-capability.test.tsx",
     "__tests__/tower-defense.test.ts",

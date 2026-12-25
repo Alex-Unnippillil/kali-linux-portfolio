@@ -1,23 +1,94 @@
 'use client';
-import {
-  useEffect,
-  useState,
-  useRef,
-  type RefObject,
-  type CSSProperties,
-} from 'react';
-import useIntersection from '../../hooks/useIntersection';
+import { useEffect, useState, type CSSProperties } from 'react';
+
+function formatTime(seconds: number) {
+  return [Math.floor(seconds / 60), seconds % 60].map((value) => String(value).padStart(2, '0')).join(':');
+}
+
+// Schedule display changes at whole-second boundaries. The stored duration
+// stays in milliseconds for accurate pause/resume, even after a throttled tab.
+function useClock(duration: number | null) {
+  const [started, setStarted] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [now, setNow] = useState(0);
+  const running = started !== null;
+  const total = running ? Math.max(0, now - started) : elapsed;
+  const seconds = duration === null
+    ? Math.floor(total / 1000)
+    : Math.ceil(Math.max(0, duration - total) / 1000);
+
+  useEffect(() => {
+    if (started === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const time = Date.now();
+      const delta = time - started;
+      if (duration !== null && delta >= duration) {
+        setElapsed(duration);
+        setStarted(null);
+        return;
+      }
+      setNow(time);
+      timer = setTimeout(tick, 1000 - (delta % 1000));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [started, duration]);
+
+  return {
+    seconds,
+    running,
+    finished: duration !== null && duration > 0 && !running && elapsed >= duration,
+    start() {
+      const time = Date.now();
+      setNow(time);
+      setStarted(time - (duration !== null && elapsed >= duration ? 0 : elapsed));
+    },
+    stop() {
+      if (started === null) return;
+      setElapsed(Math.max(0, Date.now() - started));
+      setStarted(null);
+    },
+    reset() {
+      setStarted(null);
+      setElapsed(0);
+    },
+    lap: () => Math.floor((started === null ? elapsed : Math.max(0, Date.now() - started)) / 1000),
+    paused: !running && elapsed > 0 && (duration === null || elapsed < duration),
+  };
+}
 
 export default function TimerStopwatch() {
   const [mode, setMode] = useState<'timer' | 'stopwatch'>('timer');
-  const containerRef = useRef<HTMLDivElement>(null);
-  const isVisible = useIntersection(containerRef as RefObject<Element>);
+  const [minutes, setMinutes] = useState('0');
+  const [seconds, setSeconds] = useState('30');
+  const [laps, setLaps] = useState<number[]>([]);
+  const valid = /^\d{1,4}$/.test(minutes) && /^\d{1,2}$/.test(seconds) && Number(seconds) < 60
+    && Number(minutes) + Number(seconds) > 0;
+  const timer = useClock(valid ? (Number(minutes) * 60 + Number(seconds)) * 1000 : 0);
+  const watch = useClock(null);
 
   useEffect(() => {
-    if (isVisible && typeof window !== 'undefined') {
-      import('./main');
+    if (!timer.finished || typeof AudioContext === 'undefined') return;
+    let context: AudioContext | undefined;
+    try {
+      context = new AudioContext();
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.12;
+      tone.connect(gain).connect(context.destination);
+      tone.start();
+      tone.stop(context.currentTime + 0.5);
+    } catch {
+      // The visible completion notice also works without browser audio.
     }
-  }, [isVisible]);
+    const close = () => {
+      if (context && context.state !== 'closed') void context.close().catch(() => {});
+      context = undefined;
+    };
+    const timeout = setTimeout(close, 600);
+    return () => { clearTimeout(timeout); close(); };
+  }, [timer.finished]);
 
   const terminalThemeVars = {
     '--kali-terminal': 'var(--color-terminal)',
@@ -40,7 +111,7 @@ export default function TimerStopwatch() {
     'w-20 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-center text-lg font-semibold text-slate-100 shadow-inner shadow-black/40 focus:border-kali-primary focus:outline-none focus:ring-2 focus:ring-kali-primary/50';
 
   const primaryActionButton =
-    'rounded-xl border border-kali-primary/40 bg-kali-primary px-4 py-2 text-sm font-semibold text-slate-900 shadow-md transition hover:bg-kali-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus';
+    'rounded-xl border border-kali-primary/40 bg-sky-400 px-4 py-2 text-sm font-semibold text-slate-950 shadow-md transition hover:bg-kali-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus';
   const dangerActionButton =
     'rounded-xl border border-red-500/40 bg-red-500/90 px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-red-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus';
   const secondaryActionButton =
@@ -50,13 +121,19 @@ export default function TimerStopwatch() {
 
   return (
     <div
-      ref={containerRef}
-      className="mx-auto flex max-w-xl flex-col gap-6 text-slate-100"
+      className="mx-auto flex h-full max-w-xl flex-col gap-4 overflow-auto bg-slate-950 p-3 text-slate-100 [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50"
       style={terminalThemeVars}
     >
       <div
         role="tablist"
         aria-label="Timer or stopwatch modes"
+        onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const selectWatch = event.key === 'End' || (event.key !== 'Home' && mode === 'timer');
+          setMode(selectWatch ? 'stopwatch' : 'timer');
+          event.currentTarget.querySelectorAll('button')[selectWatch ? 1 : 0]?.focus();
+        }}
         className="flex rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_60%,transparent_40%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,transparent_12%)] p-1 backdrop-blur"
       >
         <button
@@ -67,6 +144,7 @@ export default function TimerStopwatch() {
             mode === 'timer' ? tabActiveStyles : tabInactiveStyles
           }`}
           aria-selected={mode === 'timer'}
+          tabIndex={mode === 'timer' ? 0 : -1}
           aria-controls="timerControls"
           onClick={() => setMode('timer')}
         >
@@ -80,6 +158,7 @@ export default function TimerStopwatch() {
             mode === 'stopwatch' ? tabActiveStyles : tabInactiveStyles
           }`}
           aria-selected={mode === 'stopwatch'}
+          tabIndex={mode === 'stopwatch' ? 0 : -1}
           aria-controls="stopwatchControls"
           onClick={() => setMode('stopwatch')}
         >
@@ -93,7 +172,7 @@ export default function TimerStopwatch() {
         className={`${panelWrapperStyles} tab-panel`}
         hidden={mode !== 'timer'}
         aria-labelledby="modeTimer"
-        style={{ contentVisibility: 'auto' }}
+        style={{ display: mode === 'timer' ? 'flex' : 'none' }}
       >
         <div className={inputWrapperStyles}>
           <label className={inputLabelStyles} htmlFor="minutes">
@@ -102,7 +181,10 @@ export default function TimerStopwatch() {
               type="number"
               id="minutes"
               min="0"
-              defaultValue="0"
+              max="9999"
+              value={minutes}
+              disabled={timer.running}
+              onChange={(event) => { timer.reset(); setMinutes(event.target.value); }}
               className={inputStyles}
               aria-label="Minutes"
             />
@@ -120,7 +202,9 @@ export default function TimerStopwatch() {
               id="seconds"
               min="0"
               max="59"
-              defaultValue="30"
+              value={seconds}
+              disabled={timer.running}
+              onChange={(event) => { timer.reset(); setSeconds(event.target.value); }}
               className={inputStyles}
               aria-label="Seconds"
             />
@@ -128,21 +212,23 @@ export default function TimerStopwatch() {
         </div>
 
         <div
-          className="display rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_60%,transparent_40%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent_10%)] px-6 py-4 text-center text-5xl font-mono font-semibold tracking-tight text-[color:var(--kali-terminal)] shadow-lg"
+          className="display rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_60%,transparent_40%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent_10%)] px-2 py-4 text-center text-4xl tabular-nums font-mono font-semibold tracking-tight text-[color:var(--kali-terminal)] shadow-lg"
           id="timerDisplay"
-          aria-live="polite"
+          role="timer"
         >
-          00:30
+          {valid ? formatTime(timer.seconds) : '--:--'}
         </div>
+        {!valid && <p role="alert">Enter 0–9999 minutes and 0–59 seconds, at least one second in total.</p>}
+        {timer.finished && <p role="status">Time is up!</p>}
 
         <div className="flex flex-wrap gap-3">
-          <button id="startTimer" type="button" className={primaryActionButton}>
-            Start
+          <button id="startTimer" type="button" className={primaryActionButton} disabled={!valid || timer.running} onClick={timer.start}>
+            {timer.paused ? 'Resume' : 'Start'}
           </button>
-          <button id="stopTimer" type="button" className={dangerActionButton}>
+          <button id="stopTimer" disabled={!timer.running} onClick={timer.stop} type="button" className={dangerActionButton}>
             Stop
           </button>
-          <button id="resetTimer" type="button" className={secondaryActionButton}>
+          <button id="resetTimer" onClick={timer.reset} type="button" className={secondaryActionButton}>
             Reset
           </button>
         </div>
@@ -154,27 +240,30 @@ export default function TimerStopwatch() {
         className={`${panelWrapperStyles} tab-panel`}
         hidden={mode !== 'stopwatch'}
         aria-labelledby="modeStopwatch"
-        style={{ contentVisibility: 'auto' }}
+        style={{ display: mode === 'stopwatch' ? 'flex' : 'none' }}
       >
         <div
-          className="display rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_60%,transparent_40%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent_10%)] px-6 py-4 text-center text-5xl font-mono font-semibold tracking-tight text-[color:var(--kali-terminal)] shadow-lg"
+          className="display rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_60%,transparent_40%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent_10%)] px-2 py-4 text-center text-4xl tabular-nums font-mono font-semibold tracking-tight text-[color:var(--kali-terminal)] shadow-lg"
           id="stopwatchDisplay"
-          aria-live="polite"
+          role="timer"
         >
-          00:00
+          {formatTime(watch.seconds)}
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <button id="startWatch" type="button" className={primaryActionButton}>
-            Start
+          <button id="startWatch" type="button" className={primaryActionButton} disabled={watch.running} onClick={watch.start}>
+            {watch.paused ? 'Resume' : 'Start'}
           </button>
-          <button id="stopWatch" type="button" className={dangerActionButton}>
+          <button id="stopWatch" disabled={!watch.running} onClick={watch.stop} type="button" className={dangerActionButton}>
             Stop
           </button>
-          <button id="resetWatch" type="button" className={secondaryActionButton}>
+          <button id="resetWatch" onClick={() => { watch.reset(); setLaps([]); }} type="button" className={secondaryActionButton}>
             Reset
           </button>
-          <button id="lapWatch" type="button" className={accentActionButton}>
+          <button id="lapWatch" disabled={!watch.running} onClick={() => {
+            const lap = watch.lap();
+            setLaps((prev) => [...prev, lap]);
+          }} type="button" className={accentActionButton}>
             Lap
           </button>
         </div>
@@ -182,7 +271,9 @@ export default function TimerStopwatch() {
         <ul
           id="laps"
           className="mt-6 max-h-48 space-y-2 overflow-y-auto pr-1 text-sm text-[color:var(--kali-terminal)] [&>li]:rounded-xl [&>li]:border [&>li]:border-[color:color-mix(in_srgb,var(--kali-panel-border)_55%,transparent_45%)] [&>li]:bg-[color:color-mix(in_srgb,var(--kali-panel)_86%,transparent_14%)] [&>li]:px-4 [&>li]:py-2 [&>li]:font-mono"
-        />
+        >
+          {laps.map((time, i) => <li key={i}>Lap {i + 1}: {formatTime(time)}</li>)}
+        </ul>
       </div>
     </div>
   );

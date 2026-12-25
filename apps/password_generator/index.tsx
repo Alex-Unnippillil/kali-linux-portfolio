@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 const LOWER = 'abcdefghijklmnopqrstuvwxyz';
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -46,11 +46,31 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
   const [copied, setCopied] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
 
-  const clearPresetSelection = () => setSelectedPreset(null);
+  const [error, setError] = useState('');
+  const generation = useRef(0);
+
+  const clearOutput = () => {
+    generation.current += 1;
+    setCopied(false);
+    setPassword('');
+    setError('');
+  };
+
+  const clearPresetSelection = () => {
+    clearOutput();
+    setSelectedPreset(null);
+  };
+
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timeout);
+  }, [copied]);
 
   const applyPreset = (presetLabel: string) => {
     const preset = PRESETS.find((item) => item.label === presetLabel);
     if (!preset) return;
+    clearOutput();
     const { config } = preset;
     setLength(config.length);
     setUseLower(config.useLower);
@@ -66,26 +86,37 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
     if (useUpper) chars += UPPER;
     if (useNumbers) chars += NUMS;
     if (useSymbols) chars += SYMBOLS;
-    if (!chars) {
-      setPassword('');
-      return;
+    clearOutput();
+    if (!chars) return;
+    try {
+      // Reject the incomplete final group of byte values to keep all pool
+      // characters equally likely, including for non-power-of-two pool sizes.
+      const bytes = new Uint8Array(128);
+      const limit = 256 - (256 % chars.length);
+      let pwd = '';
+      while (pwd.length < length) {
+        globalThis.crypto.getRandomValues(bytes);
+        for (const byte of bytes) {
+          if (byte < limit) pwd += chars[byte % chars.length];
+          if (pwd.length === length) break;
+        }
+      }
+      setPassword(pwd);
+    } catch {
+      setError('Secure randomness is unavailable in this browser.');
     }
-    let pwd = '';
-    for (let i = 0; i < length; i += 1) {
-      const idx = Math.floor(Math.random() * chars.length);
-      pwd += chars[idx];
-    }
-    setPassword(pwd);
   };
 
   const copyToClipboard = async () => {
     if (!password) return;
+    const current = generation.current;
+    setCopied(false);
+    setError('');
     try {
-      await navigator.clipboard?.writeText(password);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (e) {
-      // ignore
+      await navigator.clipboard.writeText(password);
+      if (current === generation.current) setCopied(true);
+    } catch {
+      if (current === generation.current) setError('Could not copy automatically. Select the password and copy it manually.');
     }
   };
 
@@ -146,7 +177,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
   const lengthLabelId = 'password-length-label';
 
   return (
-    <div className="flex h-full w-full flex-col space-y-5 bg-[var(--kali-panel)] p-4 text-white">
+    <div className="flex h-full w-full flex-col space-y-5 overflow-auto bg-[var(--kali-panel)] p-4 text-white">
       <div className="space-y-3">
         <div className="flex items-center justify-between text-xs uppercase tracking-wide text-gray-400">
           <span id={lengthLabelId}>Password length</span>
@@ -267,12 +298,15 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
         <button
           type="button"
           onClick={copyToClipboard}
+          disabled={!password}
           className="w-full rounded bg-[color:var(--kali-control)] px-4 py-2 text-center text-sm font-semibold uppercase tracking-wide text-[color:var(--color-inverse)] shadow-[0_18px_35px_-22px_color-mix(in_srgb,var(--kali-control)_75%,transparent)] transition hover:bg-[color:color-mix(in_srgb,var(--kali-control)_88%,black)] focus-visible:ring-2 focus-visible:ring-[color:var(--kali-control)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-panel)] sm:w-auto"
         >
           Copy
         </button>
       </div>
-      {copied && <div className="text-sm font-medium text-[color:var(--color-success)]">Copied!</div>}
+      {!poolSize && <p role="alert">Select at least one character set.</p>}
+      {error && <p role="alert">{error}</p>}
+      {copied && <div role="status" className="text-sm font-medium text-[color:var(--color-success)]">Copied!</div>}
       <div className="space-y-2">
         <div className="flex items-center gap-3">
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-[color:var(--kali-control-surface)]">
@@ -282,16 +316,16 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
             {label}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-sm text-gray-300">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
           <span className="font-mono text-base text-white">
             {`Entropy: ${entropy.toFixed(1)} bits (${label})`}
           </span>
-          <span className="text-xs uppercase tracking-wide text-gray-400">Entropy · {label}</span>
+
           <span
             className="text-xs text-blue-300"
             role="img"
             aria-label="Entropy information"
-            title="Entropy measures password unpredictability. 0-40 bits is weak, 40-80 bits is medium, and 80+ bits is recommended for high-security usage."
+            title="Estimated from the length and the size of the selected character pool. A single password may omit some character types."
           >
             ⓘ
           </span>
@@ -301,6 +335,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
         <button
           type="button"
           onClick={generatePassword}
+          disabled={!poolSize}
           className="w-full rounded bg-[color:var(--color-success)] px-4 py-2 text-sm font-semibold uppercase tracking-wide text-[color:var(--color-inverse)] shadow-[0_18px_35px_-22px_color-mix(in_srgb,var(--color-success)_75%,transparent)] transition hover:bg-[color:color-mix(in_srgb,var(--color-success)_88%,black)] focus-visible:ring-2 focus-visible:ring-[color:var(--color-success)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-panel)]"
         >
           Generate
