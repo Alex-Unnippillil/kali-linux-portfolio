@@ -11,6 +11,51 @@ describe('Notepad app', () => {
     window.localStorage.clear();
   });
 
+  it('restores existing notes through Strict Mode without overwriting them during mount', () => {
+    const note = { id: 'saved', title: 'Previously saved', content: 'Persistent text', createdAt: '', updatedAt: '' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([note]));
+    render(<React.StrictMode><Notepad /></React.StrictMode>);
+    expect(screen.getByLabelText('Note content')).toHaveValue('Persistent text');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual([note]);
+  });
+
+  it('leaves unreadable data untouched and warns about unsaved changes', async () => {
+    localStorage.setItem(STORAGE_KEY, '{bad');
+    const user = userEvent.setup();
+    render(<Notepad />);
+    await user.click(screen.getByRole('button', { name: 'New' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/not saved/i);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('{bad');
+  });
+
+  it('reports storage write failures without discarding the editor value', async () => {
+    const user = userEvent.setup();
+    render(<Notepad />);
+    const setter = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('No space', 'QuotaExceededError');
+    });
+    try {
+      await user.clear(screen.getByLabelText('Note content'));
+      expect(screen.getByRole('alert')).toHaveTextContent(/not saved/i);
+      expect(screen.getByLabelText('Note content')).toHaveValue('');
+    } finally {
+      setter.mockRestore();
+    }
+  });
+
+  it('creates a visible note from filtered results and leaves other apps shortcuts alone', async () => {
+    const user = userEvent.setup();
+    render(<><Notepad /><button>External</button></>);
+    const external = screen.getByText('External');
+    external.focus();
+    await user.keyboard('{Control>}n{/Control}');
+    expect(screen.getByLabelText('Note title')).toHaveValue('About Me');
+    await user.type(screen.getByLabelText('Search notes'), 'About');
+    await user.click(screen.getByRole('button', { name: 'New' }));
+    expect(screen.getByLabelText('Search notes')).toHaveValue('');
+    expect(screen.getByLabelText('Note title')).toHaveValue('Untitled Note');
+  });
+
   it('loads the default About Me note', () => {
     render(<Notepad />);
 

@@ -19,7 +19,7 @@ const TerminalTabs: React.FC<TerminalProps> = ({ openApp }) => {
 
   return (
     <TabbedWindow
-      className="h-full w-full"
+      className="h-full w-full [&>div:first-child]:pr-12"
       initialTabs={[createTab()]}
       onNewTab={createTab}
     />

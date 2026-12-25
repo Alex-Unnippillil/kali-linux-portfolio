@@ -485,6 +485,7 @@
     "apps/nmap-nse/index.tsx",
     "apps/nmap-nse/workers/xmlParser.ts",
     "apps/notepad/index.tsx",
+    "apps/notepad/notepad.module.css",
     "apps/notepad/utils.ts",
     "apps/openvas/__tests__/index.test.tsx",
     "apps/openvas/components/ResultDiff.tsx",
