@@ -74,7 +74,7 @@ const Scan: React.FC<Props> = ({ onResult }) => {
     <div
       onDragOver={event => event.preventDefault()}
       onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files[0]); }}
-      className="flex h-full min-h-36 w-full flex-col items-center justify-center gap-2 overflow-auto rounded-xl border-2 border-dashed border-slate-500 bg-slate-900 p-3 text-center text-sm text-slate-100"
+      className="flex min-h-36 w-full flex-1 flex-col items-center justify-center gap-2 overflow-auto rounded-xl border-2 border-dashed border-slate-500 bg-slate-900 p-3 text-center text-sm text-slate-100"
     >
       {preview ? <img src={preview} alt="Selected QR image" className="min-h-0 max-h-32 max-w-full object-contain" /> : <p>Drop a QR image here</p>}
       <input

@@ -156,7 +156,7 @@ export default function QR() {
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] lg:items-start">
         <section className="flex flex-col gap-4 rounded-lg border border-kali-border/60 bg-[var(--kali-panel)] p-4 shadow-inner">
           <div className="flex flex-col items-center gap-4">
-            <div className="aspect-square w-full max-w-xs rounded bg-white p-2">
+            <div className="flex aspect-square w-full max-w-xs flex-col rounded bg-white p-2">
               {mode === 'generate' ? (
                 <canvas
                   ref={canvasRef}

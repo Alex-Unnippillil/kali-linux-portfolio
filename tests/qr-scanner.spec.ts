@@ -41,6 +41,29 @@ test('QR scanner asks on demand, releases video at minimize and decodes a local 
   await expect(body).toHaveAttribute('data-camera-track', 'ended');
 });
 
+test('portrait scanner keeps image selection clear of results and resets the preview', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?app=qr');
+  const app = page.locator('#qr[data-window-state]');
+  const image = app.getByLabel('QR image file');
+  const sample = { name: 'local.png', mimeType: 'image/png', buffer: await QRCode.toBuffer('Local image') };
+  await image.setInputFiles(sample);
+  const selected = app.getByRole('img', { name: 'Selected QR image' });
+  const result = app.getByRole('img', { name: 'QR preview' });
+  await expect(result).toBeVisible();
+  const choose = app.getByRole('button', { name: 'Choose image', exact: true });
+  const status = app.getByText('QR code decoded', { exact: true });
+  const bottom = await status.evaluate(node => node.getBoundingClientRect().bottom);
+  expect(await result.evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThan(bottom);
+  await choose.click({ trial: true });
+  await app.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(result).toHaveCount(0);
+  await expect(status).toHaveCount(0);
+  await image.setInputFiles(sample);
+  await expect(app.getByText('Local image', { exact: true })).toBeVisible();
+});
+
 test('direct QR page decodes local images and shows an empty result on an invalid file', async ({ page }) => {
   await page.goto('/apps/qr');
   await page.getByRole('button', { name: 'Scan', exact: true }).click();

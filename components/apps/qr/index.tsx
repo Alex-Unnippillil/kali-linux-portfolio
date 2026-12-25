@@ -35,6 +35,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
   const [mode, setMode] = useState<Mode>('scan');
 
   const [result, setResult] = useState('');
+  const [scanSession, setScanSession] = useState(0);
   const [error, setError] = useState('');
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
   const [torch, setTorch] = useState(false);
@@ -266,7 +267,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
 
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {mode === 'scan' && (
-        <div className="flex flex-col items-center space-y-4">
+        <div className="flex shrink-0 flex-col items-center space-y-4">
           <div className="w-full max-w-sm space-y-3">
             <h2 className="text-lg font-semibold">Scan a QR code</h2>
             <p className="text-sm text-slate-300">Images stay in your browser. Decoded links never open automatically.</p>
@@ -277,7 +278,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
             >
               {cameraOn ? 'Stop camera' : 'Start camera'}
             </button>
-            {!cameraOn && <Scan onResult={setResult} />}
+            {!cameraOn && <Scan key={scanSession} onResult={setResult} />}
           </div>
           <div hidden={!cameraOn} className="relative w-full max-w-sm">
             <video
@@ -334,7 +335,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
                 <img
                   src={preview}
                   alt="QR preview"
-                  className="h-32 w-32 rounded-lg border border-kali-border/70 bg-kali-surface/80 p-1"
+                  className="aspect-square w-1/4 max-w-24 shrink-0 rounded-lg border border-kali-border/70 bg-kali-surface/80 p-1"
                 />
               )}
               <div className="min-w-0 flex-1">
@@ -353,7 +354,12 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setResult(''); setNotice(''); }}
+                  onClick={() => {
+                    setResult('');
+                    setNotice('');
+                    // Also dispose of the uploaded image and its decode status.
+                    setScanSession(value => value + 1);
+                  }}
                   className="rounded-lg border border-kali-border/70 px-2 py-1 text-xs text-kali-text transition hover:bg-kali-surface/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
                 >
                   Clear
