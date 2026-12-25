@@ -14,6 +14,9 @@ for (const id of games) {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/?app=' + id);
     const frame = page.locator(`#${id}[data-window-state] .windowMainScreen`);
+    await expect(frame).toBeVisible();
+    await expect(frame.locator(':scope > *').first()).toBeAttached();
+    await expect(frame.getByText(/^Loading .+\.\.\.$/)).toHaveCount(0);
     const canvas = frame.locator('canvas').first();
     const button = (name: string) => frame.getByRole('button', { name, exact: true });
     const tap = async (name: string) => {
@@ -53,7 +56,14 @@ for (const id of games) {
         await expect(button('Start')).toHaveCount(0);
         break;
       case 'car-racer':
+        // A visible transferred canvas can still be blank while the worker loads.
+        await expect.poll(() => canvas.evaluate(el => {
+          const sample = document.createElement('canvas').getContext('2d')!;
+          sample.drawImage(el as HTMLCanvasElement, 0, 0, 1, 1);
+          return sample.getImageData(0, 0, 1, 1).data[3];
+        })).toBe(255);
         await tap('Green');
+        await expect(button('Green')).toHaveAttribute('aria-pressed', 'true');
         await tap('Start');
         await tap('Steer right');
         await tap('Boost');

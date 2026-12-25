@@ -49,8 +49,8 @@ const readStorage = (key, fallback) => {
   }
 };
 
-// Canvas ownership is exclusive. Create a fresh surface on each mount, including
-// React Strict Mode remounts, and never get a 2D context before transferring it.
+// Paint locally during worker startup. A transferred canvas cannot be drawn
+// here, so only put the worker's separate surface on screen after its first draw.
 function attachRenderer(host) {
   const createCanvas = () => {
     const element = document.createElement('canvas');
@@ -58,46 +58,57 @@ function attachRenderer(host) {
     element.height = HEIGHT * 2;
     element.className = 'h-full w-full object-contain';
     element.setAttribute('aria-label', 'Three-lane race track');
-    host.replaceChildren(element);
     return element;
   };
   let canvas = createCanvas();
+  host.replaceChildren(canvas);
+  let context = canvas.getContext('2d');
   let worker;
-  let context;
   let lastFrame;
-  const renderLocally = () => {
+  const stopWorker = () => {
     if (worker) {
+      worker.onmessage = null;
       worker.onerror = null;
       worker.terminate();
       worker = null;
-      canvas = createCanvas();
     }
+  };
+  const renderLocally = () => {
+    stopWorker();
+    if (context) return;
+    canvas = createCanvas();
     context = canvas.getContext('2d');
     if (lastFrame) drawRace(context, lastFrame);
+    host.replaceChildren(canvas);
   };
   if (typeof Worker === 'function' && hasOffscreenCanvas()) {
     try {
+      const surface = createCanvas();
+      const offscreen = surface.transferControlToOffscreen();
       worker = new Worker(new URL('./car-racer.worker.js', import.meta.url));
       worker.onerror = renderLocally;
-      const offscreen = canvas.transferControlToOffscreen();
+      worker.onmessage = ({ data }) => {
+        if (data !== 'painted') return;
+        worker.onmessage = null;
+        worker.postMessage(lastFrame);
+        canvas = surface;
+        context = null;
+        host.replaceChildren(canvas);
+      };
       worker.postMessage({ canvas: offscreen }, [offscreen]);
     } catch {
       renderLocally();
     }
-  } else {
-    renderLocally();
   }
   return {
     draw(frame) {
+      // Don't queue animation frames behind a worker script still downloading.
+      if (worker && (!context || !lastFrame)) worker.postMessage(frame);
+      if (context) drawRace(context, frame);
       lastFrame = frame;
-      if (worker) worker.postMessage(frame);
-      else drawRace(context, frame);
     },
     dispose() {
-      if (worker) {
-        worker.onerror = null;
-        worker.terminate();
-      }
+      stopWorker();
       canvas.remove();
     },
   };

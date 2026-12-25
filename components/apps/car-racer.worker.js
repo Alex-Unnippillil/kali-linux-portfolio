@@ -1,6 +1,7 @@
 import { drawRace } from './car-racer.renderer';
 
 let ctx;
+let painted = false;
 self.onmessage = ({ data }) => {
   if (data.canvas) {
     ctx = data.canvas.getContext('2d');
@@ -8,5 +9,9 @@ self.onmessage = ({ data }) => {
     ctx.imageSmoothingEnabled = false;
   } else {
     drawRace(ctx, data);
+    if (!painted) {
+      painted = true;
+      self.postMessage('painted');
+    }
   }
 };

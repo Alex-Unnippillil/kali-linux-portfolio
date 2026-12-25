@@ -27,6 +27,46 @@ test('starts on Enter and paints the selected car even before starting', () => {
   expect(button('Steer left')).toBeDisabled();
 });
 
+test('paints during worker startup and recovers from a later worker failure', () => {
+  const surface = HTMLCanvasElement.prototype;
+  const originalTransfer = Object.getOwnPropertyDescriptor(surface, 'transferControlToOffscreen');
+  const originalOffscreen = Object.getOwnPropertyDescriptor(window, 'OffscreenCanvas');
+  const post = jest.spyOn(Worker.prototype, 'postMessage');
+  const stop = jest.spyOn(Worker.prototype, 'terminate');
+  const context = document.createElement('canvas').getContext('2d')!;
+  const shapes = jest.spyOn(context, 'fill');
+  jest.spyOn(surface, 'getContext').mockReturnValue(context);
+  Object.defineProperty(window, 'OffscreenCanvas', { configurable: true, value: class {} });
+  Object.defineProperty(surface, 'transferControlToOffscreen', { configurable: true, value: () => ({}) });
+  try {
+    const { container, unmount } = render(<CarRacer />);
+    const preview = container.querySelector('canvas');
+    expect(preview).toBeVisible();
+    expect(shapes).toHaveBeenCalled();
+    const worker = post.mock.instances[0] as unknown as Worker;
+    shapes.mockClear();
+    fireEvent.click(button('Green'));
+    expect(shapes).toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(2); // Surface and first frame only
+    worker.onmessage?.(new MessageEvent('message', { data: 'painted' }));
+    const active = container.querySelector('canvas');
+    expect(active).not.toBe(preview);
+    expect(active).toBeVisible();
+    expect(post).toHaveBeenCalledTimes(3); // Latest preview replaces the initial paint
+    shapes.mockClear();
+    worker.onerror?.(new ErrorEvent('error'));
+    expect(container.querySelector('canvas')).not.toBe(active);
+    expect(shapes).toHaveBeenCalled();
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  } finally {
+    if (originalTransfer) Object.defineProperty(surface, 'transferControlToOffscreen', originalTransfer);
+    else Reflect.deleteProperty(surface, 'transferControlToOffscreen');
+    if (originalOffscreen) Object.defineProperty(window, 'OffscreenCanvas', originalOffscreen);
+    else Reflect.deleteProperty(window, 'OffscreenCanvas');
+  }
+});
+
 test('ignores directions before starting, while paused, or in another window', () => {
   const { rerender } = render(<CarRacer />);
   fireEvent.keyDown(window, { key: 'ArrowLeft' });
