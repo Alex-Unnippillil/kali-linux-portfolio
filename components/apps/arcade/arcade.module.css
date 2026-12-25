@@ -166,3 +166,28 @@
   .header { flex: none; }
   .pane { flex: none; overflow: visible; }
 }
+
+/* Keep the whole shelf visible on wide maximized desktop windows. */
+@container arcade (width >= 1220px) and (height >= 540px) {
+  .grid { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: clamp(10px, 1.6cqh, 24px); }
+  .pane { padding: clamp(12px, 2.2cqh, 36px); }
+  .name { font-size: clamp(14px, 1cqw, 24px); }
+}
+@container arcade (width >= 1800px) {
+  .name { padding: 0.65cqw 0.85cqw; }
+  .header h2 { font-size: clamp(21px, 1.25cqw, 32px); }
+  .header { padding: clamp(12px, 0.85cqw, 30px) 1.3cqw; }
+  .filter button, .search input { font-size: clamp(16px, 1cqw, 24px); }
+  .search { flex-basis: min(16cqw, 360px); }
+}
+@container arcade (width >= 3150px) and (aspect-ratio < 2/1) {
+  .grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    width: min(100%, 176cqh);
+    margin-inline: auto;
+    gap: 18px;
+  }
+  .pane { padding: 24px; }
+  .header { padding-block: 16px; }
+  .name { padding: 12px 18px; }
+}

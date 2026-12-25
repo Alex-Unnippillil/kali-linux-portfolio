@@ -1365,6 +1365,7 @@
     "pages/wps-attack.tsx",
     "player/lyrics.ts",
     "playwright.config.ts",
+    "playwright.games.config.ts",
     "playwright.portfolio.config.ts",
     "playwright/a11y.spec.ts",
     "playwright/speed-insights.spec.ts",
