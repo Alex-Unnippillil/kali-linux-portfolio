@@ -1418,6 +1418,7 @@
     "tests/pong.spec.ts",
     "tests/portfolio/about-layout.spec.ts",
     "tests/portfolio/app-polish.spec.ts",
+    "tests/portfolio/folder-layout.spec.ts",
     "tests/portfolio/pinball-app-polish.spec.ts",
     "tests/portfolio/release.spec.ts",
     "tests/portfolio/repository-editor.spec.ts",

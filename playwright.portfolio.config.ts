@@ -1,4 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
+const crossBrowser = /(?:folder-layout|saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/;
+
 export default defineConfig({
   testDir: "./tests/portfolio",
   fullyParallel: false,
@@ -27,14 +29,12 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     {
       name: "webkit",
-      testMatch:
-        /(?:saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/,
+      testMatch: crossBrowser,
       use: { ...devices["Desktop Safari"] },
     },
     {
       name: "firefox",
-      testMatch:
-        /(?:saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/,
+      testMatch: crossBrowser,
       use: { ...devices["Desktop Firefox"] },
     },
   ],
