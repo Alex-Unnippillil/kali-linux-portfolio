@@ -11,6 +11,10 @@ describe('word search generator', () => {
     });
   });
 
+  it('rejects overlong words before indexing beyond the grid', () => {
+    expect(() => generateGrid(['ORCHARD'], 5, 'seed')).toThrow(RangeError);
+  });
+
   it('is deterministic with the same seed', () => {
     const words = ['ALPHA', 'BETA'];
     const a = generateGrid(words, 10, 'same');

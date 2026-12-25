@@ -70,6 +70,9 @@ export function generateGrid(
   seed = 'seed',
   options: GenerateOptions = {}
 ): GenerateResult {
+  if (!Number.isInteger(size) || size < 1 || words.some(word => !word.length || word.length > size)) {
+    throw new RangeError('Each word must fit on the grid.');
+  }
   const rng = createRNG(seed);
   const grid: string[][] = Array.from({ length: size }, () => Array(size).fill(''));
   const placements: WordPlacement[] = [];
