@@ -5,4 +5,6 @@ const PageSolitaire = dynamic(() => import('../../games/solitaire'), {
   loading: () => <p>Loading...</p>,
 });
 
-export default PageSolitaire;
+export default function SolitairePage() {
+  return <div className="h-[100dvh]"><PageSolitaire /></div>;
+}

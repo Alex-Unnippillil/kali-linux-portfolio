@@ -21,6 +21,7 @@ import {
   Suit,
 } from './engine';
 import { solve } from './solver';
+import VariantTable, { type Sessions } from './VariantTable';
 
 type Variant = 'klondike' | 'spider' | 'freecell';
 type HistoryEntry = { state: GameState; moveDelta: number };
@@ -124,6 +125,7 @@ const Solitaire = () => {
   const [drawMode, setDrawMode] = useState<1 | 3>(1);
   const [passLimit, setPassLimit] = useState<number>(3);
   const [variant, setVariant] = useState<Variant>('klondike');
+  const variantSessions = useRef<Sessions>({});
   const [game, setGame] = useState<GameState>(() =>
     initializeGame(drawMode, undefined, undefined, passLimit),
   );
@@ -194,8 +196,8 @@ const Solitaire = () => {
   const [isShuffling, setIsShuffling] = useState(false);
   const [confettiSeed, setConfettiSeed] = useState(0);
   const statsKey = useMemo(
-    () => getStatsKey(variant, drawMode, passLimit),
-    [variant, drawMode, passLimit],
+    () => getStatsKey('klondike', drawMode, passLimit),
+    [drawMode, passLimit],
   );
   const supportsNativeDrag = useMemo(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return false;
@@ -329,7 +331,6 @@ const Solitaire = () => {
   const start = useCallback(
     (
       mode: 1 | 3 = drawMode,
-      v: Variant = variant,
       daily = false,
       winnable = winnableOnly,
     ) => {
@@ -369,7 +370,6 @@ const Solitaire = () => {
     },
     [
       drawMode,
-      variant,
       cancelAnimations,
       schedule,
       winnableOnly,
@@ -380,8 +380,8 @@ const Solitaire = () => {
   );
 
   useEffect(() => {
-    if (bankrollReady && variant === 'klondike') start(drawMode, variant);
-  }, [drawMode, variant, start, bankrollReady]);
+    if (bankrollReady) start();
+  }, [start, bankrollReady]);
 
   const vegasScore =
     game.foundations.reduce((sum, p) => sum + p.length, 0) * 5 - 52;
@@ -420,7 +420,7 @@ const Solitaire = () => {
   }, [won, isDaily, time, vegasScore, updateStats]);
 
   useEffect(() => {
-    if (paused || won) {
+    if (paused || won || variant !== 'klondike') {
       if (timer.current) clearInterval(timer.current);
       return;
     }
@@ -428,7 +428,7 @@ const Solitaire = () => {
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
-  }, [paused, won]);
+  }, [paused, won, variant]);
 
   useEffect(() => {
     if (game.foundations.every((p) => p.length === 13)) {
@@ -980,7 +980,7 @@ const Solitaire = () => {
       if (paused || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || isTypingTarget(event.target)) return;
       const root = rootRef.current;
       const active = document.activeElement;
-      if (root && active && !root.contains(active)) return;
+      if (!root || (active && !root.contains(active))) return;
 
       if ((event.key === 'z' || event.key === 'Z') && event.shiftKey) {
         event.preventDefault();
@@ -1159,35 +1159,12 @@ const Solitaire = () => {
   }, [autoCompleting, game, startAutoComplete]);
   if (variant !== 'klondike') {
     return (
-      <div className="h-full w-full select-none bg-[color:color-mix(in_srgb,var(--color-surface-muted)_88%,rgba(8,16,24,0.9)_12%)] p-3 text-kali-text">
-        <div className="mb-4 flex justify-end">
-          <select
-            className={`${controlButtonClasses} px-3 py-1`}
-            aria-label="Change solitaire variant"
-            value={variant}
-            onChange={(e) => {
-              const v = e.target.value as Variant;
-              setVariant(v);
-            }}
-          >
-            <option value="klondike">Klondike</option>
-            <option value="spider">Spider</option>
-            <option value="freecell">FreeCell</option>
-          </select>
-        </div>
-        <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-          <p className="text-xl font-semibold text-kali-accent">
-            {`${variant.charAt(0).toUpperCase() + variant.slice(1)} is loading soon.`}
-          </p>
-          <button
-            type="button"
-            className={controlButtonClasses}
-            onClick={() => setVariant('klondike')}
-          >
-            Return to Klondike
-          </button>
-        </div>
-      </div>
+      <VariantTable
+        key={variant}
+        kind={variant}
+        sessions={variantSessions}
+        changeVariant={setVariant}
+      />
     );
   }
 
@@ -1269,14 +1246,14 @@ const Solitaire = () => {
               <button
                 type="button"
                 className={controlButtonClasses}
-                onClick={() => start(drawMode, variant, isDaily)}
+                onClick={() => start(drawMode, isDaily)}
               >
                 New Deal
               </button>
               <button
                 type="button"
                 className={controlButtonClasses}
-                onClick={() => start(drawMode, variant, true)}
+                onClick={() => start(drawMode, true)}
               >
                 Daily Deal
               </button>
@@ -1301,6 +1278,7 @@ const Solitaire = () => {
             <select
               className={`${controlButtonClasses} px-3 py-1`}
               aria-label="Set solitaire variant"
+              disabled={autoCompleting || flying.length > 0 || Boolean(drag)}
               value={variant}
               onChange={(e) => {
                 const v = e.target.value as Variant;
@@ -1341,7 +1319,7 @@ const Solitaire = () => {
             <button
               type="button"
               className={controlButtonClasses}
-              onClick={() => start(drawMode, variant, isDaily)}
+              onClick={() => start(drawMode, isDaily)}
               title="Restart this deal"
             >
               Restart
@@ -1352,7 +1330,7 @@ const Solitaire = () => {
           <button
             type="button"
             className={controlButtonClasses}
-            onClick={() => start(drawMode, variant, true)}
+            onClick={() => start(drawMode, true)}
             title="Deal the daily seed"
           >
             Daily Deal

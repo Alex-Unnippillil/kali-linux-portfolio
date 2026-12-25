@@ -1541,6 +1541,7 @@ const ChessGame = ({ windowMeta } = {}) => {
   const flipBoard = () => {
     setHoverSquare(null);
     setOrientation((o) => (o === "white" ? "black" : "white"));
+    canvasRef.current?.focus();
   };
 
   const copyMoves = async () => {
