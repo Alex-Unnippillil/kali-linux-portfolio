@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { parseReport } from './parseReport';
 import TaskOverview from './task-overview';
 import PolicySettings from './policy-settings';
 import pciProfile from './templates/pci.json';
@@ -25,13 +26,14 @@ const profileTabs = [
   { id: 'HIPAA', label: 'HIPAA', icon: <HealthIcon /> },
 ];
 
-// Simple helper for notifications that falls back to alert()
+// The in-window status remains available when notifications are unavailable.
 const notify = (title, body) => {
-  if (typeof window === 'undefined') return;
-  if ('Notification' in window && Notification.permission === 'granted') {
-    new Notification(title, { body });
-  } else {
-    alert(`${title}: ${body}`);
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(title, { body });
+    } catch {
+      // Mobile browsers can require a service worker for notifications.
+    }
   }
 };
 
@@ -198,12 +200,12 @@ const loadSession = () => {
 
 const saveSession = (session) => {
   if (typeof window === 'undefined') return;
-  localStorage.setItem('openvas/session', JSON.stringify(session));
+  try { localStorage.setItem('openvas/session', JSON.stringify(session)); } catch { /* optional resume */ }
 };
 
 const clearSession = () => {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem('openvas/session');
+  try { localStorage.removeItem('openvas/session'); } catch { /* optional resume */ }
 };
 
 export const normalizeFinding = (finding = {}) => ({
@@ -228,130 +230,136 @@ const OpenVASApp = () => {
   const [activeHost, setActiveHost] = useState(null);
   const workerRef = useRef(null);
   const reduceMotion = useRef(false);
-  const sessionRef = useRef({});
+  const job = useRef(0);
+  const request = useRef(null);
+  const [reportStatus, setReportStatus] = useState('');
 
   useEffect(() => {
     if (!summaryUrl || typeof URL.revokeObjectURL !== 'function') return undefined;
     return () => URL.revokeObjectURL(summaryUrl);
   }, [summaryUrl]);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-      reduceMotion.current = media.matches;
-      if (typeof Worker === 'function') {
-        workerRef.current = new Worker(new URL('./openvas.worker.js', import.meta.url));
-        workerRef.current.onmessage = (e) => {
-          const { type, data } = e.data || {};
-          if (type === 'progress') {
-            setProgress(data);
-            saveSession({ ...sessionRef.current, progress: data });
-          }
-          if (type === 'result')
-            setFindings(
-              data.map((f) =>
-                normalizeFinding({ ...f, remediation: remediationMap[f.severity] })
-              )
-            );
-        };
-      }
-
-      const session = loadSession();
-      if (session) {
-        sessionRef.current = session;
-        setTarget(session.target || '');
-        setGroup(session.group || '');
-        setProfile(session.profile || 'PCI');
-        setProgress(session.progress || 0);
-        if (session.target && session.progress < 1) {
-          runScan(session.target, session.group || '', session.profile || 'PCI');
-        }
-      }
-    }
-    return () => workerRef.current?.terminate();
-    // runScan is stable
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stopJob = useCallback(() => {
+    job.current += 1;
+    request.current?.abort();
+    request.current = null;
+    workerRef.current?.terminate();
+    workerRef.current = null;
   }, []);
 
-  const generateSummary = (data, metadata = {}) => {
-    const scanTarget = metadata.target ?? target;
-    const scanGroup = metadata.group ?? group;
-    const scanProfile = metadata.profile ?? profile;
-    const summary = `# OpenVAS Scan Summary\n\n- Target: ${scanTarget}\n- Group: ${scanGroup}\n- Profile: ${scanProfile}\n\n## Output\n\n${data}`;
-    const blob = new Blob([summary], { type: 'text/markdown' });
-    setSummaryUrl(URL.createObjectURL(blob));
-  };
-
-  const parseReportText = (text, metadata = {}) => {
-    setLoading(false);
+  const begin = useCallback(() => {
+    stopJob();
+    clearSession();
     setProgress(0);
+    setLoading(true);
     setSelected(null);
     setActiveHost(null);
+    setFilter(null);
+    setSeverity('All');
+    setFindings([]);
+    setSummaryUrl(null);
+    setOutput('');
+    setReportStatus('Preparing the training report…');
+    return job.current;
+  }, [stopJob]);
+
+  const parseReportText = useCallback((text, metadata, id, scanning = false) => {
+    if (id !== job.current) return;
     setOutput(text);
-    workerRef.current?.postMessage({ text });
-    generateSummary(text, metadata);
-  };
+    const finish = (data) => {
+      if (id !== job.current) return;
+      stopJob();
+      clearSession();
+      setFindings(data.map(f => normalizeFinding({ ...f, remediation: remediationMap[f.severity] })));
+      setLoading(false);
+      setProgress(100);
+      setReportStatus(`Report ready. ${data.length} findings.`);
+      if (typeof URL.createObjectURL === 'function') {
+        const summary = ['# OpenVAS training summary', '', '- Target: ' + metadata.target,
+          '- Group: ' + metadata.group, '- Profile: ' + metadata.profile, '', '## Output', '', text].join('\n');
+        setSummaryUrl(URL.createObjectURL(new Blob([summary], { type: 'text/markdown' })));
+      }
+      if (scanning) notify('OpenVAS Scan Complete', 'Training report ready for ' + metadata.target);
+    };
+    const fallback = () => {
+      if (id === job.current) finish(parseReport(text));
+    };
+    if (typeof Worker !== 'function') return fallback();
+    try {
+      const worker = new Worker(new URL('./openvas.worker.js', import.meta.url));
+      workerRef.current = worker;
+      worker.onmessage = ({ data }) => {
+        if (id !== job.current) return;
+        if (data.type === 'progress') setProgress(data.data);
+        if (data.type === 'result') finish(data.data);
+      };
+      worker.onerror = fallback;
+      worker.postMessage({ text });
+    } catch {
+      fallback();
+    }
+  }, [stopJob]);
+
+  const runScan = useCallback(async (t, g, p) => {
+    if (!t.trim()) return;
+    const id = begin();
+    const metadata = { target: t.trim(), group: g, profile: p };
+    saveSession({ ...metadata, progress: 0 });
+    try {
+      let data = demoReport.reportText;
+      if (process.env.NEXT_PUBLIC_REPORT_API === 'true' && navigator.onLine !== false) {
+        request.current = new AbortController();
+        const query = new URLSearchParams(metadata);
+        const res = await fetch('/api/openvas?' + query, { signal: request.current.signal });
+        if (!res.ok) throw new Error('Request failed with ' + res.status);
+        data = await res.text();
+      }
+      parseReportText(data, metadata, id, true);
+    } catch (error) {
+      if (id !== job.current) return;
+      clearSession();
+      setLoading(false);
+      setReportStatus('Could not load the training report. Try Load demo report.');
+      notify('OpenVAS Scan Failed', error.message);
+    }
+  }, [begin, parseReportText]);
+
+  useEffect(() => {
+    reduceMotion.current = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const session = loadSession();
+    if (typeof session?.target === 'string' && session.target.trim() && session.progress < 100) {
+      const nextGroup = typeof session.group === 'string' ? session.group : '';
+      const nextProfile = session.profile === 'HIPAA' ? 'HIPAA' : 'PCI';
+      setTarget(session.target);
+      setGroup(nextGroup);
+      setProfile(nextProfile);
+      runScan(session.target, nextGroup, nextProfile);
+    }
+    return stopJob;
+  }, [runScan, stopJob]);
 
   const handleLoadDemoReport = () => {
-    const { target: demoTarget, group: demoGroup, profile: demoProfile, reportText } = demoReport;
-    setTarget(demoTarget);
-    setGroup(demoGroup);
-    setProfile(demoProfile);
-    parseReportText(reportText, {
-      target: demoTarget,
-      group: demoGroup,
-      profile: demoProfile,
-    });
+    const id = begin();
+    setTarget(demoReport.target);
+    setGroup(demoReport.group);
+    setProfile(demoReport.profile);
+    parseReportText(demoReport.reportText, demoReport, id);
   };
 
   const handleImportReport = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const text = await file.text();
-    if (!text.trim()) {
-      setOutput('Unable to import report: file is empty.');
-      setSelected(null);
-      setActiveHost(null);
-      setLoading(false);
-      setProgress(0);
-      return;
-    }
-    parseReportText(text);
-  };
-
-  const runScan = async (
-    t = target,
-    g = group,
-    p = profile,
-  ) => {
-    if (!t) return;
-    sessionRef.current = { target: t, group: g, profile: p };
-    saveSession({ ...sessionRef.current, progress: 0 });
-    setTarget(t);
-    setGroup(g);
-    setProfile(p);
-    setLoading(true);
-    setProgress(0);
-    setOutput('');
-    setSummaryUrl(null);
+    const id = begin();
     try {
-      const res = await fetch(
-        `/api/openvas?target=${encodeURIComponent(t)}&group=${encodeURIComponent(g)}&profile=${encodeURIComponent(p)}`
-      );
-      if (!res.ok) throw new Error(`Request failed with ${res.status}`);
-      const data = await res.text();
-      setOutput(data);
-      workerRef.current?.postMessage({ text: data });
-      generateSummary(data);
-      notify('OpenVAS Scan Complete', `Target ${t} finished`);
-    } catch (e) {
-      setOutput(e.message);
-      notify('OpenVAS Scan Failed', e.message);
-    } finally {
+      if (file.size > 2 * 1024 * 1024) throw new Error('Choose a report under 2 MB.');
+      const text = await file.text();
+      if (!text.trim()) throw new Error('The report is empty.');
+      parseReportText(text, { target, group, profile }, id);
+    } catch (error) {
+      if (id !== job.current) return;
       setLoading(false);
-      clearSession();
-      sessionRef.current = {};
+      setReportStatus('Unable to import report. ' + error.message);
     }
   };
 
@@ -416,7 +424,7 @@ const OpenVASApp = () => {
   return (
     <div className="h-full w-full overflow-auto bg-kali-surface/95 p-4 text-white">
       <TaskOverview />
-      <PolicySettings policy={templates[profile]} />
+      <PolicySettings key={profile} policy={templates[profile]} />
       {hostReports.length > 0 && (
         <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 mb-4">
           {hostReports.map((h) => {
@@ -451,6 +459,7 @@ const OpenVASApp = () => {
         </div>
       )}
       <h2 className="mb-2 text-lg font-semibold">OpenVAS Scanner</h2>
+      <p className="mb-2 text-sm text-white/80">Simulation only. The target labels a fixed training report. No hosts are contacted.</p>
       <div className="mb-4 flex flex-wrap gap-2">
           <input
             className="flex-1 min-w-[12rem] rounded-lg bg-kali-surface-muted px-3 py-2 text-sm text-white placeholder-white/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus"
@@ -487,8 +496,8 @@ const OpenVASApp = () => {
         </div>
         <button
           type="button"
-          onClick={() => runScan()}
-          disabled={loading}
+          onClick={() => runScan(target, group, profile)}
+          disabled={loading || !target.trim()}
           className="rounded-lg bg-kali-severity-low px-4 py-2 text-sm font-semibold text-white transition hover:bg-kali-severity-low/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading ? 'Scanning...' : 'Scan'}
@@ -511,8 +520,18 @@ const OpenVASApp = () => {
           />
         </label>
       </div>
+      <p role="status" className="mb-2 text-sm">{reportStatus}</p>
       {loading && (
-        <div className="mb-4 h-2 w-full overflow-hidden rounded-full bg-kali-surface-muted">
+        <button type="button" className="mb-2 rounded bg-gray-700 px-3 py-1" onClick={() => {
+          stopJob();
+          clearSession();
+          setLoading(false);
+          setOutput('');
+          setReportStatus('Canceled.');
+        }}>Cancel</button>
+      )}
+      {loading && (
+        <div role="progressbar" aria-label="Report progress" aria-valuenow={progress} className="mb-4 h-2 w-full overflow-hidden rounded-full bg-kali-surface-muted">
           <div
             style={{ width: `${progress}%` }}
             className={`h-full transition-all ${severityStyles.low?.surface ?? ''}`}

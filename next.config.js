@@ -232,6 +232,9 @@ try {
 module.exports = withBundleAnalyzer(
   withPWA({
     ...(isStaticExport && { output: 'export' }),
+    env: {
+      NEXT_PUBLIC_REPORT_API: !isStaticExport && process.env.FEATURE_TOOL_APIS === 'enabled' ? 'true' : 'false',
+    },
     // Allow overriding the dist directory in development to avoid Windows file-lock issues
     // (e.g. AV scanners locking `.next/trace`).
     distDir: process.env.NEXT_DIST_DIR || '.next',

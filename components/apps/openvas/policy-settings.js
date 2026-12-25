@@ -9,18 +9,31 @@ const PolicySettings = ({ policy }) => {
   };
   const [config, setConfig] = useState(policy || defaultConfig);
 
+  const [notice, setNotice] = useState('');
+
   const handleChange = (field) => (e) =>
     setConfig({ ...config, [field]: e.target.value });
 
   const savePolicy = () => {
-    if (typeof window !== 'undefined')
+    try {
       localStorage.setItem('openvasPolicy', JSON.stringify(config));
+      setNotice('Policy saved on this device.');
+    } catch {
+      setNotice('Storage unavailable. Your changes remain in this window.');
+    }
   };
 
   const loadPolicy = () => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('openvasPolicy');
-      if (stored) setConfig(JSON.parse(stored));
+    try {
+      const stored = JSON.parse(localStorage.getItem('openvasPolicy') || 'null');
+      if (!stored || !Object.keys(defaultConfig).every(key => typeof stored[key] === 'string')) {
+        setNotice('No saved policy is available.');
+        return;
+      }
+      setConfig(stored);
+      setNotice('Policy loaded.');
+    } catch {
+      setNotice('Could not read the saved policy.');
     }
   };
 
@@ -98,7 +111,7 @@ const PolicySettings = ({ policy }) => {
         </button>
       </div>
       <p className="mt-3 text-xs text-white/60">
-        Sample configuration shown for demo purposes.
+        <span role="status">{notice || 'Sample configuration shown for demo purposes.'}</span>
       </p>
     </div>
   );
