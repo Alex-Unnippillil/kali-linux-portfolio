@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import styles from './tetris.module.css';
 import usePersistentState from '../../hooks/usePersistentState';
 import useCanvasResize from '../../hooks/useCanvasResize';
 import { readGamepads } from '../../utils/gamepad';
@@ -756,28 +757,29 @@ const Tetris = ({ windowMeta } = {}) => {
     const px = x * CELL_SIZE + padding;
     const py = y * CELL_SIZE + padding;
     const size = CELL_SIZE - padding * 2;
-    const gradient = ctx.createLinearGradient(px, py, px + size, py + size);
-    gradient.addColorStop(0, adjustColor(color, 70));
-    gradient.addColorStop(0.3, color);
-    gradient.addColorStop(1, adjustColor(color, -70));
+    if (size <= 0) return;
     ctx.save();
     ctx.globalAlpha = opacity;
     if (shadow) {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = '#02081788';
+      ctx.fillRect(px + 1, py + 2, size, size);
     }
+    const gradient = ctx.createLinearGradient(px, py, px + size * 0.45, py + size);
+    gradient.addColorStop(0, adjustColor(color, 72));
+    gradient.addColorStop(0.5, color);
+    gradient.addColorStop(1, adjustColor(color, -43));
     ctx.fillStyle = gradient;
     ctx.fillRect(px, py, size, size);
-    if (outline) {
-      ctx.strokeStyle = adjustColor(color, -100);
+    if (outline && size >= 5) {
+      ctx.strokeStyle = '#06112599';
       ctx.lineWidth = 1;
       ctx.strokeRect(px + 0.5, py + 0.5, size - 1, size - 1);
-      ctx.strokeStyle = adjustColor(color, 100);
-      ctx.beginPath();
-      ctx.moveTo(px + 1, py + size - 1);
-      ctx.lineTo(px + size - 1, py + size - 1);
-      ctx.stroke();
+      ctx.fillStyle = '#ffffff6b';
+      ctx.fillRect(px + 1, py + 1, size - 2, 1);
+      ctx.fillRect(px + 1, py + 2, 1, size - 4);
+      ctx.fillStyle = '#04133542';
+      ctx.fillRect(px + 1, py + size - 3, size - 2, 2);
+      ctx.fillRect(px + size - 2, py + 2, 1, size - 5);
     }
     ctx.restore();
   }, []);
@@ -1243,8 +1245,8 @@ const Tetris = ({ windowMeta } = {}) => {
     [keyBindings],
   );
 
-  const touchControls = isTouch ? (
-    <div className="mx-auto mt-2 grid w-full max-w-xs grid-cols-4 gap-1 text-lg">
+  const touchControls = (
+    <div className={styles.pad}>
       <button
         type="button"
         onClick={() => handleTouchAction('rotate')}
@@ -1283,7 +1285,7 @@ const Tetris = ({ windowMeta } = {}) => {
         className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Hold piece"
       >
-        H
+        Hold
       </button>
       <button
         type="button"
@@ -1291,18 +1293,18 @@ const Tetris = ({ windowMeta } = {}) => {
         className="col-span-2 min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label="Hard drop"
       >
-        ⤓
+        Drop ⤓
       </button>
       <button
         type="button"
         onClick={() => handleTouchAction('pause')}
-        className="min-h-11 touch-manipulation rounded-xl bg-slate-800/80 px-2 py-2 shadow transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         aria-label={paused ? 'Resume' : 'Pause'}
+        disabled={gameOver || finishTime !== null}
       >
         {paused ? '▶' : 'Ⅱ'}
       </button>
     </div>
-  ) : null;
+  );
 
   const bindingConflicts = useMemo(() => {
     const entries = Object.entries(keyBindings);
@@ -1421,10 +1423,10 @@ const Tetris = ({ windowMeta } = {}) => {
         c ? (
           <div
             key={`${r}-${col}`}
-            className="absolute h-4 w-4 rounded-sm border border-slate-900/60 shadow-[0_4px_10px_rgba(15,23,42,0.35)]"
+            className={styles.previewCell}
             style={{
-              top: r * CELL_SIZE,
-              left: col * CELL_SIZE,
+              top: `calc(50% + ${(r - p.shape.length / 2) * 11}px)`,
+              left: `calc(50% + ${(col - row.length / 2) * 11}px)`,
               backgroundImage: `linear-gradient(135deg, ${adjustColor(p.color, 70)}, ${adjustColor(p.color, -60)})`,
             }}
           />
@@ -1434,13 +1436,12 @@ const Tetris = ({ windowMeta } = {}) => {
   );
 
   return (
-    <div style={{ containerType: 'size' }} className="relative h-full w-full overflow-y-auto bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100">
-      <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-3 p-2">
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="relative min-w-0 grow basis-60 rounded-3xl border border-slate-800/70 bg-slate-900/70 p-2 shadow-[0_25px_70px_rgba(15,23,42,0.65)]">
+    <div className={styles.shell}>
+      <div className={styles.container}>
+        <div className={styles.layout}>
+          <div className={styles.play}>
             <div
-              className="relative mx-auto flex w-full max-w-[320px] aspect-[10/20] items-center justify-center focus:outline-none"
-              style={{ maxHeight: isTouch ? 'clamp(220px, calc(100cqh - 11rem), 640px)' : 'clamp(272px, calc(100cqh - 5rem), 640px)' }}
+              className={styles.board}
               ref={boardContainerRef}
               tabIndex={0}
               role="application"
@@ -1573,164 +1574,138 @@ const Tetris = ({ windowMeta } = {}) => {
                 </div>
               )}
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[0.7rem] uppercase tracking-[0.4em] text-slate-400">
+            <div className={styles.mode}>
               <span>{mode === 'sprint' ? 'Sprint 40 Lines' : 'Marathon Endless'}</span>
               <span>{sound ? 'Audio On' : 'Muted'}</span>
             </div>
             {mode === 'sprint' && (
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800/80">
+              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-800/80">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400"
                   style={{ width: `${sprintProgress * 100}%` }}
                 />
               </div>
             )}
-            {touchControls}
           </div>
-          <aside className="min-w-0 grow basis-72 space-y-3">
-            <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg" aria-labelledby="piece-queue">
-              <h2 id="piece-queue" className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">
-                Piece Queue
-              </h2>
-              <div className="mt-3 grid gap-4 grid-cols-2">
-                <div aria-live="polite">
-                  <p
-                    id="hold-label"
-                    className="mb-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500"
-                  >
-                    Hold
-                  </p>
-                  <div
-                    className="relative h-20 w-20 rounded-xl border border-slate-800/70 bg-slate-950/60"
-                    aria-labelledby="hold-label"
-                  >
-                    {hold ? (
-                      <>
-                        {cellPreview(hold)}
-                        <span className="sr-only">Hold piece: {hold.type}</span>
-                      </>
-                    ) : (
-                      <div className="flex h-full items-center justify-center text-xs text-slate-600">Empty</div>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">Next</p>
-                  <div className="space-y-2">
-                    {next.map((p, i) => (
-                      <div
-                        key={`${p.type}-${i}`}
-                        className="relative h-16 w-16 rounded-xl border border-slate-800/70 bg-slate-950/60"
-                      >
-                        {cellPreview(p)}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+          <section className={styles.queue} aria-label="Piece queue">
+            <div aria-live="polite">
+              <p id="hold-label">Hold</p>
+              <div className={styles.preview} aria-labelledby="hold-label">
+                {hold ? (
+                  <>
+                    {cellPreview(hold)}
+                    <span className="sr-only">Hold piece: {hold.type}</span>
+                  </>
+                ) : <span className="text-xs text-slate-300">Empty</span>}
               </div>
-            </section>
-            <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg" aria-live="polite">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">Mission Data</h2>
-              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                {stats.map((item) => (
-                  <div key={item.label}>
-                    <dt className="text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">{item.label}</dt>
-                    <dd className="text-base font-semibold text-slate-100">{item.value}</dd>
+            </div>
+            <div>
+              <p>Next</p>
+              <div className={styles.previews}>
+                {next.map((p, i) => (
+                  <div key={`${p.type}-${i}`} className={styles.preview}>
+                    {cellPreview(p)}
+                    <span className="sr-only">Next piece {i + 1}: {p.type}</span>
                   </div>
                 ))}
-              </dl>
-            </section>
-            <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">Controls</h2>
-              <div className="mt-3 grid gap-4">
-                <div>
-                  <p className="mb-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">Keyboard</p>
-                  <ul className="space-y-2 text-xs text-slate-300">
-                    {keyboardHints.map((hint) => (
-                      <li key={hint.label} className="flex items-center justify-between gap-3">
-                        <span className="text-slate-400">{hint.label}</span>
-                        <span className="flex flex-wrap justify-end gap-1">
-                          {hint.keys.map((key, index) => (
-                            <kbd
-                              key={`${hint.label}-${key || index}`}
-                              className="rounded bg-slate-800/80 px-2 py-1 text-[0.65rem] font-semibold text-slate-100 shadow-[0_2px_6px_rgba(15,23,42,0.4)]"
-                            >
-                              {prettyKey(key)}
-                            </kbd>
-                          ))}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className={gamepadConnected ? '' : 'opacity-60'}>
-                  <p className="mb-2 flex items-center gap-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">
-                    Gamepad
-                    <span className={`rounded-full px-2 py-0.5 text-[0.6rem] font-semibold ${gamepadConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
-                      {gamepadConnected ? 'Connected' : 'Standby'}
-                    </span>
-                  </p>
-                  <ul className="space-y-2 text-xs text-slate-300">
-                    {gamepadHints.map((hint) => (
-                      <li key={hint.label} className="flex items-center justify-between gap-3">
-                        <span className="text-slate-400">{hint.label}</span>
-                        <span className="text-right font-semibold text-slate-100">{hint.value}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
               </div>
-            </section>
-            <section className="rounded-2xl border border-slate-800/70 bg-slate-900/60 p-4 shadow-lg">
-              <h2 className="text-xs font-semibold uppercase tracking-[0.4em] text-slate-400">Operations</h2>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-                <button
-                  type="button"
-                  className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
-                  disabled={gameOver || finishTime !== null}
-                  onClick={togglePause}
-                >
-                  {paused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
-                  onClick={toggleSound}
-                >
-                  {sound ? 'Mute Audio' : 'Enable Audio'}
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
-                  onClick={() => resetGame(mode)}
-                >
-                  Restart
-                </button>
-                <button
-                  type="button"
-                  className={`rounded-full border px-3 py-2 font-semibold transition hover:text-white ${mode === 'marathon' ? 'border-sky-500/60 bg-sky-500/20 text-sky-200 hover:border-sky-400' : 'border-slate-700 bg-slate-800/70 text-slate-100 hover:border-slate-500'}`}
-                  onClick={() => resetGame('marathon')}
-                >
-                  Marathon
-                </button>
-                <button
-                  type="button"
-                  className={`rounded-full border px-3 py-2 font-semibold transition hover:text-white ${mode === 'sprint' ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200 hover:border-emerald-400' : 'border-slate-700 bg-slate-800/70 text-slate-100 hover:border-slate-500'}`}
-                  onClick={() => resetGame('sprint')}
-                >
-                  Sprint 40
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
-                  onClick={() => setShowSettings(true)}
-                >
-                  Edit Controls
-                </button>
+            </div>
+          </section>
+          <dl className={styles.stats} aria-label="Score and progress">
+            {stats.map((item) => (
+              <div key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
               </div>
-              <p className="mt-3 text-xs text-slate-400">Audio cues, DAS, ARR, and bindings can be tuned without leaving your run.</p>
-            </section>
-          </aside>
+            ))}
+          </dl>
+          {touchControls}
+          <div className={styles.actions}>
+            <div className={styles.operations}>
+              <button
+                type="button"
+                className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
+                onClick={toggleSound}
+              >
+                {sound ? 'Mute Audio' : 'Enable Audio'}
+              </button>
+              <button
+                type="button"
+                className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
+                onClick={() => resetGame(mode)}
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                className={`rounded-full border px-3 py-2 font-semibold transition hover:text-white ${mode === 'marathon' ? 'border-sky-500/60 bg-sky-500/20 text-sky-200 hover:border-sky-400' : 'border-slate-700 bg-slate-800/70 text-slate-100 hover:border-slate-500'}`}
+                aria-pressed={mode === 'marathon'}
+                onClick={() => resetGame('marathon')}
+              >
+                Marathon
+              </button>
+              <button
+                type="button"
+                className={`rounded-full border px-3 py-2 font-semibold transition hover:text-white ${mode === 'sprint' ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200 hover:border-emerald-400' : 'border-slate-700 bg-slate-800/70 text-slate-100 hover:border-slate-500'}`}
+                aria-pressed={mode === 'sprint'}
+                onClick={() => resetGame('sprint')}
+              >
+                Sprint 40
+              </button>
+              <button
+                type="button"
+                className="rounded-full border border-slate-700 bg-slate-800/70 px-3 py-2 font-semibold text-slate-100 transition hover:border-slate-500 hover:text-white"
+                onClick={() => setShowSettings(true)}
+              >
+                Edit Controls
+              </button>
+            </div>
+            <p className="mt-2 text-center text-xs text-slate-300">
+              {isTouch ? 'Use the arrows to steer. Drop locks a piece instantly.' :
+                `${prettyKey(keyBindings.left)} ${prettyKey(keyBindings.right)} move · ${prettyKey(keyBindings.rotate)} rotate · ${prettyKey(keyBindings.drop)} drop`}
+            </p>
+          </div>
+          <details className={styles.hints}>
+            <summary>Keyboard and gamepad controls</summary>
+            <div className="mt-3 grid gap-4">
+              <div>
+                <p className="mb-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">Keyboard</p>
+                <ul className="space-y-2 text-xs text-slate-300">
+                  {keyboardHints.map((hint) => (
+                    <li key={hint.label} className="flex items-center justify-between gap-3">
+                      <span className="text-slate-400">{hint.label}</span>
+                      <span className="flex flex-wrap justify-end gap-1">
+                        {hint.keys.map((key, index) => (
+                          <kbd
+                            key={`${hint.label}-${key || index}`}
+                            className="rounded bg-slate-800/80 px-2 py-1 text-[0.65rem] font-semibold text-slate-100 shadow-[0_2px_6px_rgba(15,23,42,0.4)]"
+                          >
+                            {prettyKey(key)}
+                          </kbd>
+                        ))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className={gamepadConnected ? '' : 'opacity-60'}>
+                <p className="mb-2 flex items-center gap-2 text-[0.65rem] uppercase tracking-[0.35em] text-slate-500">
+                  Gamepad
+                  <span className={`rounded-full px-2 py-0.5 text-[0.6rem] font-semibold ${gamepadConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+                    {gamepadConnected ? 'Connected' : 'Standby'}
+                  </span>
+                </p>
+                <ul className="space-y-2 text-xs text-slate-300">
+                  {gamepadHints.map((hint) => (
+                    <li key={hint.label} className="flex items-center justify-between gap-3">
+                      <span className="text-slate-400">{hint.label}</span>
+                      <span className="text-right font-semibold text-slate-100">{hint.value}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
       {showSettings && (
@@ -1743,7 +1718,7 @@ const Tetris = ({ windowMeta } = {}) => {
           tabIndex={-1}
           ref={settingsRef}
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-700/70 bg-slate-900/95 p-6 shadow-2xl">
+          <div className="max-h-full w-full max-w-lg overflow-auto rounded-2xl border border-slate-700/70 bg-slate-900/95 p-4 shadow-2xl">
             <h2 id="tetris-settings-title" className="mb-4 text-center text-lg font-semibold uppercase tracking-[0.4em] text-sky-400">
               Control Settings
             </h2>

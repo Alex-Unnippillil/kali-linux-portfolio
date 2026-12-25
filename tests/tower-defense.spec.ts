@@ -52,3 +52,30 @@ test('high-DPI placement, upgrades, targeting and run budget', async ({ page }) 
   await page.getByRole('button', { name: 'Reset Run' }).click();
   await expect(page.getByText(/12 lives.*15 gold/)).toBeVisible();
 });
+
+test('fractional scaling reuses the map and the tower can be sold without a mouse button', async ({ page }) => {
+  const map = page.getByLabel('Tower defense map canvas');
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 4 / 3 });
+  });
+  await map.press('ArrowDown');
+  await expect(map).toHaveJSProperty('width', Math.round(400 * 4 / 3));
+  const changes = await map.evaluate((node) => {
+    const observer = new MutationObserver(() => {});
+    observer.observe(node, { attributes: true, attributeFilter: ['width', 'height'] });
+    for (let i = 0; i < 4; i++) {
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    }
+    const count = observer.takeRecords().length;
+    observer.disconnect();
+    return count;
+  });
+  expect(changes).toBe(0);
+  await map.press('Enter');
+  await page.getByRole('button', { name: 'Sell for 6g' }).click();
+  await expect(page.getByText('12 lives · 31 gold')).toBeVisible();
+  await page.getByRole('button', { name: 'Wave Designer', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Back to map' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Back to map' }).click();
+  await expect(map).toBeInViewport();
+});

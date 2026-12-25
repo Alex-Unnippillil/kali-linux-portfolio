@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import styles from "./playfield.module.css";
 import GameLayout from "../../components/apps/GameLayout";
 import DpsCharts from "../games/tower-defense/components/DpsCharts";
 import RangeUpgradeTree from "../games/tower-defense/components/RangeUpgradeTree";
@@ -144,6 +145,20 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
   const presetSelectRef = useRef<HTMLSelectElement>(null);
 
   const uiUpdateRef = useRef(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const editor = useRef<HTMLElement>(null);
+
+  const showMap = () => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    canvasRef.current?.focus({ preventScroll: true });
+  };
+
+  const showDesigner = () => {
+    const root = scroller.current;
+    if (!root || !editor.current) return;
+    root.scrollTop += editor.current.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    editor.current.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     selectedRef.current = selected;
@@ -428,7 +443,7 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
 
   const returnToBuild = () => {
     engine.dispatch({ type: "reset-run" });
-    engine.dispatch({ type: "set-editing", editing: true });
+    engine.dispatch({ type: "set-editing", editing: false });
     setSelected(null);
     syncUiState();
   };
@@ -526,8 +541,10 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
       } queued`;
 
   const instructions = uiState.editing
-    ? "Click or press Enter/Space to paint route cells in order. Start is first; goal is last."
-    : "Place or select towers to defend the exact painted route. Right-click or Delete to sell.";
+    ? "Tap adjacent cells from the entrance to the shield. Press Enter to paint with the keyboard."
+    : selectedTower
+    ? "Choose a target or upgrade your tower."
+    : `Tap the grass near the road to build a tower (${uiState.baseTowerCost} gold). Stop enemies before they reach the shield.`;
 
   const routeValid = uiState.route.length >= 2 && !uiState.routeError;
 
@@ -541,17 +558,21 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
       pauseHotkeys={["p"]}
       isFocused={isFocused}
     >
-      <div className="p-3 text-[color:var(--kali-text)]">
-        <div className="flex flex-wrap items-start gap-4">
-          <div className="flex min-w-0 grow basis-72 flex-col items-center gap-3">
-            <div className="relative w-full max-w-[420px]">
+      <div className={styles.game}>
+        <div ref={scroller} className={styles.scroller}>
+          {toast && (
+            <div className={styles.notification} role="status">
+              <span>{toast}</span>
+            </div>
+          )}
+          <div className={styles.stage}>
+            <div className={styles.field}>
               <canvas
                 width={420}
                 height={420}
                 ref={canvasRef}
-                className="h-auto w-full rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] shadow-inner focus:outline-none focus:ring-2 focus:ring-[color:var(--color-primary)]"
+                className={styles.map}
                 aria-label="Tower defense map canvas"
-                style={{ imageRendering: "pixelated" }}
                 onClick={handleCanvasClick}
                 onContextMenu={handleCanvasContext}
                 onMouseMove={handleCanvasMove}
@@ -567,58 +588,6 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                 }}
                 tabIndex={0}
               />
-              <div className="flex flex-col gap-1 pt-1 text-[0.7rem] sm:text-xs">
-                <div className="flex justify-between gap-2">
-                  <div
-                    className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 px-2 py-1 font-medium uppercase tracking-wide text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur"
-                    data-testid="tower-defense-wave"
-                  >
-                    <p className="text-[0.65rem] text-[color:var(--kali-text)] opacity-80 sm:text-xs">
-                      Wave {uiState.waveNumber}
-                    </p>
-                    <p className="font-normal normal-case text-[color:var(--kali-text)] opacity-90">
-                      {waveStatus}
-                    </p>
-                  </div>
-                  <div className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 px-2 py-1 text-right font-medium uppercase tracking-wide text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur">
-                    <p className="text-[0.65rem] text-[color:var(--kali-text)] opacity-80 sm:text-xs">
-                      Status
-                    </p>
-                    <p className="font-normal normal-case text-[color:var(--kali-text)] opacity-90">
-                      {modeLabel}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-end justify-between gap-2">
-                  <div className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 px-2 py-1 text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur">
-                    <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-80">
-                      Lives / Gold
-                    </p>
-                    <p className="text-[0.65rem] text-[color:var(--kali-text)] opacity-90 sm:text-xs">
-                      {uiState.lives} lives · {uiState.gold} gold
-                    </p>
-                  </div>
-                  {selectedTower && (
-                    <div className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 px-2 py-1 text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur">
-                      <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-80">
-                        Tower
-                      </p>
-                      <p className="text-[0.65rem] text-[color:var(--kali-text)] opacity-90 sm:text-xs">
-                        Range {selectedTower.range.toFixed(1)} · Damage {selectedTower.damage.toFixed(1)} · Lv {selectedTower.level}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-              {toast && (
-                <div
-                  className="absolute left-1/2 top-3 -translate-x-1/2 rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-wide text-[color:var(--kali-text)] shadow-kali-panel"
-                  role="status"
-                  aria-live="polite"
-                >
-                  {toast}
-                </div>
-              )}
               {showOverlay && (
                 <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/70 p-4 text-center text-[color:var(--kali-text)]">
                   <div className="w-full max-w-sm space-y-3 rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/95 p-4 shadow-kali-panel">
@@ -665,128 +634,142 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
                 </div>
               )}
             </div>
-            <p className="w-full max-w-[420px] text-center text-[0.65rem] text-[color:var(--kali-text)] opacity-80">
-              {instructions}
-            </p>
-            {uiState.routeError && (
-              <p className="w-full max-w-[420px] rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/80 px-2 py-1 text-center text-[0.65rem] text-kali-severity-high">
-                {uiState.routeError}
-              </p>
-            )}
-            <div className="flex w-full max-w-[420px] flex-wrap items-center justify-center gap-2 text-xs sm:text-sm">
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)] disabled:cursor-not-allowed disabled:opacity-40"
-                onClick={() => {
-                  engine.dispatch({
-                    type: "set-editing",
-                    editing: !uiState.editing,
-                  });
-                  syncUiState();
-                }}
-                disabled={inProgress}
-              >
-                {uiState.editing ? "Finish Editing" : "Edit Route"}
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-kali-severity-high px-3 py-1 font-semibold text-white transition enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-                onClick={startRun}
-                disabled={!routeValid || inProgress}
-              >
-                Start Waves
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                onClick={resetRun}
-              >
-                Reset Run
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                onClick={undoRoute}
-                disabled={inProgress || !uiState.pathCells.length}
-              >
-                Undo Route
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                disabled={inProgress}
-                onClick={clearRoute}
-              >
-                Clear Route
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                onClick={clearTowers}
-              >
-                Clear Towers
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                onClick={exportWaves}
-              >
-                Export Waves
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] px-3 py-1 font-medium text-[color:var(--kali-text)] transition hover:bg-[color:var(--kali-panel)]"
-                disabled={inProgress}
-                onClick={importWaves}
-              >
-                Import Waves
-              </button>
-            </div>
+            <section className={styles.hud} aria-label="Defense controls">
+              <div className={styles.status}>
+                <span>{modeLabel}</span>
+                <strong>{uiState.lives} lives · {uiState.gold} gold</strong>
+              </div>
+              <div className={styles.wave} data-testid="tower-defense-wave">
+                <strong>Wave {uiState.waveNumber}</strong>
+                <span>{waveStatus}</span>
+              </div>
+              <div className={styles.row}>
+                <button
+                  type="button"
+                  className={styles.primary}
+                  onClick={startRun}
+                  disabled={!routeValid || inProgress}
+                >
+                  Start Waves
+                </button>
+                <button type="button" onClick={resetRun}>Reset Run</button>
+              </div>
+              {uiState.routeError && <p className="text-amber-200">{uiState.routeError}</p>}
+              <p className="text-slate-300">{instructions}</p>
+              {selectedTower && selected !== null && !uiState.editing && (
+                <div className={styles.upgrades}>
+                  <strong>Tower · Lv {selectedTower.level}</strong>
+                  <span>Range {selectedTower.range.toFixed(1)} · Damage {selectedTower.damage.toFixed(1)}</span>
+                  <div className={styles.row}>
+                    <button
+                      type="button"
+                      onClick={() => upgrade("range")}
+                      disabled={uiState.gold < getUpgradeCost(selectedTower.level)}
+                    >
+                      Increase Range ({getUpgradeCost(selectedTower.level)}g)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => upgrade("damage")}
+                      disabled={uiState.gold < getUpgradeCost(selectedTower.level)}
+                    >
+                      Increase Damage ({getUpgradeCost(selectedTower.level)}g)
+                    </button>
+                  </div>
+                  <span>Targeting · T to cycle</span>
+                  <div className={styles.row}>
+                    {TARGETING_MODES.map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={selectedTower.targeting === mode}
+                        onClick={() => {
+                          if (selectedRef.current === null) return;
+                          engine.dispatch({
+                            type: "set-tower-targeting",
+                            index: selectedRef.current,
+                            targeting: mode,
+                          });
+                          syncUiState();
+                        }}
+                      >
+                        {TARGETING_LABELS[mode]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className={styles.row}>
+                    <button type="button" onClick={() => sellTower(selected)} title="Right-click or Delete to sell">
+                      Sell for {getTowerSellValue(selectedTower)}g
+                    </button>
+                    <button type="button" onClick={() => setSelected(null)}>Done</button>
+                  </div>
+                </div>
+              )}
+              <div className={styles.row}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    engine.dispatch({ type: "set-editing", editing: !uiState.editing });
+                    setSelected(null);
+                    syncUiState();
+                  }}
+                  disabled={inProgress}
+                >
+                  {uiState.editing ? "Finish Editing" : "Edit Route"}
+                </button>
+                <button type="button" onClick={showDesigner}>Wave Designer</button>
+              </div>
+              {uiState.editing && (
+                <div className={styles.row}>
+                  <button type="button" onClick={undoRoute} disabled={inProgress || !uiState.pathCells.length}>
+                    Undo Route
+                  </button>
+                  <button type="button" onClick={clearRoute} disabled={inProgress}>Clear Route</button>
+                </div>
+              )}
+              <label htmlFor="preset-select" className="text-slate-200">Preset</label>
+              <div className={styles.row}>
+                <select
+                  id="preset-select"
+                  ref={presetSelectRef}
+                  value={QUICK_PLAY_PRESETS[selectedPresetIndex]?.id}
+                  onChange={(e) => {
+                    const index = QUICK_PLAY_PRESETS.findIndex(
+                      (preset) => preset.id === e.target.value,
+                    );
+                    if (index >= 0) setSelectedPresetIndex(index);
+                  }}
+                  disabled={inProgress}
+                >
+                  {QUICK_PLAY_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.name}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" onClick={() => applyPreset(selectedPresetIndex)} disabled={inProgress}>
+                  Apply Preset
+                </button>
+              </div>
+              <p className="text-xs text-slate-300">{QUICK_PLAY_PRESETS[selectedPresetIndex]?.summary}</p>
+            </section>
           </div>
-          <aside className="w-full rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/90 p-3 text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur min-w-0 grow basis-64">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-90">
-              Quick Play
-            </h2>
-            <p className="mt-1 text-[0.7rem] text-[color:var(--kali-text)] opacity-80">
-              Pick a preset route and wave mix, then start immediately.
-            </p>
-            <label
-              className="mt-3 block text-[0.65rem] font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-70"
-              htmlFor="preset-select"
-            >
-              Preset
-            </label>
-            <select
-              id="preset-select"
-              ref={presetSelectRef}
-              value={QUICK_PLAY_PRESETS[selectedPresetIndex]?.id}
-              onChange={(e) => {
-                const index = QUICK_PLAY_PRESETS.findIndex(
-                  (preset) => preset.id === e.target.value,
-                );
-                if (index >= 0) setSelectedPresetIndex(index);
-              }}
-              className="mt-2 w-full rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] px-2 py-2 text-xs text-[color:var(--kali-text)]"
-            >
-              {QUICK_PLAY_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
-                </option>
-              ))}
-            </select>
-            <p className="mt-2 text-[0.65rem] text-[color:var(--kali-text)] opacity-70">
-              {QUICK_PLAY_PRESETS[selectedPresetIndex]?.summary}
-            </p>
-            <button
-              type="button"
-              className="mt-3 w-full rounded-md border border-[color:var(--kali-border)] bg-kali-control px-3 py-2 text-xs font-semibold uppercase tracking-wide text-black transition hover:brightness-110"
-              onClick={() => applyPreset(selectedPresetIndex)}
-            >
-              Apply Preset
-            </button>
-            <h2 className="mt-5 text-sm font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-90">
-              Wave Designer
-            </h2>
+          <section ref={editor} tabIndex={-1} className={styles.designer} aria-label="Wave editor">
+            <div className={styles.row}>
+              <h2 className="grow font-semibold">Wave Designer</h2>
+              <button type="button" onClick={showMap}>Back to map</button>
+            </div>
+            <div className={styles.row}>
+              {!uiState.editing && (
+                <>
+                  <button type="button" onClick={undoRoute} disabled={inProgress || !uiState.pathCells.length}>
+                    Undo Route
+                  </button>
+                  <button type="button" onClick={() => { clearRoute(); showMap(); }} disabled={inProgress}>Clear Route</button>
+                </>
+              )}
+              <button type="button" onClick={clearTowers}>Clear Towers</button>
+            </div>
             <p className="mt-1 text-[0.7rem] text-[color:var(--kali-text)] opacity-80">
               Queue enemy types for each wave. Empty waves advance automatically, and spawn pacing is adjustable below.
             </p>
@@ -862,70 +845,14 @@ const TowerDefense = ({ windowMeta }: TowerDefenseProps = {}) => {
               value={waveJson}
               onChange={(e) => setWaveJson(e.target.value)}
             />
-            {selectedTower && (
-              <div className="mt-4 rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)]/80 p-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-90">
-                  Tower Upgrades
-                </h3>
-                <div className="mt-2 flex flex-col items-center gap-2">
-                  <RangeUpgradeTree tower={selectedTower} />
-                  <div className="w-full text-[0.65rem]">
-                    <p className="text-center text-[0.6rem] font-semibold uppercase tracking-wide text-[color:var(--kali-text)] opacity-75">
-                      Targeting (T to cycle)
-                    </p>
-                    <div className="mt-1 flex flex-wrap justify-center gap-1">
-                      {TARGETING_MODES.map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          className={`rounded border px-2 py-1 font-semibold uppercase tracking-wide transition ${
-                            selectedTower.targeting === mode
-                              ? "border-[color:var(--color-primary)] bg-[color:color-mix(in_srgb,var(--color-primary)_25%,var(--kali-panel))] text-[color:var(--color-primary)]"
-                              : "border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] text-[color:var(--kali-text)] hover:bg-[color:var(--kali-panel)]"
-                          }`}
-                          aria-pressed={selectedTower.targeting === mode}
-                          onClick={() => {
-                            if (selectedRef.current === null) return;
-                            engine.dispatch({
-                              type: "set-tower-targeting",
-                              index: selectedRef.current,
-                              targeting: mode,
-                            });
-                            syncUiState();
-                          }}
-                        >
-                          {TARGETING_LABELS[mode]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex w-full flex-wrap justify-center gap-2 text-[0.65rem]">
-                    <button
-                      type="button"
-                      className="rounded-md border border-[color:var(--kali-border)] bg-kali-control px-3 py-1 font-medium text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={() => upgrade("range")}
-                      disabled={uiState.gold < getUpgradeCost(selectedTower.level)}
-                    >
-                      Increase Range ({getUpgradeCost(selectedTower.level)}g)
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-md border border-[color:var(--kali-border)] bg-kali-control px-3 py-1 font-medium text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={() => upgrade("damage")}
-                      disabled={uiState.gold < getUpgradeCost(selectedTower.level)}
-                    >
-                      Increase Damage ({getUpgradeCost(selectedTower.level)}g)
-                    </button>
-                  </div>
-                  <p className="text-[0.6rem] text-[color:var(--kali-text)] opacity-70">
-                    Sell value: {getTowerSellValue(selectedTower)}g (Right-click/Delete)
-                  </p>
-                </div>
-              </div>
-            )}
-          </aside>
+            <div className={styles.row}>
+              <button type="button" onClick={exportWaves}>Export Waves</button>
+              <button type="button" disabled={inProgress} onClick={importWaves}>Import Waves</button>
+            </div>
+            {selectedTower && <RangeUpgradeTree tower={selectedTower} />}
+            {!uiState.editing && <DpsCharts towers={uiState.towers} />}
+          </section>
         </div>
-        {!uiState.editing && <DpsCharts towers={uiState.towers} />}
       </div>
     </GameLayout>
   );

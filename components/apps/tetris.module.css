@@ -1,0 +1,124 @@
+.shell {
+  position: relative;
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  color: #f2f8ff;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 14% 0%, #163454, #0b1224 56%, #161730);
+}
+.container { overflow: auto; width: 100%; height: 100%; }
+.layout {
+  display: grid;
+  max-width: 830px;
+  margin: auto;
+  min-height: 100%;
+  padding: 10px;
+  align-content: safe center;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(258px, 49%);
+  grid-template-areas: 'play queue' 'play stats' 'play pad' 'play actions' 'play hints';
+  gap: 8px 14px;
+}
+.play { grid-area: play; align-self: start; }
+.board {
+  position: relative;
+  margin: auto;
+  width: min(100%, max(136px, 50cqh - 25px), 320px);
+  aspect-ratio: 1 / 2;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px #39849b80, 0 0 0 6px #17263b, 0 0 28px #15355888;
+  outline: none;
+  overflow: hidden;
+}
+.board:focus-visible { box-shadow: 0 0 0 2px #5eead4, 0 0 20px #38bdf82b; }
+.board [role="dialog"] { overflow: auto; align-items: safe center; padding: 5px; }
+.board [role="dialog"] > div { padding: 8px; }
+.board [role="dialog"] button { padding: 5px; }
+.mode {
+  display: flex;
+  justify-content: space-evenly;
+  margin-top: 7px;
+  font-size: 12px;
+  gap: 6px;
+  color: #cbd5e1;
+}
+.queue { grid-area: queue; display: grid; grid-template-columns: 1fr 3fr; gap: 10px; }
+.queue p, .stats dt {
+  font-size: 11px;
+  color: #b9cadf;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border: 1px solid #32445c;
+  border-radius: 8px;
+  background: #070f20a6;
+}
+.previewCell {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  box-shadow: inset 1px 1px #ffffff60, inset -1px -1px #04133566;
+  border-radius: 2px;
+}
+.stats {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.stats > div { border-radius: 6px; background: #17273fcc; padding: 3px 8px; }
+.stats dd { font-weight: 600; font-size: 16px; line-height: 1.2; }
+.stats > div:first-child dd { color: #73eadf; }
+.pad {
+  grid-area: pad;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  font-size: 20px;
+}
+.pad button, .operations button {
+  background: #233650;
+  border: 1px solid #39506c;
+  border-radius: 8px;
+  min-height: 36px;
+  font-weight: 600;
+  padding: 3px;
+  touch-action: manipulation;
+}
+.pad button:enabled:hover, .operations button:enabled:hover { background: #315273; }
+.pad button:enabled:active { transform: translateY(2px); }
+.pad button:nth-child(5), .pad button:nth-child(6) { font-size: 14px; }
+.pad button:nth-child(6), .pad button:nth-child(6):hover { background: #70eadb; color: #081f30; }
+.actions { grid-area: actions; }
+.operations { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.operations button { min-height: 32px; font-size: 13px; line-height: 1.15; }
+.operations button[aria-pressed="true"] { color: #91d9fe; border-color: #65c6ec; }
+.operations button:last-child { grid-column: span 2; }
+.hints { grid-area: hints; font-size: 13px; color: #c1d6ed; }
+.hints summary { cursor: pointer; text-align: center; }
+@container (max-width: 490px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 116px;
+    grid-template-areas: 'play queue' 'play stats' 'pad pad' 'actions actions' 'hints hints';
+    grid-template-rows: max-content 1fr auto auto auto;
+    gap: 6px 10px;
+  }
+  .board { width: min(100%, max(136px, 50cqh - 92px)); }
+  .queue { grid-template-columns: 1fr; gap: 4px; }
+  .previews { grid-template-columns: 1fr; }
+  .preview { height: 36px; }
+  .stats { grid-template-columns: 1fr 1fr; align-self: start; }
+  .stats > div { padding: 4px; }
+  .stats dt { font-size: 10px; letter-spacing: 0; }
+  .stats dd { font-size: 13px; overflow-wrap: anywhere; }
+  .pad button { min-height: 44px; }
+  .mode { font-size: 11px; flex-wrap: wrap; }
+}
