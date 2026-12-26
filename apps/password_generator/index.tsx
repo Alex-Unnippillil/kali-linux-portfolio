@@ -38,6 +38,8 @@ const MAX_LENGTH = 64;
 const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) => {
   void getDailySeed;
   const [length, setLength] = useState(12);
+  const [manualLength, setManualLength] = useState('12');
+  const validLength = /^\d+$/.test(manualLength) && Number(manualLength) >= MIN_LENGTH && Number(manualLength) <= MAX_LENGTH;
   const [useLower, setUseLower] = useState(true);
   const [useUpper, setUseUpper] = useState(true);
   const [useNumbers, setUseNumbers] = useState(true);
@@ -73,6 +75,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
     clearOutput();
     const { config } = preset;
     setLength(config.length);
+    setManualLength(String(config.length));
     setUseLower(config.useLower);
     setUseUpper(config.useUpper);
     setUseNumbers(config.useNumbers);
@@ -87,7 +90,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
     if (useNumbers) chars += NUMS;
     if (useSymbols) chars += SYMBOLS;
     clearOutput();
-    if (!chars) return;
+    if (!chars || !validLength) return;
     try {
       // Reject the incomplete final group of byte values to keep all pool
       // characters equally likely, including for non-power-of-two pool sizes.
@@ -126,7 +129,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
     (useNumbers ? NUMS.length : 0) +
     (useSymbols ? SYMBOLS.length : 0);
 
-  const entropy = poolSize ? length * Math.log2(poolSize) : 0;
+  const entropy = poolSize && validLength ? length * Math.log2(poolSize) : 0;
 
   const strengthInfo = () => {
     if (!entropy)
@@ -161,9 +164,9 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
   const { label, barClass, badgeClass } = strengthInfo();
   const width = `${entropy ? Math.min(entropy, 128) / 128 * 100 : 0}%`;
 
-  const handleLengthChange = (value: number) => {
-    const clamped = Math.min(MAX_LENGTH, Math.max(MIN_LENGTH, Number.isNaN(value) ? MIN_LENGTH : value));
-    setLength(clamped);
+  const handleLengthChange = (value: string) => {
+    setManualLength(value);
+    if (/^\d+$/.test(value) && Number(value) >= MIN_LENGTH && Number(value) <= MAX_LENGTH) setLength(Number(value));
     clearPresetSelection();
   };
 
@@ -177,11 +180,11 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
   const lengthLabelId = 'password-length-label';
 
   return (
-    <div className="flex h-full w-full flex-col space-y-5 overflow-auto bg-[var(--kali-panel)] p-4 text-white">
+    <div className="flex h-full w-full flex-col space-y-4 overflow-auto bg-[var(--kali-panel)] p-4 text-white">
       <div className="space-y-3">
         <div className="flex items-center justify-between text-xs uppercase tracking-wide text-gray-400">
           <span id={lengthLabelId}>Password length</span>
-          <span className="font-mono text-lg text-white">{length}</span>
+          <span className="font-mono text-lg text-sky-200">{validLength ? length : '–'}</span>
         </div>
         <input
           id="password-length-slider"
@@ -189,7 +192,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
           min={MIN_LENGTH}
           max={MAX_LENGTH}
           value={length}
-          onChange={(e) => handleLengthChange(parseInt(e.target.value, 10))}
+          onChange={(e) => handleLengthChange(e.target.value)}
           className="w-full rounded-full bg-[color:var(--kali-control-surface)] accent-[color:var(--kali-control)]"
           aria-labelledby={lengthLabelId}
         />
@@ -202,12 +205,15 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
             type="number"
             min={MIN_LENGTH}
             max={MAX_LENGTH}
-            value={length}
-            onChange={(e) => handleLengthChange(parseInt(e.target.value, 10))}
+            value={manualLength}
+            aria-invalid={!validLength}
+            onChange={(e) => handleLengthChange(e.target.value)}
             className="w-20 rounded border border-[color:var(--kali-border)] bg-[color:var(--kali-control-surface)] px-2 py-1 text-white focus:border-[color:var(--kali-control)] focus:outline-none focus:ring-2 focus:ring-[color:var(--kali-control)]"
             aria-labelledby="manual-length-label"
           />
+          <span className="text-xs text-slate-300">4–64</span>
         </div>
+        {!validLength && <p role="alert" className="text-sm text-amber-200">Enter a whole number from 4 to 64.</p>}
       </div>
       <div className="flex flex-wrap gap-3">
         {PRESETS.map((preset) => {
@@ -215,6 +221,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
           return (
             <button
               key={preset.label}
+              aria-pressed={isActive}
               type="button"
               onClick={() => applyPreset(preset.label)}
               className={`rounded-full border px-4 py-2 text-sm font-semibold uppercase tracking-wide transition focus-visible:ring-2 focus-visible:ring-[color:var(--kali-control)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-panel)] ${
@@ -286,11 +293,15 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
           <span>Symbols</span>
         </label>
       </div>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-slate-950/50 p-2">
         <input
           data-testid="password-display"
           type="text"
           readOnly
+          placeholder="Generate a password"
+          autoComplete="off"
+          onFocus={(event) => event.currentTarget.select()}
+          style={{ minWidth: 0, flexBasis: '12rem' }}
           value={password}
           className="flex-1 rounded border border-[color:var(--kali-border)] bg-[color:var(--kali-control-surface)] px-3 py-2 font-mono text-lg leading-[1.2] text-green-100 placeholder:text-gray-500 focus:border-[color:var(--kali-control)] focus:outline-none focus:ring-2 focus:ring-[color:var(--kali-control)]"
           aria-label="Generated password"
@@ -335,7 +346,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
         <button
           type="button"
           onClick={generatePassword}
-          disabled={!poolSize}
+          disabled={!poolSize || !validLength}
           className="w-full rounded bg-[color:var(--color-success)] px-4 py-2 text-sm font-semibold uppercase tracking-wide text-[color:var(--color-inverse)] shadow-[0_18px_35px_-22px_color-mix(in_srgb,var(--color-success)_75%,transparent)] transition hover:bg-[color:color-mix(in_srgb,var(--color-success)_88%,black)] focus-visible:ring-2 focus-visible:ring-[color:var(--color-success)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-panel)]"
         >
           Generate

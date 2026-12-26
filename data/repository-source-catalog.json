@@ -241,6 +241,7 @@
     "__tests__/qrPageCamera.test.tsx",
     "__tests__/qrStorage.test.ts",
     "__tests__/qr_tool.test.tsx",
+    "__tests__/quickUtilities.test.tsx",
     "__tests__/quote.api.test.ts",
     "__tests__/radare2.test.js",
     "__tests__/radare2/patchUtils.test.js",

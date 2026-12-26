@@ -5,6 +5,10 @@ function formatTime(seconds: number) {
   return [Math.floor(seconds / 60), seconds % 60].map((value) => String(value).padStart(2, '0')).join(':');
 }
 
+function formatSplit(ms: number) {
+  return formatTime(Math.floor(ms / 1000)) + '.' + String(Math.floor(ms / 10) % 100).padStart(2, '0');
+}
+
 // Schedule display changes at whole-second boundaries. The stored duration
 // stays in milliseconds for accurate pause/resume, even after a throttled tab.
 function useClock(duration: number | null) {
@@ -53,7 +57,7 @@ function useClock(duration: number | null) {
       setStarted(null);
       setElapsed(0);
     },
-    lap: () => Math.floor((started === null ? elapsed : Math.max(0, Date.now() - started)) / 1000),
+    lap: () => started === null ? elapsed : Math.max(0, Date.now() - started),
     paused: !running && elapsed > 0 && (duration === null || elapsed < duration),
   };
 }
@@ -65,7 +69,8 @@ export default function TimerStopwatch() {
   const [laps, setLaps] = useState<number[]>([]);
   const valid = /^\d{1,4}$/.test(minutes) && /^\d{1,2}$/.test(seconds) && Number(seconds) < 60
     && Number(minutes) + Number(seconds) > 0;
-  const timer = useClock(valid ? (Number(minutes) * 60 + Number(seconds)) * 1000 : 0);
+  const duration = valid ? Number(minutes) * 60 + Number(seconds) : 0;
+  const timer = useClock(duration * 1000);
   const watch = useClock(null);
 
   useEffect(() => {
@@ -102,9 +107,9 @@ export default function TimerStopwatch() {
     'bg-kali-accent text-kali-dark shadow-lg shadow-[0_8px_24px_rgba(15,118,110,0.25)]';
 
   const panelWrapperStyles =
-    'flex flex-col gap-6 rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_65%,transparent_35%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_92%,transparent_8%)] p-6 shadow-inner backdrop-blur-sm';
+    'flex flex-col gap-4 rounded-2xl border border-[color:color-mix(in_srgb,var(--kali-panel-border)_65%,transparent_35%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_92%,transparent_8%)] p-4 shadow-inner backdrop-blur-sm';
   const inputWrapperStyles =
-    'flex flex-wrap items-end justify-center gap-4 text-slate-200 sm:justify-start';
+    'flex flex-wrap items-end justify-center gap-3 text-slate-200';
   const inputLabelStyles =
     'flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400';
   const inputStyles =
@@ -121,7 +126,7 @@ export default function TimerStopwatch() {
 
   return (
     <div
-      className="mx-auto flex h-full max-w-xl flex-col gap-4 overflow-auto bg-slate-950 p-3 text-slate-100 [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50"
+      className="flex h-full flex-col gap-3 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-lg overflow-auto bg-slate-950 p-3 text-slate-100 [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50"
       style={terminalThemeVars}
     >
       <div
@@ -166,6 +171,7 @@ export default function TimerStopwatch() {
         </button>
       </div>
 
+      {timer.finished && <p role="status" className="rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3 text-center font-semibold text-emerald-200">Time is up!</p>}
       <div
         id="timerControls"
         role="tabpanel"
@@ -174,6 +180,14 @@ export default function TimerStopwatch() {
         aria-labelledby="modeTimer"
         style={{ display: mode === 'timer' ? 'flex' : 'none' }}
       >
+        <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Quick timers">
+          {[1, 5, 10, 25].map(value => (
+            <button key={value} type="button" disabled={timer.running} className={secondaryActionButton}
+              onClick={() => { timer.reset(); setMinutes(String(value)); setSeconds('0'); }}>
+              {value} min
+            </button>
+          ))}
+        </div>
         <div className={inputWrapperStyles}>
           <label className={inputLabelStyles} htmlFor="minutes">
             Minutes
@@ -219,9 +233,11 @@ export default function TimerStopwatch() {
           {valid ? formatTime(timer.seconds) : '--:--'}
         </div>
         {!valid && <p role="alert">Enter 0–9999 minutes and 0–59 seconds, at least one second in total.</p>}
-        {timer.finished && <p role="status">Time is up!</p>}
+        {valid && <div className="h-1.5 overflow-hidden rounded-full bg-slate-700" aria-hidden="true">
+          <div className="h-full bg-sky-300 motion-safe:transition-[width]" style={{ width: (100 * timer.seconds / duration) + '%' }} />
+        </div>}
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap justify-center gap-2">
           <button id="startTimer" type="button" className={primaryActionButton} disabled={!valid || timer.running} onClick={timer.start}>
             {timer.paused ? 'Resume' : 'Start'}
           </button>
@@ -250,7 +266,7 @@ export default function TimerStopwatch() {
           {formatTime(watch.seconds)}
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap justify-center gap-2">
           <button id="startWatch" type="button" className={primaryActionButton} disabled={watch.running} onClick={watch.start}>
             {watch.paused ? 'Resume' : 'Start'}
           </button>
@@ -270,9 +286,14 @@ export default function TimerStopwatch() {
 
         <ul
           id="laps"
-          className="mt-6 max-h-48 space-y-2 overflow-y-auto pr-1 text-sm text-[color:var(--kali-terminal)] [&>li]:rounded-xl [&>li]:border [&>li]:border-[color:color-mix(in_srgb,var(--kali-panel-border)_55%,transparent_45%)] [&>li]:bg-[color:color-mix(in_srgb,var(--kali-panel)_86%,transparent_14%)] [&>li]:px-4 [&>li]:py-2 [&>li]:font-mono"
+          className="max-h-48 space-y-2 overflow-y-auto pr-1 text-sm text-[color:var(--kali-terminal)] [&>li]:rounded-xl [&>li]:border [&>li]:border-[color:color-mix(in_srgb,var(--kali-panel-border)_55%,transparent_45%)] [&>li]:bg-[color:color-mix(in_srgb,var(--kali-panel)_86%,transparent_14%)] [&>li]:px-4 [&>li]:py-2 [&>li]:font-mono"
         >
-          {laps.map((time, i) => <li key={i}>Lap {i + 1}: {formatTime(time)}</li>)}
+          {laps.map((time, i) => (
+            <li key={i} className="flex flex-wrap justify-between gap-2">
+              <span>Lap {i + 1}: {formatTime(Math.floor(time / 1000))}</span>
+              <span className="text-sky-200">+{formatSplit(time - (laps[i - 1] ?? 0))}</span>
+            </li>
+          )).reverse()}
         </ul>
       </div>
     </div>
