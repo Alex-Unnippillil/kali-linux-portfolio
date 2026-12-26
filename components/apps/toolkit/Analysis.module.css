@@ -1,0 +1,97 @@
+.pair, .capacity, .hours button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.pair > *, .capacity > * { min-width: 0; max-width: 100%; }
+.capacity { gap: 16px; justify-content: flex-start; padding: 6px 0; }
+.ring {
+  display: grid;
+  place-items: center;
+  width: clamp(85px, 13cqw, 136px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 6px 22px #0010254d;
+}
+.ring > span {
+  display: grid;
+  place-content: center;
+  width: 80%;
+  height: 80%;
+  border-radius: 50%;
+  background: #0e233d;
+  text-align: center;
+  font-weight: 650;
+  font-size: 1.1em;
+}
+.ring small, .result small { color: var(--muted); font-weight: 400; }
+.rows { display: grid; gap: 9px; }
+.row { display: grid; min-width: 0; gap: 5px; font-size: .94em; }
+.track {
+  display: block;
+  flex-basis: 100%;
+  border-radius: 8px;
+  height: 7px;
+  overflow: hidden;
+  background-color: #040e1e;
+  box-shadow: inset 0 0 0 1px #95ceff22;
+}
+.track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #3989ff, var(--accent));
+}
+.track > .warning { background: linear-gradient(90deg, #ec9572, #ffe092); }
+.hours, .counts {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.hours button { padding: 8px; gap: 5px; font-size: .93em; }
+.schedule {
+  max-height: 184px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 7px;
+  font-size: .94em;
+  scrollbar-width: thin;
+}
+.schedule:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.schedule li { padding-block: 8px; border-top: 1px solid var(--line); }
+.schedule time { white-space: nowrap; }
+.result { display: grid; gap: 2px; }
+.result + div button { font-size: .86em; min-height: 34px; }
+.result + div span:empty { display: none; }
+.date[role="status"] { font-size: 1.23em; color: var(--accent); font-weight: 600; }
+@container (max-width: 760px) {
+  .hours { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 370px) {
+  .capacity { gap: 10px; }
+  .counts { grid-template-columns: 1fr; }
+}
+
+.lineErrors {
+  list-style: none;
+  margin: 0;
+  padding: 3px;
+  display: grid;
+  gap: 6px;
+  max-height: 164px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lineErrors button {
+  width: 100%;
+  text-align: left;
+  padding-inline: 10px;
+  font-size: .92em;
+}
+
+@media (pointer: coarse) {
+  .lineErrors button { min-height: 44px; }
+}

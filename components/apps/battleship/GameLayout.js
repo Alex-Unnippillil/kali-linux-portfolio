@@ -118,17 +118,17 @@ const GameLayout = ({
                 <option value="hard">Hard — Monte Carlo AI</option>
               </select>
             </label>
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
+            <div className="flex flex-wrap content-center items-stretch gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
               <button
                 type="button"
-                className="flex-1 rounded-lg bg-gradient-to-br from-cyan-500/90 to-blue-600/90 px-3 py-2 text-sm font-semibold uppercase tracking-wide shadow-lg transition hover:from-cyan-400 hover:to-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                className="min-h-11 flex-[1_0_7rem] rounded-lg bg-gradient-to-br from-cyan-500/90 to-blue-600/90 px-3 py-2 text-sm font-semibold uppercase tracking-wide shadow-lg transition hover:from-cyan-400 hover:to-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                 onClick={onRestart}
               >
                 Reset Grid
               </button>
               <button
                 type="button"
-                className="flex-1 rounded-lg border border-cyan-400/60 bg-slate-950/70 px-3 py-2 text-sm font-semibold uppercase tracking-wide text-cyan-200 transition hover:bg-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                className="min-h-11 flex-[1_0_7rem] rounded-lg border border-cyan-400/60 bg-slate-950/70 px-3 py-2 text-sm font-semibold uppercase tracking-wide text-cyan-200 transition hover:bg-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                 onClick={() => onToggleGuessHeat(!showGuessHeat)}
                 disabled={mode !== 'ai'}
               >

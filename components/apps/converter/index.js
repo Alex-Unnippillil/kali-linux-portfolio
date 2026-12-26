@@ -100,9 +100,16 @@ const Converter = () => {
             ref={(node) => {
               tabRefs.current[t.id] = node;
             }}
-            className={`min-h-10 flex-1 px-3 py-2 rounded-lg font-semibold transition-colors ${activeTab?.id === t.id ? 'bg-sky-300 text-slate-950' : 'bg-gray-700 hover:bg-gray-600'}`}
+            className={`min-h-11 min-w-max flex-auto px-3 py-2 rounded-lg font-semibold transition-colors ${activeTab?.id === t.id ? 'bg-sky-300 text-slate-950' : 'bg-gray-700 hover:bg-gray-600'}`}
             onClick={() => setTab(t.id)}
             onKeyDown={(event) => {
+              if (event.key === 'Home' || event.key === 'End') {
+                event.preventDefault();
+                const target = event.key === 'Home' ? visibleTabs[0] : visibleTabs[visibleTabs.length - 1];
+                setTab(target.id);
+                tabRefs.current[target.id]?.focus();
+                return;
+              }
               if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
                 event.preventDefault();
                 focusTabByOffset(t.id, 1);
