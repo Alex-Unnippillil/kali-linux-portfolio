@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import EmbedFrame from "../components/EmbedFrame";
+import SpotifyPage from "../apps/spotify";
 const src = "https://www.youtube-nocookie.com/embed/shared00001?playsinline=1";
 const watch = "https://www.youtube.com/watch?v=shared00001";
 test("the main YouTube embed loads eagerly without an overlay covering its controls", () => {
@@ -51,4 +52,20 @@ test("other embedded apps keep their existing external-link control by default",
     "href",
     src,
   );
+});
+
+test("standalone Spotify can recover even when an error document fires load", () => {
+  render(<SpotifyPage />);
+  const title = "Spotify playlist embed";
+  const first = screen.getByTitle(title);
+  fireEvent.load(first);
+  expect(screen.getByRole("link", { name: "Open on Spotify" })).toHaveAttribute(
+    "href",
+    "https://open.spotify.com/playlist/37i9dQZEVXcCKlDWFOXnz9",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry player" }));
+  const replacement = screen.getByTitle(title);
+  expect(first).not.toBeInTheDocument();
+  expect(replacement).toHaveAttribute("src", first.getAttribute("src"));
+  expect(replacement).toHaveAttribute("sandbox", first.getAttribute("sandbox"));
 });

@@ -18,17 +18,28 @@ test('Firefox navigates offline bookmarks without changing desktop history', asy
   expect(page.url()).toBe(url);
 });
 
-test('Spotify retries the mocked player in place', async ({ page }) => {
-  let requests = 0;
-  await page.route('https://open.spotify.com/**', route =>
-    route.fulfill({ contentType: 'text/html', body: '<p>Mock player ' + (++requests) + '</p>' }));
-  const app = await open(page, 'spotify');
-  const frame = app.getByTitle('Spotify playlist embed').contentFrame();
-  await expect(frame.getByText('Mock player 1')).toBeVisible();
-  await app.getByRole('button', { name: 'Retry player' }).click();
-  await expect(frame.getByText('Mock player 2')).toBeVisible();
-  await expect(app.getByRole('link', { name: 'Open on Spotify' })).toHaveAttribute('href', /^https:\/\/open.spotify.com\/playlist\//);
-});
+for (const path of ['/?app=spotify', '/apps/spotify']) {
+  test('Spotify retries the mocked player in place on ' + path, async ({ page }) => {
+    let requests = 0;
+    await page.route('https://open.spotify.com/**', route =>
+      route.fulfill({ contentType: 'text/html', body: '<p>Mock player ' + (++requests) + '</p>' }));
+    await page.goto(path);
+    const app = page.locator(path === '/apps/spotify' ? '#application-content' : '#spotify');
+    const frame = app.getByTitle('Spotify playlist embed').contentFrame();
+    await expect(frame.getByText('Mock player 1')).toBeVisible();
+    const retry = app.getByRole('button', { name: 'Retry player' });
+    const link = app.getByRole('link', { name: 'Open on Spotify' });
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await expect(retry).toBeInViewport({ ratio: 0.99 });
+      await expect(link).toBeInViewport({ ratio: 0.99 });
+    }
+    await retry.click();
+    await expect(frame.getByText('Mock player 2')).toBeVisible();
+    await expect(link).toHaveAttribute('href', /^https:\/\/open.spotify.com\/playlist\//);
+    expect(requests).toBe(2);
+  });
+}
 
 test('About navigation survives rejected writes and returns focus to the menu', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
