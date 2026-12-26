@@ -211,3 +211,35 @@
   .sticky-notes-app #notes { display: flex; flex-direction: column; gap: 12px; height: auto; min-height: 0; }
   .sticky-notes-app .note { position: relative; left: auto !important; top: auto !important; width: 100% !important; height: auto !important; resize: none; }
 }
+
+.sticky-notes-app #notes {
+  background-image: radial-gradient(circle, rgb(125 211 252 / 17%) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.sticky-notes-app #notes:empty::before {
+  content: "Your notes will appear here";
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  padding: 2rem 1rem;
+  width: min(70%, 11rem);
+  text-align: center;
+  border: 1px dashed rgb(125 211 252 / 50%);
+  border-radius: 12px;
+  color: #bae6fd;
+  background: #0c1e31;
+}
+
+.sticky-notes-app .note:focus-within {
+  z-index: 1;
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-notes-app .note, .sticky-notes-app #add-note {
+    transition: none;
+  }
+}

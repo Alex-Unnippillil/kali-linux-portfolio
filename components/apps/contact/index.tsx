@@ -109,6 +109,11 @@ const ContactApp: React.FC = () => {
   const [fallback, setFallback] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [messageError, setMessageError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
+  const copy = async (text: string, label: string) => {
+    const ok = await copyToClipboard(text);
+    setCopyStatus(ok ? label + ' copied.' : 'Clipboard unavailable. Select the text and copy it manually.');
+  };
 
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true' || (!DEMO_MODE && !process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY)) {
@@ -223,35 +228,44 @@ const ContactApp: React.FC = () => {
   };
 
   return (
-    <div className="min-h-full min-w-0 bg-gray-900 text-white p-4 sm:p-6">
-      <h1 className="mb-6 text-2xl">Contact</h1>
+    <div className="h-full min-w-0 overflow-auto bg-slate-950 text-white p-4">
+      <div className="mx-auto max-w-xl">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-3">
+        <h1 className="text-xl font-semibold">Contact</h1>
+        <a href={`mailto:${EMAIL}`} className="inline-flex items-center gap-2 rounded-lg border border-sky-400/40 px-3 py-2 text-sm text-sky-200 hover:bg-sky-950">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <rect x="2" y="4" width="20" height="16" rx="3" /><path d="m3 6 9 7 9-7" />
+          </svg>
+          Email Alex
+        </a>
+      </header>
       {banner && (
         <div
-          className={`mb-6 rounded p-3 text-sm ${
+          role={banner.type === 'success' ? 'status' : 'alert'}
+          className={`mb-4 rounded p-3 text-sm ${
             banner.type === 'success' ? 'bg-green-600' : 'bg-red-600'
           }`}
         >
           {banner.message}
         </div>
       )}
-      <p className="mb-4 text-sm">
-        <a href={`mailto:${EMAIL}`} className="inline-flex min-h-[44px] items-center underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Email Alex</a>
-        <span className="ml-2 text-gray-300">or use the form below.</span>
-      </p>
       {fallback && (
-        <p className="mb-6 text-sm">
-          Direct submission is unavailable. You can{' '}
+        <div className="mb-5 rounded-lg border border-sky-300/20 bg-sky-950/60 p-3 text-sm">
+          <p>Direct submission is unavailable. Compose your message here and send it in your email app.</p>
+          <p className="mt-1 select-text break-all font-medium text-sky-100">{EMAIL}</p>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-sky-200 [&_button]:py-1.5">
           <button
             type="button"
-            onClick={() => copyToClipboard(EMAIL)}
+            onClick={() => void copy(EMAIL, 'Address')}
             className="underline mr-2"
           >
             Copy address
           </button>
           <button
             type="button"
-            onClick={() => copyToClipboard(message)}
-            className="underline mr-2"
+            disabled={!message}
+            onClick={() => void copy(message, 'Message')}
+            className="underline disabled:opacity-50"
           >
             Copy message
           </button>
@@ -262,14 +276,18 @@ const ContactApp: React.FC = () => {
           >
             Open email app
           </button>
-        </p>
+          </div>
+          {copyStatus && <p role="status" className="mt-1 text-slate-100">{copyStatus}</p>}
+        </div>
       )}
       {draftWarning && <p role="status">Draft storage unavailable. Copy your message before closing.</p>}
-      <form onSubmit={handleSubmit} className="space-y-6 max-w-md">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div className="relative">
           <input
             disabled={!ready || submitting}
             id="contact-name"
+            autoComplete="name"
+            maxLength={100}
             aria-label="Name"
             className="peer w-full rounded border border-gray-700 bg-gray-800 px-3 py-3 text-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
             value={name}
@@ -288,6 +306,7 @@ const ContactApp: React.FC = () => {
           <input
             disabled={!ready || submitting}
             id="contact-email"
+            autoComplete="email"
             aria-label="Email"
             type="email"
             className="peer w-full rounded border border-gray-700 bg-gray-800 px-3 py-3 text-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
@@ -318,7 +337,7 @@ const ContactApp: React.FC = () => {
             className="peer w-full rounded border border-gray-700 bg-gray-800 px-3 py-3 text-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
             rows={4}
             value={message}
-            onChange={(e) => updateDraft({ message: e.target.value })}
+            onChange={(e) => { setCopyStatus(''); updateDraft({ message: e.target.value }); }}
             required
             aria-invalid={!!messageError}
             aria-describedby={messageError ? 'contact-message-error' : undefined}
@@ -330,6 +349,7 @@ const ContactApp: React.FC = () => {
           >
             Message
           </label>
+          <p className={`text-right text-xs tabular-nums ${message.length > 1000 ? 'text-amber-300' : 'text-slate-300'}`}>{message.length} / 1000</p>
           {messageError && (
             <FormError id="contact-message-error" className="mt-3">
               {messageError}
@@ -362,15 +382,16 @@ const ContactApp: React.FC = () => {
         <button
           type="submit"
           disabled={submitting || !ready || (!fallback && !csrfToken)}
-          className="flex items-center justify-center rounded bg-blue-600 px-4 py-2 disabled:opacity-50"
+          className="flex min-h-11 w-full items-center justify-center rounded-lg bg-sky-300 px-4 py-2 font-semibold text-slate-950 hover:bg-sky-200 disabled:opacity-50"
         >
           {submitting ? (
-            <div className="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            <span role="status">Sending…</span>
           ) : (
             fallback || attachments.length ? 'Compose email' : DEMO_MODE ? 'Test form' : 'Send'
           )}
         </button>
       </form>
+      </div>
     </div>
   );
 };

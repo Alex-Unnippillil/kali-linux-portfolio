@@ -72,6 +72,9 @@ export default function Notepad() {
   const [conflict, setConflict] = useState('');
   const baseline = useRef<{ raw: string | null; notes: Note[] } | null>(null);
   const [search, setSearch] = useState('');
+  const [removed, setRemoved] = useState<{ note: Note; index: number; replacement?: Note } | null>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const focusNewNote = useRef(false);
   const storageWarning = storage === 'unreadable'
     ? 'Saved notes could not be read. Your changes are not saved locally.'
     : unsaved ? 'Changes are not saved locally. Check browser storage or save to Files.' : '';
@@ -143,12 +146,19 @@ export default function Notepad() {
   );
 
   useEffect(() => {
-    if (!activeNote) return;
-    if (visibleNotes.some((note) => note.id === activeNote.id)) return;
-    if (visibleNotes.length > 0) {
-      setActiveId(visibleNotes[0].id);
-    }
-  }, [activeNote, visibleNotes]);
+    if (!focusNewNote.current) return;
+    focusNewNote.current = false;
+    titleRef.current?.focus();
+    titleRef.current?.select();
+  }, [activeId]);
+
+  // Filtering can select a result. Editing its title or content must never
+  // move subsequent keystrokes to another note when it stops matching.
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    const matches = filterNotes(notes, value);
+    if (matches.length && !matches.some(note => note.id === activeId)) setActiveId(matches[0].id);
+  };
 
   const updateNote = (id: string, updates: Partial<typeof DEFAULT_NOTE>) => {
     setNotes((prev) =>
@@ -162,6 +172,7 @@ export default function Notepad() {
 
   const createNote = useCallback(() => {
     const newNote = blankNote();
+    focusNewNote.current = true;
     setSearch('');
     setNotes((prev) => [...prev, newNote]);
     setActiveId(newNote.id);
@@ -170,12 +181,27 @@ export default function Notepad() {
   const deleteNote = () => {
     if (!activeNote) return;
     const next = notes.filter(note => note.id !== activeNote.id);
-    if (!next.length) {
-      next.push(blankNote());
+    const replacement = next.length ? undefined : blankNote();
+    setRemoved({ note: activeNote, index: notes.indexOf(activeNote), replacement });
+    if (replacement) {
+      next.push(replacement);
       setSearch('');
     }
     setNotes(next);
     setActiveId(next[0].id);
+  };
+
+  const undoDelete = () => {
+    if (!removed) return;
+    const next = notes.filter(note => note !== removed.replacement);
+    // A merge from a second tab may already contain an updated copy.
+    const restored = notes.some(note => note.id === removed.note.id)
+      ? { ...removed.note, id: buildNoteId() } : removed.note;
+    next.splice(removed.index, 0, restored);
+    setRemoved(null);
+    setSearch('');
+    setNotes(next);
+    setActiveId(restored.id);
   };
 
   const saveToFiles = useCallback(async () => {
@@ -214,7 +240,7 @@ export default function Notepad() {
             <span className="text-sm font-semibold">Notes</span>
             <button
               type="button"
-              className="text-xs px-2 py-1 rounded bg-ub-gedit-light hover:bg-ub-gedit-light/80"
+              className="text-sm px-3 py-1 rounded-md font-semibold bg-sky-300 text-slate-950 hover:bg-sky-200"
               onClick={createNote}
             >
               New
@@ -228,7 +254,7 @@ export default function Notepad() {
               id="note-search"
               aria-label="Search notes"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => changeSearch(event.target.value)}
               placeholder="Search notes..."
               className="w-full px-2 py-1 text-xs rounded bg-black/20 border border-white/20 focus:outline-none focus:border-white/60"
             />
@@ -248,7 +274,7 @@ export default function Notepad() {
                 }`}
                 onClick={() => setActiveId(note.id)}
               >
-                <div className="text-sm font-medium truncate">{note.title}</div>
+                <div className="text-sm font-medium truncate">{note.title || 'Untitled note'}</div>
                 <div className="text-[11px] text-white/60">
                   {note.updatedAt
                     ? `Updated ${new Date(note.updatedAt).toLocaleString()}`
@@ -266,6 +292,7 @@ export default function Notepad() {
               </label>
               <input
                 id="note-title"
+                ref={titleRef}
                 aria-label="Note title"
                 value={activeNote?.title ?? ''}
                 onChange={(event) =>
@@ -308,6 +335,12 @@ export default function Notepad() {
             />
           </div>
           <footer className="break-words px-4 py-2 border-t border-ubt-gedit-blue/60 text-xs text-white/70">
+            {removed && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-md bg-sky-950 p-2 text-sm text-white">
+                <span className="truncate">Note deleted</span>
+                <button type="button" onClick={undoDelete} className="shrink-0 text-sky-200 underline">Undo delete</button>
+              </div>
+            )}
             {storageWarning && <p role="alert" className="text-amber-200">{storageWarning}</p>}
             {conflict && (
               <div role="alert" className="flex items-center gap-2 text-amber-200">

@@ -114,7 +114,12 @@ function getInkColorForBackground(hexColor) {
   const rgb = hexToRgb(hexColor);
   if (!rgb) return lightInk;
   const luminance = getRelativeLuminance(rgb);
-  return luminance > 0.6 ? darkInk : lightInk;
+  // Choose the larger contrast ratio, including mid-tone custom colors.
+  const inkContrast = (ink) => {
+    const value = getRelativeLuminance(hexToRgb(ink) ?? { r: 0, g: 0, b: 0 });
+    return (Math.max(luminance, value) + 0.05) / (Math.min(luminance, value) + 0.05);
+  };
+  return inkContrast(darkInk) > inkContrast(lightInk) ? darkInk : lightInk;
 }
 
 function normalizeNote(note) {
@@ -302,29 +307,39 @@ function createNoteElement(note) {
 
   enableDrag(el, note);
   notesContainer.appendChild(el);
+  return textarea;
 }
 
 function addNote(content = '') {
   const defaultColor = getDefaultNoteColor();
+  const columns = Math.max(1, Math.floor(((notesContainer?.clientWidth || 0) - 16) / 216));
+  const occupied = [...notes];
+  let slot = 0;
+  while (occupied.some(item => {
+    const x = 16 + (slot % columns) * 216;
+    const y = 16 + Math.floor(slot / columns) * 216;
+    return x < item.x + (item.width || 200) && x + 200 > item.x &&
+      y < item.y + (item.height || 200) && y + 200 > item.y;
+  }) && slot < notes.length * 8) slot++;
   const note = {
     id: Date.now() + Math.random(),
     content,
-    x: 16 + (notes.length % 4) * 24,
-    y: 16 + (notes.length % 4) * 32,
+    x: 16 + (slot % columns) * 216,
+    y: 16 + Math.floor(slot / columns) * 216,
     color: defaultColor,
     colorToken: DEFAULT_NOTE_COLOR_TOKEN,
     width: 200,
     height: 200,
   };
   notes.push(note);
-  createNoteElement(note);
+  createNoteElement(note)?.focus();
   void saveNotes(note);
 }
 
 function enableDrag(el, note) {
   let offsetX, offsetY;
   function onMouseDown(e) {
-    if (['TEXTAREA', 'INPUT', 'BUTTON'].includes(e.target.tagName)) return;
+    if (['TEXTAREA', 'INPUT', 'BUTTON'].includes(e.target.tagName) || getComputedStyle(el).position !== 'absolute') return;
     offsetX = e.clientX - el.offsetLeft;
     offsetY = e.clientY - el.offsetTop;
     document.addEventListener('mousemove', onMouseMove);

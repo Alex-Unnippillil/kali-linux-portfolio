@@ -134,9 +134,9 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
   }, [handleKey]);
 
   return (
-    <div className="w-full h-full flex flex-col overflow-y-auto bg-ub-cool-grey text-white select-none">
-      <div className="flex flex-wrap shrink-0 gap-1 items-center justify-between w-full bg-ub-warm-grey bg-opacity-40 text-sm">
-        <span className="font-bold ml-2">Trash</span>
+    <div className="w-full h-full flex flex-col overflow-y-auto bg-slate-950 text-white select-none">
+      <div className="flex flex-wrap shrink-0 gap-1 items-center justify-between w-full bg-slate-800 text-sm p-1">
+        <span className="font-semibold ml-2 text-sky-200">Trash</span>
         <div className="flex flex-wrap">
           <button
             onClick={restore}
@@ -177,7 +177,7 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Find deleted apps..."
+            placeholder="Find closed windows"
             className="min-w-0 px-2 py-1.5 rounded bg-black bg-opacity-50 border border-gray-700 focus:outline-none focus:ring-1 focus:ring-ub-orange"
             aria-label="Search trash items"
           />
@@ -201,15 +201,30 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
           <p>
             Showing {visibleItems.length} of {items.length} item{items.length !== 1 ? 's' : ''}
           </p>
-          {selectedItem && <p className="text-ub-orange">Selected: {selectedItem.title}</p>}
+          {selectedItem && <p className="text-sky-200">Selected: {selectedItem.title}</p>}
         </div>
       </div>
 
       {storageError && <p role="alert" className="px-3 py-2 text-sm text-amber-200">{storageError}</p>}
       <div className="flex flex-wrap content-start min-h-24 p-2 overflow-auto">
-        {!storageError && items.length === 0 && <div className="w-full text-center mt-10">Trash is empty</div>}
+        {!storageError && items.length === 0 && (
+          <div className="mx-auto mt-6 max-w-xs p-3 text-center">
+            <svg aria-hidden="true" viewBox="0 0 48 48" width="56" height="56" className="mx-auto text-sky-300" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M7 12h34M16 12l2-6h12l2 6M11 16l2 23q0 3 4 3h14q4 0 4-3l2-23" />
+              <path d="m20 20 1 14m7-14-1 14" />
+            </svg>
+            <p className="mt-2 font-medium">Trash is empty</p>
+            <p className="mt-1 text-sm text-slate-300">Closed windows appear here. Select one to reopen the app.</p>
+          </div>
+        )}
         {items.length > 0 && visibleItems.length === 0 && (
-          <div className="w-full text-center mt-10 text-gray-300">No deleted apps match your search.</div>
+          <div className="w-full text-center mt-8 text-slate-300">
+            <p>No deleted apps match your search.</p>
+            <button type="button" onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }}
+              className="mt-2 rounded-md bg-sky-300 px-3 py-2 text-sm font-semibold text-slate-950">
+              Clear search
+            </button>
+          </div>
         )}
 
         {visibleItems.map((item) => {
@@ -235,7 +250,7 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
                 openApp(item.id);
                 persist(items.filter((nextItem) => getItemKey(nextItem) !== itemKey));
               }}
-              className={`m-2 border p-1 w-32 cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-300 ${isSelected ? 'bg-ub-drk-abrgn' : ''}`}
+              className={`m-1.5 rounded-xl border p-2 w-32 cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-300 ${isSelected ? 'bg-sky-950 border-sky-300' : 'bg-slate-900 border-slate-700 hover:border-slate-500'}`}
             >
               {item.image ? (
                 <img src={item.image} alt="" className="h-20 w-full object-cover" />
@@ -245,7 +260,7 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
               <p className="text-center text-xs truncate mt-1" title={item.title}>
                 {item.title}
               </p>
-              <p className="text-center text-[10px] text-gray-400" aria-label={`Closed ${formatAge(item.closedAt)}`}>
+              <p className="text-center text-xs text-slate-300" aria-label={`Closed ${formatAge(item.closedAt)}`}>
                 {formatAge(item.closedAt)}
               </p>
             </div>

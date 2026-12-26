@@ -97,6 +97,23 @@ describe('Notepad app', () => {
     expect(screen.getByLabelText('Note title')).toHaveValue('Untitled Note');
   });
 
+  it('keeps editing the same result and lets the user undo deletion', () => {
+    render(<Notepad />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    const title = screen.getByLabelText('Note title');
+    expect(title).toHaveFocus();
+    fireEvent.change(title, { target: { value: 'About Tuesday' } });
+    fireEvent.change(screen.getByLabelText('Search notes'), { target: { value: 'About' } });
+    fireEvent.change(title, { target: { value: 'Draft' } });
+    expect(title).toHaveValue('Draft');
+    fireEvent.change(screen.getByLabelText('Note content'), { target: { value: 'Keep' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo delete' }));
+    expect(title).toHaveValue('Draft');
+    expect(screen.getByLabelText('Note content')).toHaveValue('Keep');
+    expect(screen.getByRole('button', { name: 'Open note About Me' })).toBeVisible();
+  });
+
   it('loads the default About Me note', () => {
     render(<Notepad />);
 

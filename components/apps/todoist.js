@@ -345,6 +345,7 @@ export default function Todoist() {
   const handleQuickAdd = (e) => {
     e.preventDefault();
     if (!quick.trim()) return;
+    setError('');
     let due;
     let dateText = '';
     const inputLower = quick.toLowerCase();
@@ -642,7 +643,7 @@ export default function Todoist() {
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center text-slate-600 mt-3">
             <img src="/empty-tasks.svg" alt="" className="w-16 h-16 mb-1.5" />
-            <span className="text-sm">No tasks</span>
+            <span className="text-sm">{groups[name].length ? 'No matching tasks' : 'No tasks'}</span>
           </div>
         ) : (
           Object.keys(bySection).map((sec) => (
@@ -668,6 +669,8 @@ export default function Todoist() {
     .sort((a, b) => a.due.localeCompare(b.due));
 
   const projectNames = Object.keys(groups);
+  const completedCount = flatTasks.filter(task => task.completed).length;
+  const filtersActive = search || statusFilter !== 'all' || priorityFilter !== 'all';
 
   const renderCalendar = () => {
     const start = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1);
@@ -687,7 +690,7 @@ export default function Todoist() {
     while (days.length % 7 !== 0) days.push(null);
     const monthLabel = start.toLocaleString('default', { month: 'long', year: 'numeric' });
     return (
-      <div className="flex-1 p-2 overflow-y-auto">
+      <div className="min-w-0 flex-1 p-2 overflow-auto">
         <div className="flex items-center justify-between mb-2">
           <button
             onClick={() => {
@@ -700,6 +703,7 @@ export default function Todoist() {
               );
             }}
             aria-label="Previous month"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-blue-900 hover:bg-sky-100"
           >
             &lt;
           </button>
@@ -715,6 +719,7 @@ export default function Todoist() {
               );
             }}
             aria-label="Next month"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-blue-900 hover:bg-sky-100"
           >
             &gt;
           </button>
@@ -728,7 +733,7 @@ export default function Todoist() {
           {days.map((day, idx) => (
             <div
               key={idx}
-              className="border min-h-[80px] p-1"
+              className={`min-w-0 rounded border min-h-[68px] p-1 ${day?.dateStr === todayStr ? 'border-sky-600 bg-sky-100' : 'border-slate-300 bg-white'}`}
               onDragOver={handleDragOver}
               onDrop={day ? handleDayDrop(day.dateStr) : undefined}
             >
@@ -743,7 +748,7 @@ export default function Todoist() {
                       draggable
                       onDragStart={handleDragStart(t.group, t)}
                       onDragEnd={() => { dragged.current = { group: '', id: null, title: '' }; }}
-                      className="mt-1 p-1 bg-white text-black rounded text-xs break-words"
+                      className="mt-1 p-1 bg-sky-100 text-sky-950 rounded text-xs [overflow-wrap:anywhere]"
                     >
                       {t.title}
                     </div>
@@ -797,11 +802,20 @@ export default function Todoist() {
           </button>
         ))}
       </aside>
-      <div className="flex flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <div aria-live="polite" className="sr-only" ref={liveRef} />
         {storageWarning && <p role="alert" className="bg-amber-100 p-2">{storageWarning}</p>}
         {error && <p role="alert" className="bg-red-100 p-2">{error}</p>}
-        <div className="p-2 border-b flex flex-col gap-2">
+        <div className="border-b border-slate-300 bg-white p-3 flex flex-col gap-2">
+          <div className="flex items-center gap-3 text-sm">
+            <strong className="shrink-0 text-slate-800">{completedCount} of {flatTasks.length} complete</strong>
+            <progress aria-label="Project progress" className="h-2 min-w-0 flex-1 accent-sky-700" max={Math.max(1, flatTasks.length)} value={completedCount} />
+            {filtersActive && (
+              <button className="shrink-0 text-blue-800 underline" onClick={() => { setSearch(''); setStatusFilter('all'); setPriorityFilter('all'); }}>
+                Clear filters
+              </button>
+            )}
+          </div>
           <form onSubmit={handleQuickAdd} className="flex gap-2">
             <input
               aria-label="Quick add"
@@ -809,7 +823,7 @@ export default function Todoist() {
               value={quick}
               onChange={(e) => setQuick(e.target.value)}
               placeholder="Quick add (e.g., 'Pay bills tomorrow !1')"
-              className="border p-1.5 flex-1"
+              className="border p-2 flex-1"
             />
             <button
               type="submit"
@@ -818,7 +832,7 @@ export default function Todoist() {
               Add
             </button>
           </form>
-          <form onSubmit={handleAdd} className="flex flex-wrap gap-2">
+          <form onSubmit={handleAdd} aria-label="Task details" className="flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-slate-100 p-2">
             <input
               aria-label="Task title"
               name="title"
