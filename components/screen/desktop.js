@@ -66,24 +66,60 @@ const sanitizeFolderItem = (item) => {
 };
 
 const loadStoredFolderContents = () => {
-    if (!safeLocalStorage) return {};
+    // Build one snapshot from the registry and saved shortcuts. Reading this.state
+    // immediately after setState on mount would see an empty layout and reset it.
+    let stored = {};
+    let firstVisit = false;
     try {
-        const raw = safeLocalStorage.getItem(FOLDER_CONTENTS_STORAGE_KEY);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return {};
-        const normalized = {};
-        Object.entries(parsed).forEach(([folderId, value]) => {
-            if (!folderId || !Array.isArray(value)) return;
-            const items = value
-                .map((entry) => sanitizeFolderItem(entry))
-                .filter(Boolean);
-            normalized[folderId] = items;
-        });
-        return normalized;
-    } catch (e) {
-        return {};
+        const raw = safeLocalStorage?.getItem(FOLDER_CONTENTS_STORAGE_KEY);
+        firstVisit = raw === null;
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) stored = parsed;
+    } catch {
+        // Keep unreadable data intact. The built-in folders still work in memory.
     }
+
+    const registry = new Map(apps.map(app => [app.id, app]));
+    const contents = {};
+    const assigned = new Set();
+    const parentFolders = new Map();
+    const shortcut = app => ({ id: app.id, title: app.title || app.id, icon: app.icon });
+    for (const folder of apps) {
+        if (!folder.isFolder) continue;
+        contents[folder.id] = [];
+        const saved = stored[folder.id];
+        if (!Array.isArray(saved)) continue;
+        const seen = new Set([folder.id]);
+        for (const entry of saved) {
+            const id = typeof entry === 'string' ? entry : entry?.id;
+            const app = registry.get(id);
+            if (!app || app.disabled || seen.has(id)) continue;
+            if (app.isFolder) {
+                // A nested folder must remain reachable from a desktop icon.
+                if (parentFolders.has(id)) continue;
+                let root = folder.id;
+                while (parentFolders.has(root)) root = parentFolders.get(root);
+                if (root === id) continue;
+                parentFolders.set(id, folder.id);
+            }
+            // Only display titles and image URLs from the live registry.
+            contents[folder.id].push(shortcut(app));
+            seen.add(id);
+            assigned.add(id);
+        }
+    }
+    // Older saves may predate a new app. Keep explicit empty folders and
+    // respect shortcuts that the user has already moved into another folder.
+    for (const folder of DEFAULT_DESKTOP_FOLDERS) {
+        if (!contents[folder.id]) continue;
+        if (Array.isArray(stored[folder.id]) && !stored[folder.id].length) continue;
+        for (const id of folder.items) {
+            const app = registry.get(id);
+            if (app && !app.disabled && !assigned.has(id)) contents[folder.id].push(shortcut(app));
+        }
+    }
+    if (firstVisit) persistStoredFolderContents(contents);
+    return contents;
 };
 
 const persistStoredFolderContents = (contents) => {
@@ -2125,74 +2161,6 @@ export class Desktop extends Component {
         });
     };
 
-    initializeDefaultFolders = (callback) => {
-        const stored = this.state.folder_contents || {};
-        const nextContents = { ...stored };
-        let changed = false;
-
-        DEFAULT_DESKTOP_FOLDERS.forEach((folder) => {
-            const folderId = folder.id;
-            if (!folderId) return;
-
-            if (!Object.prototype.hasOwnProperty.call(nextContents, folderId)) {
-                const defaults = Array.isArray(folder.items)
-                    ? folder.items
-                        .map((appId) => {
-                            const app = this.getAppById(appId);
-                            if (!app) return null;
-                            return {
-                                id: app.id,
-                                title: app.title || app.id,
-                                icon: app.icon,
-                            };
-                        })
-                        .filter(Boolean)
-                    : [];
-                nextContents[folderId] = defaults;
-                changed = true;
-                return;
-            }
-
-            const currentItems = nextContents[folderId];
-            if (!Array.isArray(currentItems)) {
-                nextContents[folderId] = [];
-                changed = true;
-                return;
-            }
-
-            const sanitizedItems = currentItems
-                .map((entry) => sanitizeFolderItem(entry))
-                .filter(Boolean);
-
-            const lengthChanged = sanitizedItems.length !== currentItems.length;
-            const contentChanged = sanitizedItems.some((item, index) => {
-                const original = currentItems[index];
-                if (!original) return true;
-                if (typeof original === 'string') return true;
-                return (
-                    original.id !== item.id ||
-                    original.title !== item.title ||
-                    original.icon !== item.icon
-                );
-            });
-
-            if (lengthChanged || contentChanged) {
-                nextContents[folderId] = sanitizedItems;
-                changed = true;
-            }
-        });
-
-        if (changed) {
-            this.setState({ folder_contents: nextContents }, () => {
-                this.persistFolderContents(nextContents);
-                if (typeof callback === 'function') callback();
-            });
-            return;
-        }
-
-        if (typeof callback === 'function') callback();
-    };
-
     resolveOverlayId = (id) => {
         if (!id) return null;
         if (this.overlayRegistry?.has(id)) {
@@ -3780,7 +3748,8 @@ export class Desktop extends Component {
         }, callback);
     };
 
-    hydrateFromStorage = () => {
+    hydrateFromStorage = (callback) => {
+        this.checkForNewFolders();
         const pinnedAppIds = this.loadPinnedAppIds();
         const iconSizePresetMap = this.loadStoredIconPresetMap();
         const window_sizes = this.loadWindowSizes();
@@ -3799,6 +3768,7 @@ export class Desktop extends Component {
             this.applyPinnedFlags(pinnedAppIds);
             this.syncFavouriteAppsWithPinned(new Set(pinnedAppIds));
             this.broadcastWorkspaceState();
+            callback?.();
         });
     };
 
@@ -3818,10 +3788,7 @@ export class Desktop extends Component {
             this.broadcastIconSizePreset(this.state.iconSizePreset);
         }
 
-        this.hydrateFromStorage();
-        this.savedIconPositions = this.loadDesktopIconPositions();
-        this.setupViewportObserver();
-        this.initializeDefaultFolders(() => {
+        this.hydrateFromStorage(() => {
             this.fetchAppsData(() => {
                 const session = this.props.session || {};
                 const positions = {};
@@ -3840,10 +3807,11 @@ export class Desktop extends Component {
                     this.openApp(this.props.initialApp, this.props.initialContext);
                 }
             });
-            this.checkForNewFolders();
             this.checkForAppShortcuts();
             this.updateTrashIcon();
         });
+        this.savedIconPositions = this.loadDesktopIconPositions();
+        this.setupViewportObserver();
         this.setContextListeners();
         this.setEventListeners();
         window.addEventListener('trash-change', this.updateTrashIcon);
@@ -4146,14 +4114,9 @@ export class Desktop extends Component {
     };
 
     checkForNewFolders = () => {
-        const stored = safeLocalStorage?.getItem('new_folders');
-        if (!stored) {
-            safeLocalStorage?.setItem('new_folders', JSON.stringify([]));
-            return;
-        }
         try {
-            const new_folders = JSON.parse(stored);
-            const addedIds = [];
+            const new_folders = JSON.parse(safeLocalStorage?.getItem('new_folders') || '[]');
+            if (!Array.isArray(new_folders)) return;
             new_folders.forEach((folder) => {
                 const rawId = typeof folder?.id === 'string' ? folder.id : '';
                 const nameFallback = typeof folder?.name === 'string' ? folder.name : rawId;
@@ -4173,19 +4136,14 @@ export class Desktop extends Component {
                         favourite: false,
                         desktop_shortcut: true,
                         isFolder: true,
-                        screen: () => null,
+                        screen: displayDesktopFolder,
                     });
                 }
-                addedIds.push(normalizedId);
             });
-            addedIds.forEach((id) => this.ensureFolderEntry(id));
-            if (addedIds.length) {
-                this.updateAppsData();
-            }
-        } catch (e) {
-            safeLocalStorage?.setItem('new_folders', JSON.stringify([]));
+        } catch {
+            // Never replace a blocked or malformed folder list during startup.
         }
-    }
+    };
 
     setEventListeners = () => {
         const openSettings = document.getElementById("open-settings");

@@ -29,10 +29,11 @@ function FolderCover({ id, icon, apps }) {
   );
 }
 
-export default function ArcadeShelf({ games, title, open, folderId }) {
+export default function ArcadeShelf({ games, title, open, folderId = 'desktop-folder-games' }) {
+  const arcade = folderId === 'desktop-folder-games';
   const collection = appCollections[folderId];
-  const filters = collection ? ['All', ...Object.keys(collection)] : genres;
-  const noun = collection ? 'apps' : 'games';
+  const filters = arcade ? genres : collection ? ['All', ...Object.keys(collection)] : null;
+  const noun = arcade ? 'games' : collection ? 'apps' : 'shortcuts';
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState('All');
   const results = filterGames(games, genre, query, collection);
@@ -66,7 +67,7 @@ export default function ArcadeShelf({ games, title, open, folderId }) {
     <section className={styles.shelf} data-folder={folderId} aria-label={title}>
       <header className={styles.header}>
         <h2>
-          {collection ? (
+          {!arcade ? (
             <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="3" width="7" height="7" rx="2" />
               <rect x="14" y="3" width="7" height="7" rx="2" />
@@ -81,14 +82,16 @@ export default function ArcadeShelf({ games, title, open, folderId }) {
           </svg>}
           {title}
         </h2>
-        <div className={styles.filter} role="group" aria-label={collection ? 'App categories' : 'Game categories'}>
-          {filters.map(name => (
-            <button type="button" key={name} aria-pressed={name === genre}
-              onClick={() => { setGenre(name); pane.current.scrollTop = 0; }}>
-              {name}
-            </button>
-          ))}
-        </div>
+        {filters && (
+          <div className={styles.filter} role="group" aria-label={arcade ? 'Game categories' : 'App categories'}>
+            {filters.map(name => (
+              <button type="button" key={name} aria-pressed={name === genre}
+                onClick={() => { setGenre(name); pane.current.scrollTop = 0; }}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         <label className={styles.search}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <circle cx="8" cy="8" r="5.7" /><path d="m12 12 5 5" strokeLinecap="round" />
@@ -114,7 +117,7 @@ export default function ArcadeShelf({ games, title, open, folderId }) {
         </label>
       </header>
       <div ref={pane} className={styles.pane}>
-        <span className="sr-only" role="status">{results.length} {noun}</span>
+        <span className="sr-only" role="status">{results.length} {results.length === 1 ? noun.slice(0, -1) : noun}</span>
         {results.length ? (
           <div ref={grid} className={styles.grid}>
             {results.map(({ id, title: name, icon }, i) => (
@@ -122,7 +125,7 @@ export default function ArcadeShelf({ games, title, open, folderId }) {
                 key={id} type="button" title={name || id} className={styles.game}
                 onKeyDown={e => move(e, i)} onClick={() => open(id)}
               >
-                <FolderCover apps={!!collection} id={id} icon={icon} />
+                <FolderCover apps={!arcade} id={id} icon={icon} />
                 <span className={styles.name}>{name || id}</span>
               </button>
             ))}

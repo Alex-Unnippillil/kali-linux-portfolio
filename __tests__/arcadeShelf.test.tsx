@@ -31,6 +31,29 @@ it('keeps custom shortcuts and shortcuts with failed art playable', () => {
   expect(open).toHaveBeenCalledWith('new-app');
 });
 
+it('searches a mixed personal folder without suggesting game categories', () => {
+  const open = jest.fn();
+  const items = [
+    { id: 'calculator', title: 'Calculator' },
+    { id: '2048', title: '2048' },
+    { id: 'custom', title: 'My shortcut', icon: '/custom.png' },
+  ];
+  render(<ArcadeShelf games={items} title="Favorites" folderId="new-folder-favorites" open={open} />);
+  const search = screen.getByRole('searchbox', { name: 'Search shortcuts' });
+  expect(screen.queryByRole('group', { name: /categories/i })).toBeNull();
+  expect(screen.getByTitle('Calculator').querySelector('img')?.src).toContain('/apps/collection/calculator.webp');
+  expect(screen.getByTitle('2048').querySelector('img')?.src).toContain('/games/arcade/2048.webp');
+  expect(screen.getByTitle('My shortcut').querySelector('img')?.src).toContain('/custom.png');
+  fireEvent.change(search, { target: { value: 'absent' } });
+  expect(screen.getByRole('status')).toHaveTextContent('0 shortcuts');
+  fireEvent.click(screen.getByRole('button', { name: 'Show all shortcuts' }));
+  expect(search).toHaveFocus();
+  fireEvent.change(search, { target: { value: 'calc' } });
+  expect(screen.getByRole('status')).toHaveTextContent(/^1 shortcut$/);
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(open).toHaveBeenCalledWith('calculator');
+});
+
 for (const group of DEFAULT_DESKTOP_FOLDERS.filter(item => item.id !== 'desktop-folder-games')) {
   it(group.title + ' has one category and original cover per built-in shortcut', () => {
     const catalog = appCollections[group.id as keyof typeof appCollections];
