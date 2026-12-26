@@ -56,19 +56,15 @@ async function intactLayout(page: Page) {
     await expect
       .poll(async () => {
         const bar = await taskbar.boundingBox();
-        const help = await page
-          .getByRole("button", { name: "Desktop tips", exact: true })
-          .boundingBox();
         const running = await taskbar
           .getByLabel("Running applications")
           .boundingBox();
         return Boolean(
           bar &&
-          help &&
           running &&
-          help.y >= bar.y &&
-          help.y + help.height <= bar.y + bar.height + 1 &&
-          running.x + running.width <= help.x,
+          running.y >= bar.y &&
+          running.y + running.height <= bar.y + bar.height + 1 &&
+          running.x + running.width <= bar.x + bar.width + 1,
         );
       })
       .toBe(true);

@@ -6,22 +6,24 @@ for (const viewport of [
   { width: 844, height: 390 },
   { width: 1440, height: 900 },
 ]) {
-  test(`About portrait and introduction do not overlap at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test(`About opens on request without a portrait at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto("/");
+    await expect(page.locator("#desktop")).toBeVisible();
     const app = page.locator("#about");
+    await expect(app).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Desktop tips" })).toHaveCount(0);
+    await page.goto("/?app=about");
     await expect(app).toBeVisible();
-    const portrait = app.getByRole("img", { name: "Alex Unnippillil Logo", exact: true });
     const introduction = app.getByText(/^My name is /).first();
-    await expect(portrait).toBeVisible();
-    await expect.poll(() => portrait.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-    // A flex column with scrollable overflow must not compress the image
-    // wrapper and paint the portrait behind the introduction on short screens.
-    await expect.poll(async () => {
-      const image = await portrait.boundingBox();
+    await expect(introduction).toBeInViewport();
+    await expect(app.getByRole("img", { name: "Alex Unnippillil Logo" })).toHaveCount(0);
+    const sections = app.getByRole("button", { name: "About Alex sections" });
+    if (await sections.isVisible()) {
+      const button = await sections.boundingBox();
       const text = await introduction.boundingBox();
-      return image && text ? text.y - (image.y + image.height) : -1;
-    }).toBeGreaterThanOrEqual(0);
+      expect(text!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
+    }
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await mkdir("portfolio-screenshots", { recursive: true });
     await page.screenshot({ path: `portfolio-screenshots/about-layout-${viewport.width}x${viewport.height}.png`, animations: "disabled" });

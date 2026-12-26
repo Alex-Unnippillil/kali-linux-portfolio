@@ -11,11 +11,7 @@ test('the wallpaper animates only when all windows are out of view', async ({ pa
   await expect(page.locator('[class*="spin_2"]')).toHaveCount(0);
   await app.getByRole('button', { name: 'Window minimize', exact: true }).click();
   await expect(app).toHaveAttribute('aria-hidden', 'true');
-  // The portfolio window underneath still needs the rendering budget.
-  const about = page.locator('#about[data-window-state]');
-  await expect(about).toHaveAttribute('aria-hidden', 'false');
-  await expect(activeLayers).toHaveCount(0);
-  await about.getByRole('button', { name: 'Window close', exact: true }).click();
+  await expect(page.locator('#about')).toHaveCount(0);
   await expect(activeLayers).toHaveCount(3);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(activeLayers).toHaveCount(0);

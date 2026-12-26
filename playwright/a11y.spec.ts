@@ -12,6 +12,7 @@ const thresholds: Record<string, number> = {
 
 const urls = [
   '/',
+  '/?app=about',
   '/apps',
   '/?app=chess',
   '/?app=sudoku',
@@ -35,7 +36,7 @@ for (const path of urls) {
       await expect(frame.locator('.windowMainScreen > *').first()).toBeAttached();
       await expect(frame.getByText(/^Loading .+\.\.\.$/)).toHaveCount(0);
     } else if (path === '/') {
-      await expect(page.locator('#about')).toBeVisible();
+      await expect(page.locator('#desktop')).toBeVisible();
     } else if (path === '/apps') {
       await expect(page.locator('#app-grid a').first()).toBeVisible();
     } else {

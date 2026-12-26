@@ -7,10 +7,10 @@ Repository: https://github.com/Alex-Unnippillil/kali-linux-portfolio
 
 ## Desktop-first reliability update
 
-The homepage opens the **Kali/Linux desktop directly**, with About Alex in an app
-window. Portfolio content stays inside the OS: use About → Projects or Project
-Gallery, select a project to read its architecture, then go Back without losing
-your search. Direct project and contact URLs open the corresponding OS windows.
+The homepage opens the **Kali/Linux desktop** with no app windows open.
+Launch About Alex from the desktop or Applications menu. In About → Projects or
+Project Gallery, select a project to read its architecture, then go Back without
+losing your search. Direct About, project and contact URLs open their OS windows.
 There is no separate landing page or entry-mode preference.
 
 Phone windows fit the available work area, retain minimize/close and task

@@ -372,6 +372,7 @@ describe('Desktop window state transitions', () => {
       );
 
       const instance = desktopRef.current!;
+      expect(instance.state.closed_windows.about).toBe(true);
       act(() => {
         instance.openApp('about');
         jest.runAllTimers();

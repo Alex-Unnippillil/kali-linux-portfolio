@@ -18,7 +18,7 @@ test('desktop taskbar controls the real window manager and preserves calculator 
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
-  await expect(page.locator('#about')).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
   await openApp(page, 'Calculator', 'calculator');
   const calculator = page.locator('#calculator');
   const display = calculator.getByLabel('Calculator display');
@@ -92,7 +92,7 @@ test('phone taskbar supports minimize, restore, keyboard navigation and rotation
   page.on('pageerror', (error) => errors.push(error.message));
   try {
     await page.goto('/');
-    await expect(page.locator('#about')).toBeVisible();
+    await expect(page.locator('#desktop')).toBeVisible();
     await openApp(page, 'Calculator', 'calculator');
     const calculator = page.locator('#calculator');
     const display = calculator.getByLabel('Calculator display');

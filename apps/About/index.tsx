@@ -1,6 +1,5 @@
 'use client';
 
-import Image from 'next/image';
 import AboutApp from '../../components/apps/About';
 
 function GitHubIcon({ className }: { className?: string }) {
@@ -34,47 +33,35 @@ export default function AboutPage() {
     <div className="min-h-screen w-full bg-[var(--kali-bg)]">
       <div className="mx-auto flex min-h-screen max-w-screen-md flex-col px-4 py-6 sm:px-6 sm:py-10">
         <header className="mb-10 rounded-xl border border-[color:var(--kali-border)] bg-[var(--kali-surface)] p-5 shadow-sm shadow-black/20 sm:p-7">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
-            <div className="flex justify-center sm:flex-shrink-0">
-              <Image
-                src="/images/logos/bitmoji.png"
-                alt="Alex Unnippillil"
-                width={128}
-                height={128}
-                className="h-32 w-32 rounded-full border border-[color:var(--kali-border)] bg-black/20 shadow-inner"
-                priority
-              />
+          <div className="space-y-4 text-center sm:text-left">
+            <div className="space-y-1.5">
+              <h1 className="text-3xl font-semibold text-white sm:text-4xl">Alex Unnippillil</h1>
+              <p className="text-base font-medium text-kali-text/90 sm:text-lg">Cybersecurity Specialist</p>
             </div>
-            <div className="flex-1 space-y-4 text-center sm:text-left">
-              <div className="space-y-1.5">
-                <h1 className="text-3xl font-semibold text-white sm:text-4xl">Alex Unnippillil</h1>
-                <p className="text-base font-medium text-kali-text/90 sm:text-lg">Cybersecurity Specialist</p>
-              </div>
-              <p className="mx-auto max-w-xl text-base leading-relaxed text-kali-text/80 sm:mx-0">
-                Building secure-by-default experiences with a Kali-inspired interface that keeps tooling approachable and
-                transparent.
-              </p>
-              <nav className="flex justify-center gap-3 sm:justify-start" aria-label="Social profiles">
-                <a
-                  href="https://github.com/unnippillil"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="GitHub"
-                  className="group inline-flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--kali-border)] bg-[var(--kali-overlay)] text-white transition focus-visible:border-[color:var(--kali-control)] focus-visible:bg-[color:var(--kali-control-overlay)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--kali-control)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] hover:border-[color:var(--kali-control)] hover:bg-[color:var(--kali-control-overlay)] hover:text-[color:var(--kali-control)]"
-                >
-                  <GitHubIcon className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
-                </a>
-                <a
-                  href="https://www.linkedin.com/in/alex-unnippillil"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="LinkedIn"
-                  className="group inline-flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--kali-border)] bg-[var(--kali-overlay)] text-white transition focus-visible:border-[color:var(--kali-control)] focus-visible:bg-[color:var(--kali-control-overlay)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--kali-control)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] hover:border-[color:var(--kali-control)] hover:bg-[color:var(--kali-control-overlay)] hover:text-[color:var(--kali-control)]"
-                >
-                  <LinkedInIcon className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
-                </a>
-              </nav>
-            </div>
+            <p className="mx-auto max-w-xl text-base leading-relaxed text-kali-text/80 sm:mx-0">
+              Building secure-by-default experiences with a Kali-inspired interface that keeps tooling approachable and
+              transparent.
+            </p>
+            <nav className="flex justify-center gap-3 sm:justify-start" aria-label="Social profiles">
+              <a
+                href="https://github.com/unnippillil"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub"
+                className="group inline-flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--kali-border)] bg-[var(--kali-overlay)] text-white transition focus-visible:border-[color:var(--kali-control)] focus-visible:bg-[color:var(--kali-control-overlay)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--kali-control)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] hover:border-[color:var(--kali-control)] hover:bg-[color:var(--kali-control-overlay)] hover:text-[color:var(--kali-control)]"
+              >
+                <GitHubIcon className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
+              </a>
+              <a
+                href="https://www.linkedin.com/in/alex-unnippillil"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="LinkedIn"
+                className="group inline-flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--kali-border)] bg-[var(--kali-overlay)] text-white transition focus-visible:border-[color:var(--kali-control)] focus-visible:bg-[color:var(--kali-control-overlay)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--kali-control)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] hover:border-[color:var(--kali-control)] hover:bg-[color:var(--kali-control-overlay)] hover:text-[color:var(--kali-control)]"
+              >
+                <LinkedInIcon className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" />
+              </a>
+            </nav>
           </div>
         </header>
 

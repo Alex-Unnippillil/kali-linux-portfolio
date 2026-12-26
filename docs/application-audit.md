@@ -350,7 +350,7 @@ Applications with direct pages can also have separate desktop wrappers. The tabl
 
 - components/apps/webusb.tsx is an unregistered hardware interface. It was left disconnected. A real device transfer is outside the demo tests.
 - The unregistered fps-game.js, game.js, phaser-template.js and space-invaders.legacy.js files are separate examples or legacy implementations. They are outside the 101 launched targets. They have no independent public route.
-- Shared shell surfaces include four workspaces, launcher, taskbar, window previews, desktop tips, context menus, session restore, notifications, recent and minimized window lists, wallpaper, audio controls, clock, mobile taskbar and settings. The launcher, shelf, focus, resizing, settings, task switching and mobile layout have browser coverage. No exhaustive peripheral or OS integration matrix was run.
+- Shared shell surfaces include four workspaces, launcher, taskbar, window previews, context menus, session restore, notifications, recent and minimized window lists, wallpaper, audio controls, clock, mobile taskbar and settings. The launcher, shelf, focus, resizing, settings, task switching and mobile layout have browser coverage. No exhaustive peripheral or OS integration matrix was run.
 
 ## Architecture review
 
