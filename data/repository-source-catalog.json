@@ -328,6 +328,7 @@
     "__tests__/volatilityApp.test.tsx",
     "__tests__/volatilityPluginBrowser.test.tsx",
     "__tests__/vscode.test.tsx",
+    "__tests__/wallpaper-contrast.test.jsx",
     "__tests__/weatherDashboard.demoMode.test.tsx",
     "__tests__/weatherDashboard.test.tsx",
     "__tests__/weatherWidget.test.tsx",

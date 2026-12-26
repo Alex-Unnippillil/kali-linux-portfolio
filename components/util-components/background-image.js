@@ -8,6 +8,19 @@ import { useSettings } from '../../hooks/useSettings';
 const FALLBACK_OVERLAY = 'linear-gradient(180deg, rgba(6, 12, 20, 0.65) 0%, rgba(3, 8, 16, 0.88) 92%)';
 const LUMINANCE_SAMPLE_SIZE = 64;
 
+// The bundled files only change at build time. The contrast test samples
+// each WebP against the 4.5 threshold, including any newly added wallpaper.
+const bundledOverlay = new Map([
+    ['/wallpapers/wall-1.webp', false],
+    ['/wallpapers/wall-2.webp', false],
+    ['/wallpapers/wall-3.webp', false],
+    ['/wallpapers/wall-4.webp', false],
+    ['/wallpapers/wall-5.webp', true],
+    ['/wallpapers/wall-6.webp', false],
+    ['/wallpapers/wall-7.webp', false],
+    ['/wallpapers/wall-8.webp', false],
+]);
+
 const hexToRgba = (hex, alpha = 1) => {
     if (typeof hex !== 'string') return `rgba(0,0,0,${alpha})`;
     const normalized = hex.replace('#', '');
@@ -41,7 +54,7 @@ export default function BackgroundImage({ theme, paused = false }) {
             setNeedsOverlay(false);
             return;
         }
-        if (!effectiveUrl) {
+        if (!effectiveUrl || bundledOverlay.has(effectiveUrl)) {
             setNeedsOverlay(false);
             return;
         }
@@ -49,20 +62,30 @@ export default function BackgroundImage({ theme, paused = false }) {
         let idleId = null;
         const img = new Image();
         img.decoding = 'async';
-        img.src = effectiveUrl;
         img.onload = () => {
             const run = () => {
                 if (cancelled) return;
                 const canvas = document.createElement('canvas');
                 canvas.width = LUMINANCE_SAMPLE_SIZE;
                 canvas.height = LUMINANCE_SAMPLE_SIZE;
-                const ctx = canvas.getContext('2d', { willReadFrequently: true });
-                if (!ctx) {
-                    setNeedsOverlay(false);
+                let data;
+                try {
+                    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                    if (!ctx) {
+                        setNeedsOverlay(true);
+                        return;
+                    }
+                    ctx.drawImage(img, 0, 0, LUMINANCE_SAMPLE_SIZE, LUMINANCE_SAMPLE_SIZE);
+                    data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                } catch (error) {
+                    // A lost backing store or a cross-origin image prevents pixel access.
+                    // Keep labels legible and let the image itself remain visible.
+                    if (!(error instanceof DOMException)) throw error;
+                    setNeedsOverlay(true);
                     return;
+                } finally {
+                    canvas.width = 0;
                 }
-                ctx.drawImage(img, 0, 0, LUMINANCE_SAMPLE_SIZE, LUMINANCE_SAMPLE_SIZE);
-                const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
                 let r = 0;
                 let g = 0;
                 let b = 0;
@@ -101,7 +124,9 @@ export default function BackgroundImage({ theme, paused = false }) {
                 setNeedsOverlay(false);
             }
         };
+        img.src = effectiveUrl;
         return () => {
+            img.onload = img.onerror = null;
             cancelled = true;
             if (idleId !== null) {
                 if (typeof window.cancelIdleCallback === 'function') {
@@ -151,7 +176,8 @@ export default function BackgroundImage({ theme, paused = false }) {
         [],
     );
 
-    const overlayBackground = theme?.overlay || (needsOverlay ? FALLBACK_OVERLAY : null);
+    const dim = bundledOverlay.get(effectiveUrl) ?? needsOverlay;
+    const overlayBackground = theme?.overlay || (dim ? FALLBACK_OVERLAY : null);
 
     const handleImageError = () => {
         if (!imageError && wallpaperUrl && fallbackUrl && wallpaperUrl !== fallbackUrl) {
@@ -186,6 +212,7 @@ export default function BackgroundImage({ theme, paused = false }) {
             {overlayBackground && (
                 <div
                     className="pointer-events-none absolute inset-0"
+                    data-wallpaper-overlay=""
                     style={{ background: overlayBackground }}
                 />
             )}
