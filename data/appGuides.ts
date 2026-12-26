@@ -190,8 +190,8 @@ const guides = new Map(Object.entries({
     'Read the demo guidance and compare the scripted transcript with the sample session list.',
   ),
   wireshark: guide(
-    'Select a bundled capture and choose a packet to inspect its details.',
-    'Use a protocol filter to narrow the table and compare the displayed count with the total.',
+    'Choose a packet, expand a protocol and select a field to locate its bytes. File opens another sample or a local Ethernet capture.',
+    'Press Ctrl+/ to filter. Try http or frame.len > 100. Clear filters before leaving a shared device.',
   ),
   kismet: guide(
     'Open the offline summary and compare the sample access points by channel.',

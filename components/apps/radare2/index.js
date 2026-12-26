@@ -64,6 +64,8 @@ const Radare2 = ({ initialData = {} }) => {
   const [activeTab, setActiveTab] = useState("overview");
   const [currentAddr, setCurrentAddr] = useState(null);
   const [selectedLine, setSelectedLine] = useState(null);
+  const [notesSaved, setNotesSaved] = useState(true);
+  const [bookmarksSaved, setBookmarksSaved] = useState(true);
   const [notes, setNotes] = useState([]);
   const [bookmarks, setBookmarks] = useState([]);
   const [showGuide, setShowGuide] = useState(false);
@@ -200,6 +202,8 @@ const Radare2 = ({ initialData = {} }) => {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      setNotesSaved(true);
+      setBookmarksSaved(true);
       setNotes(loadNotes(file));
       setBookmarks(loadBookmarks(file));
     }
@@ -246,7 +250,7 @@ const Radare2 = ({ initialData = {} }) => {
   const handleAddNote = (addr, text) => {
     const next = [...notes, { addr, text }];
     setNotes(next);
-    saveNotes(file, next);
+    setNotesSaved(saveNotes(file, next));
   };
 
   const toggleBookmark = (addr) => {
@@ -254,7 +258,7 @@ const Radare2 = ({ initialData = {} }) => {
       ? bookmarks.filter((a) => a !== addr)
       : [...bookmarks, addr];
     setBookmarks(next);
-    saveBookmarks(file, next);
+    setBookmarksSaved(saveBookmarks(file, next));
   };
 
   const baseAddr = disasm[0]?.addr || "0x0";
@@ -299,6 +303,11 @@ const Radare2 = ({ initialData = {} }) => {
         </button>
       </div>
 
+      {(!notesSaved || !bookmarksSaved) && (
+        <p role="alert" className="my-2 rounded border border-amber-400/40 p-2 text-sm text-amber-200">
+          Browser storage is unavailable. Unsaved {!notesSaved && !bookmarksSaved ? 'notes and bookmarks' : notesSaved ? 'bookmarks' : 'notes'} remain in this window until you close it.
+        </p>
+      )}
       <Tabs tabs={TAB_ITEMS} activeTab={activeTab} onChange={setActiveTab} />
 
       <div className="mt-4 flex flex-wrap gap-4 items-start">

@@ -1995,6 +1995,7 @@ export class Window extends Component {
     }
 
     closeWindow = () => {
+        if (this.props.canClose?.(this.id ?? this.props.id) === false) return;
         this.setWinowsPosition();
         this.setState({ closed: true, preMaximizeBounds: null }, () => {
             this.deactivateOverlay();

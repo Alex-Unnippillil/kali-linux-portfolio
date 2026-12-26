@@ -129,3 +129,20 @@ test('first click flood reaches the boundary, respects flags and requires all sa
   revealed[6][6].flagged = false;
   expect(checkWin(revealed)).toBe(true);
 });
+
+test('focused cell description protects covered mines and reports revealed counts', async () => {
+  setup();
+  const board = generateBoard(42, { size: 8, mines: 10, startX: 7, startY: 7 }).flat();
+  const mine = board.findIndex((cell) => cell.mine);
+  const target = board.findIndex((cell) => !cell.mine && cell.adjacent > 0);
+  const move = (delta: number, positive: string, negative: string) => {
+    for (let i = 0; i < Math.abs(delta); i++) fireEvent.keyDown(grid(), { key: delta > 0 ? positive : negative });
+  };
+  fireEvent.focus(grid());
+  expect(grid()).toHaveAccessibleDescription(/flagged/);
+  move(Math.floor(target / 8) - Math.floor(mine / 8), 'ArrowDown', 'ArrowUp');
+  move(target % 8 - mine % 8, 'ArrowRight', 'ArrowLeft');
+  expect(grid()).toHaveAccessibleDescription(/covered/);
+  await act(async () => { fireEvent.keyDown(grid(), { key: 'Enter' }); });
+  expect(grid()).toHaveAccessibleDescription(new RegExp(board[target].adjacent + ' adjacent'));
+});

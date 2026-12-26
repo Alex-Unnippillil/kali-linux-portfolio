@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import Image from 'next/image';
+import { readRecentAppIds } from '../../../utils/recentStorage';
+import { getAppGuide } from '../../../data/appGuides';
 import { appCollections, coverFor, filterGames, genres, isToolkit, topicFor } from './catalog';
 import styles from './arcade.module.css';
 
@@ -63,11 +65,22 @@ function FolderCover({ id, icon, apps }) {
 export default function ArcadeShelf({ games, title, open, folderId = 'desktop-folder-games' }) {
   const arcade = folderId === 'desktop-folder-games';
   const collection = appCollections[folderId];
-  const filters = arcade ? genres : collection ? ['All', ...Object.keys(collection)] : null;
+  const recentLabel = arcade ? 'Recently Played' : folderId==='desktop-folder-workspace' ? 'Recent' : null;
+  const filters = arcade ? [...genres, recentLabel] : collection ? ['All', ...Object.keys(collection), ...(recentLabel ? [recentLabel] : [])] : null;
+  const [recent, setRecent] = useState([]);
   const noun = arcade ? 'games' : collection ? 'apps' : 'shortcuts';
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState('All');
-  const results = filterGames(games, genre, query, collection);
+  const history = genre===recentLabel;
+  const visible = history ? recent.map(id=>games.find(game=>game.id===id)).filter(Boolean) : games;
+  const results = filterGames(visible, history?'All':genre, query, collection);
+  const hint = (id, title) => {
+    if (folderId!=='desktop-folder-utilities' || !query.trim()) return null;
+    const normalize = text => text.toLowerCase().replace(/[\s_/-]+/g, '');
+    if ([title||id, id].some(text=>normalize(text).includes(normalize(query)))) return null;
+    const guide=getAppGuide(id);
+    return guide && [guide.start,guide.tip].find(text=>query.trim().toLowerCase().split(/\s+/).every(term=>text.toLowerCase().includes(term))) || guide?.start;
+  };
   const folder = folders[folderId];
   const hasTools = results.some(item => isToolkit(item.id));
   const shortcut = folder?.shortcut && games.find(item => item.id === folder.shortcut);
@@ -116,7 +129,7 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
           <div className={styles.filter} role="group" aria-label={arcade ? 'Game categories' : 'App categories'}>
             {filters.map(name => (
               <button type="button" key={name} aria-pressed={name === genre}
-                onClick={() => { setGenre(name); pane.current.scrollTop = 0; }}>
+                onClick={() => { if (name===recentLabel) setRecent([...new Set(readRecentAppIds())]); setGenre(name); pane.current.scrollTop = 0; }}>
                 {name}
               </button>
             ))}
@@ -173,12 +186,13 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
               >
                 <FolderCover apps={!arcade} id={id} icon={icon} />
                 <span className={styles.name}>{name || id}</span>
+                {hint(id,name) && <small className={styles.match}>{hint(id,name)}</small>}
               </button>
             ))}
           </div>
         ) : (
           <div className={styles.empty}>
-            No matching {noun}
+            {history && !query ? 'No recent ' : 'No matching '}{noun}
             <button type="button" onClick={reset}>Show all {noun}</button>
           </div>
         )}

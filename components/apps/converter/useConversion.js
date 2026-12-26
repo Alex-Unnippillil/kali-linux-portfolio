@@ -39,13 +39,18 @@ export default function useConversion(category, fromUnit, toUnit, precision, sig
   };
 
   return {
+    calculation: category === 'currency' ? {
+      source, target, rate: convertUnit(category, source, target, 1), amount: input.value, output,
+    } : null,
     leftVal: input.right ? output : input.value,
     rightVal: input.right ? input.value : output,
     error,
     format,
     handleLeftChange: (event) => setInput({ right: false, value: event.target.value }),
     handleRightChange: (event) => setInput({ right: true, value: event.target.value }),
-    swapSource: () => setInput((prev) => ({ ...prev, right: !prev.right })),
+    swapSource: () => setInput((prev) => category === 'currency' && output !== ''
+      ? { right:prev.right, value:output }
+      : { ...prev, right:!prev.right }),
     reset: () => setInput({ right: false, value: '' }),
   };
 }

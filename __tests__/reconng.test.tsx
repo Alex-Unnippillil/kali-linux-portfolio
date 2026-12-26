@@ -18,6 +18,40 @@ describe('ReconNG app', () => {
     global.fetch = realFetch;
   });
 
+  it('reads the graph by keyboard and shows only the active workspace connections', async () => {
+    const user = userEvent.setup();
+    const first = {
+      name: 'Library',
+      graph: [
+        { data: { id: 'a', label: 'Reference desk', type: 'entity' } },
+        { data: { id: 'b', label: 'Books', type: 'entity' } },
+        { data: { id: 'e', source: 'a', target: 'b', label: 'catalogues' } },
+      ],
+    };
+    const second = {
+      name: 'Archive',
+      graph: [
+        { data: { id: 'c', label: 'Curator', type: 'entity' } },
+        { data: { id: 'd', label: 'Photos', type: 'entity' } },
+        { data: { id: 'f', source: 'c', target: 'd' } },
+      ],
+    };
+    localStorage.setItem('reconng-workspaces-v1', JSON.stringify([first, second]));
+    render(<ReconNG />);
+    const summary = await screen.findByText('Graph text view');
+    summary.focus();
+    await user.keyboard('{Enter}');
+    const nodes = screen.getByRole('list', { name: 'Sample nodes' });
+    const connections = screen.getByRole('list', { name: 'Sample connections' });
+    expect(nodes).toHaveTextContent('Reference desk');
+    expect(connections).toHaveTextContent('Reference desk catalogues Books');
+    screen.getByRole('button', { name: 'Archive' }).focus();
+    await user.keyboard('{Enter}');
+    expect(nodes).toHaveTextContent('Photos');
+    expect(connections).toHaveTextContent('Curator is linked to Photos');
+    expect(connections).not.toHaveTextContent('Books');
+  });
+
   it('stores API keys in localStorage', async () => {
     render(<ReconNG />);
     await userEvent.click(screen.getByText('Settings'));

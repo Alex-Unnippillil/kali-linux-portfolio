@@ -3,6 +3,7 @@ import Image from 'next/image';
 import { logEvent, logPageView } from '../../utils/analytics';
 import ProjectGallery from './project-gallery';
 import { safeLocalStorage } from '../../utils/safeStorage';
+import { useSettings } from '../../hooks/useSettings';
 import Certs from './certs';
 import data from './alex/data.json';
 import resumeData from './alex/resume.json';
@@ -294,6 +295,7 @@ function Education() {
     )
 }
 const SkillSection = ({ title, badges }) => {
+  const { allowNetwork } = useSettings();
   const [filter, setFilter] = React.useState('');
   const [selected, setSelected] = React.useState(null);
 
@@ -313,35 +315,24 @@ const SkillSection = ({ title, badges }) => {
         onChange={(e) => setFilter(e.target.value)}
       />
       <div className="flex flex-wrap justify-center items-start w-full mt-2">
+        {!filteredBadges.length && <p className="pt-2 text-sm text-slate-300">No matching skills.</p>}
         {filteredBadges.map(badge => (
-          <img
+          <button
+            type="button"
             key={badge.alt}
-            className="m-1 cursor-pointer"
-            src={badge.src}
-            alt={badge.alt}
+            className="m-1 min-h-9 rounded-md border border-slate-500 bg-slate-900 px-2 py-1 text-sm text-white hover:bg-slate-700 focus-visible:outline"
+            aria-expanded={selected === badge}
             title={badge.description}
-            onClick={() => setSelected(badge)}
-          />
+            onClick={() => setSelected(selected === badge ? null : badge)}
+          >
+            {allowNetwork ? <img src={badge.src} alt={badge.alt} /> : badge.alt}
+          </button>
         ))}
       </div>
-      {selected && (
-        <div
-          className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50"
-          onClick={() => setSelected(null)}
-        >
-          <div
-            className="bg-ub-cool-grey p-4 rounded max-w-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="font-bold mb-2 text-center">{selected.alt}</div>
-            <p className="text-sm text-center">{selected.description}</p>
-            <button
-              className="mt-2 px-2 py-1 bg-ubt-blue rounded"
-              onClick={() => setSelected(null)}
-            >
-              Close
-            </button>
-          </div>
+      {selected && filteredBadges.includes(selected) && (
+        <div role="status" className="mt-2 rounded-lg border border-sky-500/40 bg-slate-900 p-3 text-sm text-white">
+          <strong>{selected.alt}</strong>
+          <p>{selected.description}</p>
         </div>
       )}
     </div>
@@ -349,6 +340,7 @@ const SkillSection = ({ title, badges }) => {
 };
 
 function Skills({ skills }) {
+  const { allowNetwork } = useSettings();
   const { networkingSecurity, softwaresOperating, languagesTools, frameworksLibraries } = skills;
 
   return (
@@ -376,13 +368,13 @@ function Skills({ skills }) {
       </div>
       <div className="w-full md:w-10/12 flex flex-col items-center mt-8">
         <div className="font-bold text-sm md:text-base mb-2 text-center">GitHub Contributions</div>
-        <div className="bg-ub-gedit-light bg-opacity-20 p-1 md:p-2 rounded-md shadow-md">
+        {allowNetwork ? <div className="bg-ub-gedit-light bg-opacity-20 p-1 md:p-2 rounded-md shadow-md">
           <img
             src="https://ghchart.rshah.org/Alex-Unnippillil"
             alt="Alex Unnippillil's GitHub contribution graph"
             className="w-full rounded"
           />
-        </div>
+        </div> : <p className="text-center text-sm text-slate-300">The contribution graph is hidden while optional requests are off.</p>}
       </div>
 
     </>

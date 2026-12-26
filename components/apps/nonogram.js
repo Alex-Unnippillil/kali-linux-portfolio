@@ -22,6 +22,7 @@ const Nonogram = ({ windowMeta } = {}) => {
   const audioRef = useRef(null);
   const [puzzle, setPuzzle] = useState(() => getDailyPuzzle("nonogram", puzzles));
   const [cursor, setCursor] = useState(null);
+  const cellInfoId = React.useId();
   const { rows, cols, grid: solution } = puzzle;
   const height = rows.length;
   const width = cols.length;
@@ -479,6 +480,7 @@ const Nonogram = ({ windowMeta } = {}) => {
     else setLiveMessage("Check your marked cells for a contradiction.");
   }, [rows, cols, setCellValue]);
 
+  const focused = cursor && grid[cursor.i]?.[cursor.j];
   const handleKey = (e) => {
     if (paused || completed || e.altKey || e.ctrlKey || e.metaKey) return;
     const { i, j } = cursor ?? { i: 0, j: 0 };
@@ -492,8 +494,7 @@ const Nonogram = ({ windowMeta } = {}) => {
       const [r, c] = arrows[e.key];
       const next = { i: Math.min(height - 1, Math.max(r, 0)), j: Math.min(width - 1, Math.max(c, 0)) };
       setCursor(next);
-      const cell = grid[next.i][next.j];
-      setLiveMessage(`Row ${next.i+1}, column ${next.j+1}, ${cell === 1 ? 'painted' : cell === -1 ? 'marked' : 'empty'}`);
+      setLiveMessage("");
     } else if ([" ", "Enter", "x", "X"].includes(e.key)) {
       if (!e.repeat) {
         const ink = mode === "mark" || e.key.toLowerCase() === "x" ? -1 : 1;
@@ -509,7 +510,12 @@ const Nonogram = ({ windowMeta } = {}) => {
   return (
     <div className="pixel-puzzle h-full w-full overflow-auto text-white select-none">
       <div className="play">
-      <div className="sr-only" aria-live="polite">
+      <div id={cellInfoId} className="sr-only" aria-live="polite" aria-atomic="true">
+          {cursor && <><span>{`Row ${cursor.i + 1}, column ${cursor.j + 1}, ${focused === 1 ? 'painted' : focused === -1 ? 'marked' : 'empty'}`}</span>
+            {'. Row clues ' + (rows[cursor.i]?.join(', ') || 'none') + '. Column clues ' + (cols[cursor.j]?.join(', ') || 'none')}
+          </>}
+        </div>
+        <div className="sr-only" aria-live="polite">
         {liveMessage}
       </div>
       <div className="sr-only">
@@ -538,6 +544,7 @@ const Nonogram = ({ windowMeta } = {}) => {
       </div>
       <canvas
         aria-label="Nonogram puzzle"
+          aria-describedby={cellInfoId}
         ref={canvasRef}
         onPointerDown={handleMouseDown}
         onPointerMove={handleMouseMove}

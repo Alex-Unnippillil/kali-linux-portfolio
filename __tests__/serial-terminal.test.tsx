@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SerialTerminalApp from '../components/apps/serial-terminal';
 
@@ -26,6 +26,26 @@ describe('SerialTerminalApp', () => {
     await user.click(screen.getByRole('button', { name: 'Clear Output' }));
     expect(screen.getByText('Bytes received: 0')).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('Disconnected');
+  });
+
+  it('freezes sample lines, catches up in order and cancels queued lines on clear', () => {
+    jest.useFakeTimers();
+    try {
+      render(<SerialTerminalApp />);
+      fireEvent.click(screen.getByText('Load sample'));
+      const output = screen.getByLabelText('Serial output');
+      const start = output.textContent!;
+      fireEvent.click(screen.getByText('Pause display'));
+      act(() => { jest.advanceTimersByTime(2100); });
+      expect(output.textContent).toBe(start);
+      fireEvent.click(screen.getByText('Resume display'));
+      expect(output.textContent).toMatch(/21.9[^]*22.0[^]*22.1/);
+      fireEvent.click(screen.getByText('Clear Output'));
+      act(() => { jest.advanceTimersByTime(2000); });
+      expect(output).toHaveTextContent('No data');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('allows changing baud rate while disconnected', async () => {

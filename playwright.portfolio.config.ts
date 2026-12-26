@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-const crossBrowser = /(?:field-tools|imports|toolkit|arcade|connect-four-series|folder-layout|hangman-round|saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/;
+const crossBrowser = /(?:packet-viewer|field-tools|imports|toolkit|arcade|connect-four-series|folder-layout|hangman-round|saved-work|task-files|settings-control-center|spotify|youtube-responsive|app-polish|x-profile|repository-editor|taskbar-(?:operating-system|os))\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./tests/portfolio",

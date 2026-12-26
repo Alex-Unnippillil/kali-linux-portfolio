@@ -11,6 +11,7 @@ type Preview = {
   copySize: number;
   width: number;
   height: number;
+  stored?: [number, number];
 };
 const size = (bytes: number) => bytes.toLocaleString('en-US') + ' bytes';
 
@@ -21,6 +22,23 @@ async function formatOf(file: File) {
   const header = String.fromCharCode(...bytes);
   if (header.startsWith('RIFF') && header.endsWith('WEBP')) return 'WebP';
   return null;
+}
+
+// Read only the encoded frame size. The browser applies orientation when
+// decoding. Skip metadata segments without displaying their contents.
+async function jpegFrame(file: File): Promise<[number, number] | undefined> {
+  const view = new DataView(await file.slice(0, 1024 * 1024).arrayBuffer());
+  let pos = 2;
+  while (pos + 9 <= view.byteLength && view.getUint8(pos) === 255) {
+    const marker = view.getUint8(pos + 1);
+    if (marker === 0xda || marker === 0xd9) break;
+    const length = view.getUint16(pos + 2);
+    if (length < 2) break;
+    if ([0xc0, 0xc1, 0xc2, 0xc3].includes(marker) && length >= 7) {
+      return [view.getUint16(pos + 7), view.getUint16(pos + 5)];
+    }
+    pos += length + 2;
+  }
 }
 
 function sample(ctx: CanvasRenderingContext2D) {
@@ -52,8 +70,9 @@ async function prepare(file: File | null) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new ImageInputError('Image processing requires canvas support in this browser.');
+  const stored = format === 'JPEG' && file ? await jpegFrame(file) : undefined;
   if (file) {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     try {
       if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 16000000) {
         throw new ImageInputError('Choose a photo up to 16 megapixels and 8,192 pixels per side.');
@@ -71,7 +90,7 @@ async function prepare(file: File | null) {
   }
   const copy = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!copy) throw new ImageInputError('The PNG could not be created. Try a smaller image.');
-  return { format, width: canvas.width, height: canvas.height, copy };
+  return { format, width: canvas.width, height: canvas.height, stored, copy };
 }
 
 export default function ReviewImage() {
@@ -84,10 +103,10 @@ export default function ReviewImage() {
     let url = '';
     setPreview(null);
     setError('');
-    prepare(file).then(({ format, width, height, copy }) => {
+    prepare(file).then(({ format, width, height, stored, copy }) => {
       if (!active) return;
       url = URL.createObjectURL(copy);
-      setPreview({ format, width, height, url, copySize: copy.size, originalSize: file?.size ?? copy.size });
+      setPreview({ format, width, height, stored, url, copySize: copy.size, originalSize: file?.size ?? copy.size });
     }).catch(reason => {
       if (!active) return;
       setError(reason instanceof ImageInputError ? reason.message : 'Unable to read this image. Try another JPEG, PNG or WebP.');
@@ -125,7 +144,8 @@ export default function ReviewImage() {
         {preview ? <>
           <dl className={c.properties}>
             <div><dt>Source format</dt><dd>{preview.format}</dd></div>
-            <div><dt>Dimensions</dt><dd>{preview.width} × {preview.height} px</dd></div>
+            <div><dt>Source dimensions</dt><dd>{preview.stored?.[0] ?? preview.width} × {preview.stored?.[1] ?? preview.height} px</dd></div>
+            <div><dt>PNG dimensions</dt><dd>{preview.width} × {preview.height} px · {preview.stored && preview.stored[0] !== preview.width ? 'Rotated' : 'Same size'}</dd></div>
             <div><dt>Original size</dt><dd>{size(preview.originalSize)}</dd></div>
             <div><dt>PNG size</dt><dd>{size(preview.copySize)}</dd></div>
           </dl>

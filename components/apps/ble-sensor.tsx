@@ -201,6 +201,16 @@ const BleSensor: React.FC = () => {
         </p>
       )}
 
+      <details className={`${lab.panel} mb-4`}>
+        <summary className="cursor-pointer font-semibold">Offline sample profile</summary>
+        <p className={lab.copy}>Classroom sensor · Fixed readings from a fictional device. This example stays separate from saved profiles.</p>
+        <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 text-sm">
+          <dt>Temperature</dt><dd>21.5 °C</dd>
+          <dt>Humidity</dt><dd>45%</dd>
+          <dt>Battery level</dt><dd>82%</dd>
+        </dl>
+      </details>
+
       <button
         onClick={handleScan}
         disabled={!supported || busy}

@@ -58,11 +58,11 @@ export default function DesktopGuide({ onDismiss }: { onDismiss?: () => void } =
     if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); dismiss(); }
   }}>
     {open && <aside id={id} className={styles.panel} aria-label="Using this desktop">
-      <div className={styles.heading}><div><span className={styles.eyebrow}>A desktop, in your browser</span><h2>Make yourself at home.</h2></div><button ref={close} type="button" className={styles.close} onClick={dismiss} aria-label="Close desktop tips">×</button></div>
-      <p>Start with About Alex, explore Projects, or open an app from the launcher. You are already in the desktop.</p>
-      <div className={styles.tip}><span className={styles.symbol} aria-hidden="true">↖</span><div><h3>Mouse and keyboard</h3><p>Double-click a desktop icon, or select it and press Enter. Drag a window by its title bar; use its corner to resize.</p></div></div>
+      <div className={styles.heading}><div><span className={styles.eyebrow}>A desktop, in your browser</span><h2>Desktop shortcuts</h2></div><button ref={close} type="button" className={styles.close} onClick={dismiss} aria-label="Close desktop tips">×</button></div>
+      <p>Press Alt+F1 to open Applications. Search by name or alias, such as SBOM. Use Recently Used to reopen an app.</p>
+      <div className={styles.tip}><span className={styles.symbol} aria-hidden="true">↖</span><div><h3>Mouse and keyboard</h3><p>Right-click the desktop and choose Show default icons. Select a folder and press Enter. Drag a window by its title bar and resize it from a corner.</p></div></div>
       <div className={styles.tip}><span className={styles.symbol} aria-hidden="true">☝</span><div><h3>{touchAvailable ? 'Touch is ready too' : 'Built for touch too'}</h3><p>Tap an app once to open it. On a phone, windows fit your screen automatically. Minimize and use the taskbar to switch apps.</p></div></div>
-      <div className={styles.tip}><span className={styles.symbol} aria-hidden="true">⌨</span><div><h3>Keep your place</h3><p>Tab moves between controls. Enter activates them. A mouse, keyboard, and touchscreen can be used together—no mode to select.</p></div></div>
+      <div className={styles.tip}><span className={styles.symbol} aria-hidden="true">⌨</span><div><h3>Keep your place</h3><p>Use Tab and the arrow keys to move through the launcher. Shift+F10 opens actions for an app. Escape closes the menu.</p></div></div>
       <p className={styles.note}>This is a portfolio OS simulation. Browser permissions stay in your control, and security tools are learning environments.</p>
       <button type="button" className={styles.done} onClick={dismiss}>Explore the desktop</button>
     </aside>}

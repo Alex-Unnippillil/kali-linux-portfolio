@@ -369,8 +369,8 @@ export default function PlatformerApp({ windowMeta } = {}) {
       deaths: state.deaths,
       coins: state.coinsCollected,
     };
-    const { bestForLevel, isNewPB: newPB } = updatePB(levelIndexRef.current, runStats);
-    setLastRunSummary(runStats);
+    const { bestForLevel, differenceMs, isNewPB: newPB } = updatePB(levelIndexRef.current, runStats);
+    setLastRunSummary({ ...runStats, differenceMs });
     setPbForLevel(bestForLevel);
     setIsNewPB(newPB);
     lastStatusRef.current = state.status;
@@ -618,7 +618,10 @@ export default function PlatformerApp({ windowMeta } = {}) {
                 <div className="mt-3">
                   <div className="font-semibold text-slate-300">This Run</div>
                   <div className="mt-1">Time: {formatMs(lastRunSummary.timeMs)}</div>
-                  <div>Deaths: {lastRunSummary.deaths}</div>
+                  {lastRunSummary.differenceMs != null && (
+                <div className="text-cyan-200">vs previous best {lastRunSummary.differenceMs >= 0 ? '+' : '−'}{formatMs(Math.abs(lastRunSummary.differenceMs))}</div>
+              )}
+              <div>Deaths: {lastRunSummary.deaths}</div>
                   <div>Coins: {lastRunSummary.coins}</div>
                 </div>
                 <div className="mt-3">

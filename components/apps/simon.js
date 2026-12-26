@@ -637,10 +637,6 @@ const Simon = ({ windowMeta } = {}) => {
             <option value="endless">Endless</option>
           </select>
 
-          <div className={gameBusy ? "opacity-60 pointer-events-none" : ""}>
-            <TempoSelector tempo={tempo} onTempoChange={setTempo} />
-          </div>
-
           <input
             className="px-2 py-1 w-32 bg-gray-700 hover:bg-gray-600 rounded"
             placeholder="Seed"
@@ -694,6 +690,12 @@ const Simon = ({ windowMeta } = {}) => {
       </fieldset>
 
       <fieldset className="space-y-2">
+        <legend className="text-sm">Cue speed</legend>
+        <TempoSelector tempo={tempo} onTempoChange={(next) => {
+          setTempo(next);
+          setActiveOptions((options) => ({ ...options, tempoBpm: next }));
+        }} />
+        <p className="text-xs text-slate-300">Lower BPM slows the lights. The sequence stays the same.</p>
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm">
             <input

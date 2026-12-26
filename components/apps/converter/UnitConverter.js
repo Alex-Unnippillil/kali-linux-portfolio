@@ -15,7 +15,7 @@ const UnitConverter = () => {
   const [favorites, setFavorites] = usePersistentState('unit-favorites', [], validFavorites);
   const units = listUnits(category);
   const {
-    leftVal, rightVal, error, format, handleLeftChange, handleRightChange, swapSource, reset,
+    leftVal, rightVal, calculation, error, format, handleLeftChange, handleRightChange, swapSource, reset,
   } = useConversion(category, fromUnit, toUnit, precision, sigFig);
 
   const changePair = (nextCategory, from, to) => {
@@ -164,7 +164,11 @@ const UnitConverter = () => {
           ☆
         </button>
       </div>
-      {category === 'currency' && <p className="text-xs">Sample rates for offline conversions.</p>}
+      {calculation && <div className="text-xs text-sky-100 leading-relaxed">
+          Sample rates for offline conversions.
+          <p>1 {calculation.source} ≈ {Number(calculation.rate.toPrecision(8))} {calculation.target}</p>
+          {calculation.output && <p>{calculation.amount} × {Number(calculation.rate.toPrecision(8))} ≈ {calculation.output} {calculation.target}</p>}
+        </div>}
       {error && (
         <div className="text-red-400" role="alert">
           {error}

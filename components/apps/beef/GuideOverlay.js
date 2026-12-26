@@ -20,6 +20,7 @@ export default function GuideOverlay({ onClose }) {
       title="BeEF Workflow"
       notice="Demo data, no live scanning"
       storageKey={STORAGE_KEY}
+      rememberStep
       steps={STEPS}
       onClose={onClose}
     />

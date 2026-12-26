@@ -251,6 +251,8 @@ const Snake = ({ windowMeta } = {}) => {
   const [milestoneFlash, setMilestoneFlash] = useState(false);
   const [reducedMotionPaused, setReducedMotionPaused] = useState(false);
   const [lastCollision, setLastCollision] = useState(null);
+  const expectedEndRef = useRef(null);
+  const [replayResult, setReplayResult] = useState('');
 
   const collisionMessage = useMemo(() => {
     switch (lastCollision) {
@@ -717,12 +719,22 @@ const Snake = ({ windowMeta } = {}) => {
   /** Advance the game state by one step. */
   const finalizeRun = useCallback(
     ({ collisionType = null } = {}) => {
-      if (playingRef.current) return;
       setLastCollision(collisionType);
+      const { x, y } = snakeRef.current[0];
+      const ending = { x, y, score: scoreRef.current, steps: stepCountRef.current };
+      if (playingRef.current) {
+        const expected = expectedEndRef.current;
+        if (expected) {
+          const matches = Object.keys(ending).every((key) => ending[key] === expected[key]);
+          setReplayResult(`${matches ? 'Replay verified' : 'Replay differs'} · score ${ending.score} · cell ${x + 1}, ${y + 1}`);
+        }
+        return;
+      }
       if (!(inputLogRef.current.length || stepCountRef.current > 0)) return;
       const name = `replay-${Date.now()}`;
       saveReplay(name, {
         seed: seedRef.current,
+        ending,
         settings: {
           openBoard: true,
           wrap,
@@ -939,10 +951,15 @@ const Snake = ({ windowMeta } = {}) => {
   }, [gameOver, haptics]);
 
   /** Reset the game to its initial state. */
-  const reset = useCallback(() => {
+  const reset = useCallback((nextObstacles) => {
     const nextSeed = makeSeed();
     seedRef.current = nextSeed;
-    const base = buildInitialState(nextSeed);
+    const base = buildInitialState(nextSeed, {
+      openBoard: true,
+      obstaclesEnabled: typeof nextObstacles === 'boolean' ? nextObstacles : obstaclesEnabled,
+    });
+    expectedEndRef.current = null;
+    setReplayResult('');
     setWaiting(true);
     snakeRef.current = base.snake.map((seg) => ({ ...seg, scale: 1 }));
     foodRef.current = { ...base.food };
@@ -976,12 +993,14 @@ const Snake = ({ windowMeta } = {}) => {
       milestoneTimeoutRef.current = null;
     }
     draw();
-  }, [baseSpeed, buildInitialState, draw, isFocused, makeSeed, prefersReducedMotion]);
+  }, [baseSpeed, buildInitialState, draw, isFocused, makeSeed, obstaclesEnabled, prefersReducedMotion]);
 
   const startReplay = useCallback(
     (name) => {
       const data = loadReplay(name);
       if (!data) return;
+      expectedEndRef.current = data.ending;
+      setReplayResult('');
       const hasLegacyFrames = Array.isArray(data.frames) && data.frames.length > 0;
       replayModeRef.current = hasLegacyFrames ? 'frames' : 'inputs';
       legacyPlaybackRef.current = hasLegacyFrames ? data.frames : [];
@@ -1102,7 +1121,7 @@ const Snake = ({ windowMeta } = {}) => {
             aria-label="Obstacles"
             onChange={(e) => {
               setObstaclesEnabled(e.target.checked);
-              reset();
+              reset(e.target.checked);
             }}
           />
         </label>
@@ -1300,6 +1319,7 @@ const Snake = ({ windowMeta } = {}) => {
               </div>
               <div className="text-sm text-slate-200">
                 {collisionMessage}
+                {replayResult && <p>{replayResult}</p>}
               </div>
               <div className="text-xs text-slate-300">
                 Press R or Restart to try again.
@@ -1331,6 +1351,7 @@ const Snake = ({ windowMeta } = {}) => {
             >
               <div className="text-2xl font-semibold text-emerald-200">
                 You win!
+                {replayResult && <p>{replayResult}</p>}
               </div>
               <div className="text-sm text-slate-200">
                 Press R or Restart to play again.

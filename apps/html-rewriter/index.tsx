@@ -593,11 +593,30 @@ const HtmlRewriterApp: React.FC = () => {
     [activeResultTab],
   );
 
-  const handlePreset = useCallback((preset: Preset) => {
+  const [previousDraft, setPreviousDraft] = useState<{
+    rules: string;
+    html: string;
+    tab: ResultTab;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+
+  const handlePreset = (preset: Preset, trigger: HTMLButtonElement) => {
+    setPreviousDraft({ rules: state.draftRules, html: state.draftHtml, tab: activeResultTab, trigger });
     dispatch({ type: 'setDraftRules', value: serialize(preset.rules) });
     dispatch({ type: 'setDraftHtml', value: preset.html });
     setActiveResultTab('output');
-  }, []);
+    updateAnnouncement('Preset applied. Undo is available until you edit either draft.');
+  };
+
+  const undoPreset = () => {
+    if (!previousDraft) return;
+    dispatch({ type: 'setDraftRules', value: previousDraft.rules });
+    dispatch({ type: 'setDraftHtml', value: previousDraft.html });
+    setActiveResultTab(previousDraft.tab);
+    previousDraft.trigger.focus();
+    setPreviousDraft(null);
+    updateAnnouncement('Restored your previous rules and sample HTML.');
+  };
 
   return (
     <div className={`${lab.lab} ${lab.page} space-y-4`}>
@@ -674,13 +693,16 @@ const HtmlRewriterApp: React.FC = () => {
             {state.validatedRules.length} validated rule{state.validatedRules.length === 1 ? '' : 's'}
           </p>
         </div>
+        {previousDraft && (
+          <button type="button" className={lab.secondary} onClick={undoPreset}>Undo preset</button>
+        )}
         <div className={lab.columns}>
           {PRESETS.map((preset) => (
             <button
               key={preset.id}
               type="button"
               className={`w-full rounded-md border border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,_var(--kali-panel)_94%,_transparent)] p-4 text-left transition hover:border-[color:color-mix(in_srgb,_var(--color-ubt-blue)_35%,_var(--kali-border)_65%)] hover:bg-[color:color-mix(in_srgb,_var(--kali-panel)_88%,_var(--color-ubt-blue)_12%)] focus-visible:border-[color:var(--color-focus-ring)] ${focusRingClasses}`}
-              onClick={() => handlePreset(preset)}
+              onClick={(event) => handlePreset(preset, event.currentTarget)}
               aria-label={`Apply preset ${preset.name}`}
             >
               <div className="text-sm font-semibold text-gray-100">{preset.name}</div>
@@ -753,9 +775,10 @@ const HtmlRewriterApp: React.FC = () => {
             id="html-rewriter-rules"
             className={`flex-1 resize-y rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] p-3 font-mono text-sm text-[color:var(--kali-text)] shadow-inner focus-visible:border-[color:var(--color-focus-ring)] ${focusRingClasses}`}
             value={state.draftRules}
-            onChange={(e) =>
-              dispatch({ type: 'setDraftRules', value: e.target.value })
-            }
+            onChange={(e) => {
+              setPreviousDraft(null);
+              dispatch({ type: 'setDraftRules', value: e.target.value });
+            }}
             aria-label="Rewrite rules in JSON"
           />
           {combinedDiagnostics.length > 0 && (
@@ -784,9 +807,10 @@ const HtmlRewriterApp: React.FC = () => {
             id="html-rewriter-sample"
             className={`flex-1 resize-y rounded-md border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] p-3 font-mono text-sm text-[color:var(--kali-text)] shadow-inner focus-visible:border-[color:var(--color-focus-ring)] ${focusRingClasses}`}
             value={state.draftHtml}
-            onChange={(e) =>
-              dispatch({ type: 'setDraftHtml', value: e.target.value })
-            }
+            onChange={(e) => {
+              setPreviousDraft(null);
+              dispatch({ type: 'setDraftHtml', value: e.target.value });
+            }}
             aria-label="Sample HTML"
           />
         </div>

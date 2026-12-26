@@ -172,6 +172,32 @@ describe('Camera app', () => {
     expect(mockedUseOPFS().writeFile).toHaveBeenCalledWith(expect.stringMatching(/^VID_.*\.webm$/), expect.any(Blob), expect.anything());
   });
 
+  it('announces seconds and Escape cancellation without saving a photo', async () => {
+    render(<CameraApp />);
+    await startCamera();
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+      fireEvent.change(screen.getByLabelText('Timer'), { target: { value: '3' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Shoot' }));
+      const status = screen.getByText('Capture in 3 seconds.');
+      expect(status).toHaveAttribute('role', 'status');
+      expect(status).toHaveAttribute('aria-atomic', 'true');
+      act(() => jest.advanceTimersByTime(1000));
+      expect(status).toHaveTextContent('Capture in 2 seconds.');
+      act(() => jest.advanceTimersByTime(1000));
+      expect(status).toHaveTextContent('Capture in 1 second.');
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+      expect(status).toHaveTextContent('Countdown canceled.');
+      act(() => jest.advanceTimersByTime(4000));
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(HTMLCanvasElement.prototype.toBlob).not.toHaveBeenCalled();
+      expect(mockedUseOPFS().writeFile).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('cancels an optional countdown when the camera stops', async () => {
     render(<CameraApp />);
     await startCamera();

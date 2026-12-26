@@ -6,12 +6,25 @@ type Props = {
   storageKey: string;
   title: string;
   notice: string;
+  /** Offer a local checkpoint on the next visit to this guide. */
+  rememberStep?: boolean;
   steps: readonly string[];
   onClose: () => void;
 };
 
-export default function SimulationGuide({ title, notice, steps, storageKey, onClose }: Props) {
+export default function SimulationGuide({ title, notice, steps, storageKey, rememberStep = false, onClose }: Props) {
   const [step, setStep] = useState(0);
+  const [resumeStep, setResumeStep] = useState(0);
+  const checkpointKey = storageKey + ':step';
+  useEffect(() => {
+    if (!rememberStep) return;
+    try {
+      const saved = Number(localStorage.getItem(checkpointKey));
+      if (Number.isInteger(saved) && saved > 0 && saved < steps.length) setResumeStep(saved);
+    } catch {
+      // A blocked storage area leaves navigation available.
+    }
+  }, [rememberStep, checkpointKey, steps.length]);
   const [dismiss, setDismiss] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const heading = useId();
@@ -41,8 +54,20 @@ export default function SimulationGuide({ title, notice, steps, storageKey, onCl
     onClose();
   };
 
-  const back = () => setStep(s => Math.max(0, s - 1));
-  const next = () => setStep(s => Math.min(s + 1, steps.length - 1));
+  const goTo = (index: number) => {
+    setStep(index);
+    if (!rememberStep) return;
+    setResumeStep(0);
+    try {
+      if (index === 0) localStorage.removeItem(checkpointKey);
+      else localStorage.setItem(checkpointKey, String(index));
+    } catch {
+      // Progress remains available in this dialog until it closes.
+    }
+    if (resumeStep) dialog.current?.focus({ preventScroll: true });
+  };
+  const back = () => goTo(Math.max(0, step - 1));
+  const next = () => goTo(Math.min(step + 1, steps.length - 1));
   const handleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Tab') {
@@ -80,6 +105,13 @@ export default function SimulationGuide({ title, notice, steps, storageKey, onCl
           <p className={lab.caption}>{notice}</p>
           <h2 id={heading} className={lab.title}>{title}</h2>
         </div>
+        {resumeStep > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>Saved at step {resumeStep + 1}</span>
+            <button type="button" className={lab.action} onClick={() => goTo(resumeStep)}>Resume</button>
+            <button type="button" className={lab.secondary} onClick={() => goTo(0)}>Restart</button>
+          </div>
+        )}
         <progress aria-label="Lesson progress" value={step + 1} max={steps.length} className="block h-1.5 w-full" />
         <p id={description} aria-live="polite" className={lab.copy}>{steps[step]}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">

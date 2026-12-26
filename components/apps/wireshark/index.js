@@ -1,616 +1,774 @@
-import lab from '../Simulation.module.css';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { parsePcap } from '../../../utils/pcap';
+import { displayPredicate, getRowColor, protocolName } from './utils';
+import { Bytes, Details, layersFor } from './Inspection';
+import { MenuBar, Popup, Splitter, Icon } from './Controls';
 import Waterfall from './Waterfall';
 import BurstChart from './BurstChart';
-import { protocolName, getRowColor, matchesDisplayFilter } from './utils';
-import DecodeTree from './DecodeTree';
-import FlowGraph from '../../../apps/wireshark/components/FlowGraph';
-import FilterHelper from '../../../apps/wireshark/components/FilterHelper';
 import ColorRuleEditor from '../../../apps/wireshark/components/ColorRuleEditor';
-import { parsePcap } from '../../../utils/pcap';
-import SimulationBanner from '../SimulationBanner';
+import FlowGraph from '../../../apps/wireshark/components/FlowGraph';
+import s from './Viewer.module.css';
 
-const toHex = (bytes) =>
-  Array.from(bytes, (b, i) =>
-    `${b.toString(16).padStart(2, '0')}${(i + 1) % 16 === 0 ? '\n' : ' '}`
-  ).join('');
-
-const sampleCaptures = [
-  {
-    id: 'http',
-    label: 'HTTP Sample',
-    path: '/samples/wireshark/http.pcap',
-    note: 'Simulated web browsing with HTTP requests and responses.'
-  },
-  {
-    id: 'dns',
-    label: 'DNS Sample',
-    path: '/samples/wireshark/dns.pcap',
-    note: 'Simulated DNS lookups across internal resolver traffic.'
-  }
+const columns = ['No.', 'Time', 'Source', 'Destination', 'Protocol', 'Length', 'Info'];
+const examples = [
+  'tcp',
+  'udp',
+  'dns',
+  'http',
+  'tcp.port == 80',
+  'udp.port == 53',
+  'frame.len > 100',
+  'ip.addr == 192.0.2.10 && tcp',
 ];
+function download(data, name, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function displayTime(p, start) {
+  return (Number(p.timestamp) - start).toFixed(6);
+}
+const values = (p, start) => [p.number, displayTime(p, start), p.src, p.dest, p.label, p.len, p.info];
+function exportRows(rows, start) {
+  const csv = [columns, ...rows.map((p) => values(p, start))]
+    .map((row) =>
+      row
+        .map((value) => {
+          const text = String(value);
+          return '"' + (/^\s*[=+\-@]/.test(text) ? "'" : '') + text.replaceAll('"', '""') + '"';
+        })
+        .join(','),
+    )
+    .join('\r\n');
+  download(csv, 'displayed-packets.csv', 'text/csv;charset=utf-8');
+}
 
-// Basic BPF-style filtering support
-const matchesBpf = (packet, expr) => {
-  if (!expr) return true;
-  const f = expr.trim().toLowerCase();
-  if (f === 'tcp') return packet.protocol === 6;
-  if (f === 'udp') return packet.protocol === 17;
-  if (f === 'icmp') return packet.protocol === 1;
-  const port = f.match(/^port (\d+)$/);
-  if (port) {
-    const num = parseInt(port[1], 10);
-    return packet.sport === num || packet.dport === num;
-  }
-  const host = f.match(/^host (.+)$/);
-  if (host) {
-    const ip = host[1];
-    return packet.src === ip || packet.dest === ip;
-  }
-  return true;
-};
-
-const WiresharkApp = ({ initialPackets = [] }) => {
-  const [packets, setPackets] = useState(initialPackets);
-  const [socket, setSocket] = useState(null);
-  const [tlsKeys, setTlsKeys] = useState('');
-  const [protocolFilter, setProtocolFilter] = useState('');
-  const [filter, setFilter] = useState('');
-  const [bpf, setBpf] = useState('');
-  const [colorRules, setColorRules] = useState([]);
-  const [paused, setPaused] = useState(false);
-  const [timeline, setTimeline] = useState([]);
-  const [minuteData, setMinuteData] = useState([]);
-  const [viewIndex, setViewIndex] = useState(0);
-  const [announcement, setAnnouncement] = useState('');
-  const [selectedPacket, setSelectedPacket] = useState(null);
-  const [view, setView] = useState('packets');
-  const [error, setError] = useState('');
-  const [activeSampleId, setActiveSampleId] = useState(sampleCaptures[0].id);
-  const [sampleNote, setSampleNote] = useState(sampleCaptures[0].note);
-  const [showHelp, setShowHelp] = useState(false);
-  const workerRef = useRef(null);
-  const pausedRef = useRef(false);
-  const prefersReducedMotion = useRef(false);
-  const VISIBLE = 100;
-
-  const interfaces = [
-    { name: 'eth0', type: 'wired' },
-    { name: 'wlan0', type: 'wireless' },
-  ];
-
-  // Load persisted filter on mount
+function Table({ rows, current, choose, start, sort, arrange, rules, colors, plain, font, marked }) {
+  const scroller = useRef(null);
+  const [scroll, setScroll] = useState(0);
+  const rowH = font + 7;
+  const index = rows.indexOf(current);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem('wireshark-filter');
-      if (saved) setFilter(saved);
-      prefersReducedMotion.current = window.matchMedia(
-        '(prefers-reduced-motion: reduce)'
-      ).matches;
-    }
-  }, []);
-
-  // instantiate worker for burst grouping
-  useEffect(() => {
-    if (typeof window !== 'undefined' && typeof Worker === 'function') {
-      const worker = new Worker(new URL('./burstWorker.js', import.meta.url));
-      worker.onmessage = (e) => {
-        if (e.data.type === 'burst') {
-          setAnnouncement(`Burst starting at ${e.data.start}`);
-        }
-        if (e.data.type === 'timeline') {
-          setTimeline(e.data.timeline);
-        }
-        if (e.data.type === 'minutes') {
-          setMinuteData(e.data.minutes);
-        }
-      };
-      // seed worker with any bundled packets
-      initialPackets.forEach((pkt) => worker.postMessage(pkt));
-      workerRef.current = worker;
-      return () => worker.terminate();
-    }
-    return undefined;
-  }, [initialPackets]);
-
-  useEffect(() => {
-    pausedRef.current = paused;
-  }, [paused]);
-
-  useEffect(() => {
-    if (!paused) {
-      setViewIndex(Math.max(0, timeline.length - VISIBLE));
-    }
-  }, [timeline, paused]);
-
-  const handleFilterChange = (val) => {
-    setFilter(val);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('wireshark-filter', val);
-    }
-  };
-
-
-  const handleBpfChange = (e) => {
-    setBpf(e.target.value);
-  };
-
-  const handleTLSKeyUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => setTlsKeys(reader.result);
-      reader.readAsText(file);
-    }
-  };
-
-  const handleFile = async (file) => {
-    try {
-      const buffer = await file.arrayBuffer();
-      const parsed = parsePcap(buffer);
-      setPackets(parsed);
-      setTimeline(parsed);
-      setSampleNote('Loaded custom capture file locally.');
-      setError('');
-    } catch (err) {
-      setError(err.message || 'Unsupported file');
-    }
-  };
-
-  const handleSampleLoad = async () => {
-    const sample = sampleCaptures.find((s) => s.id === activeSampleId);
-    if (!sample) return;
-    try {
-      const res = await fetch(sample.path);
-      const buffer = await res.arrayBuffer();
-      const parsed = parsePcap(buffer);
-      setPackets(parsed);
-      setTimeline(parsed);
-      setSampleNote(sample.note);
-      setError('');
-    } catch (err) {
-      setError(err.message || 'Failed to load sample capture');
-    }
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (
-      file &&
-      (file.name.endsWith('.pcap') || file.name.endsWith('.pcapng'))
-    ) {
-      handleFile(file);
-    } else {
-      setError('Unsupported file format');
-    }
-  };
-
-  const handleDragOver = (e) => {
-    e.preventDefault();
-  };
-
-  const startCapture = () => {
-    setError('Live capture is disabled in this offline simulation. Load a bundled PCAP sample instead.');
-  };
-
-  const stopCapture = () => {
-    setSocket(null);
-  };
-
-  const handlePause = () => {
-    setPaused((p) => {
-      const next = !p;
-      setAnnouncement(next ? 'Capture paused' : 'Capture resumed');
-      return next;
-    });
-  };
-
-  const handleScrub = (e) => {
-    const idx = parseInt(e.target.value, 10);
-    setViewIndex(idx);
-    setAnnouncement(`Viewing packets starting at index ${idx}`);
-  };
-
-  const protocols = Array.from(new Set(packets.map((p) => protocolName(p.protocol))));
-  const filteredPackets = packets
-    .filter((p) => matchesDisplayFilter(p, filter))
-    .filter((p) => matchesBpf(p, bpf))
-    .filter((p) => !protocolFilter || protocolName(p.protocol) === protocolFilter);
-  const trafficInsights = useMemo(() => {
-    const hostCounts = new Map();
-    filteredPackets.forEach((packet) => {
-      if (packet.src) {
-        hostCounts.set(packet.src, (hostCounts.get(packet.src) || 0) + 1);
-      }
-      if (packet.dest) {
-        hostCounts.set(packet.dest, (hostCounts.get(packet.dest) || 0) + 1);
-      }
-    });
-
-    const topHosts = Array.from(hostCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5);
-
-    return {
-      uniqueHosts: hostCounts.size,
-      topHosts,
+    const el = scroller.current;
+    if (index < 0 || !el) return;
+    const y = index * rowH;
+    if (y < el.scrollTop) el.scrollTop = y;
+    else if (y + rowH + 26 > el.scrollTop + el.clientHeight)
+      el.scrollTop = Math.max(0, y + rowH + 26 - el.clientHeight);
+    setScroll(el.scrollTop);
+  }, [index, rowH]);
+  const from = Math.max(0, Math.min(rows.length - 200, Math.floor(scroll / rowH) - 24));
+  const keys = (e) => {
+    if (e.target !== e.currentTarget) return;
+    const page = Math.max(1, Math.floor((e.currentTarget.clientHeight - 22) / rowH));
+    const keys = {
+      ArrowUp: index - 1,
+      ArrowDown: index + 1,
+      PageDown: index + page,
+      PageUp: index - page,
+      Home: 0,
+      End: rows.length - 1,
     };
-  }, [filteredPackets]);
-  const hasTlsKeys = !!tlsKeys;
-  const filteredCount = filteredPackets.length;
-
-  const focusHost = (host) => {
-    const nextFilter = `ip.addr == ${host}`;
-    handleFilterChange(nextFilter);
-    setAnnouncement(`Focused display filter on host ${host}`);
+    if (Object.hasOwn(keys, e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      choose(rows[Math.max(0, Math.min(rows.length - 1, keys[e.key]))]);
+    }
   };
-
   return (
     <div
-      className={`${lab.lab} flex h-full w-full flex-col overflow-auto bg-black text-green-400 [&>*]:shrink-0`}
-      onDrop={handleDrop}
-      onDragOver={handleDragOver}
+      ref={scroller}
+      className={s.grid}
+      role="region"
+      aria-label="Packet list"
+      tabIndex={0}
+      onKeyDown={keys}
+      onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
     >
-      {/* Wireshark Header with Logo */}
-      <div className="flex items-center gap-3 px-3 py-2 bg-gradient-to-r from-blue-900 to-blue-700 border-b border-blue-600">
-        <svg viewBox="0 0 24 24" className="w-6 h-6 text-blue-200" fill="currentColor">
-          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
-        </svg>
-        <span className="text-lg font-semibold text-white tracking-wide">Wireshark</span>
-        <span className="text-xs text-blue-200">Network Protocol Analyzer (Demo)</span>
-      </div>
-      <div className="p-2 bg-gray-900">
-        <SimulationBanner
-          toolName="Wireshark"
-          message="Capture files are bundled for simulations. Live capture is not enabled in this demo."
+      <table aria-label="Packets" aria-rowcount={rows.length + 1} style={{ '--line': rowH + 'px' }}>
+        <colgroup>
+          {[6, 9, 14, 14, 8, 7].map((n, i) => (
+            <col key={i} style={{ width: n + '%' }} />
+          ))}
+          <col />
+          {plain && <col />}
+        </colgroup>
+        <thead>
+          <tr>
+            {columns.map((name, i) => (
+              <th
+                scope="col"
+                key={name}
+                aria-sort={sort.col === i ? (sort.order === 1 ? 'ascending' : 'descending') : 'none'}
+              >
+                <button onClick={() => arrange({ col: i, order: sort.col === i ? -sort.order : 1 })}>
+                  {name}
+                  {sort.col === i ? (sort.order === 1 ? ' ▴' : ' ▾') : ''}
+                </button>
+              </th>
+            ))}
+            {plain && <th>Plaintext sample</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {from > 0 && <tr aria-hidden="true" style={{ height: from * rowH }} />}
+          {rows.slice(from, from + 200).map((p, i) => (
+            <tr
+              key={p.number}
+              aria-rowindex={from + i + 2}
+              aria-selected={current === p}
+              data-proto={marked.includes(p.number) ? 'Marked' : colors ? p.label : ''}
+              className={colors ? getRowColor(p, rules) : undefined}
+              onClick={() => {
+                scroller.current.focus({ preventScroll: true });
+                choose(p);
+              }}
+            >
+              {values(p, start).map((v, j) => (
+                <td key={j} title={String(v)}>
+                  {v}
+                </td>
+              ))}
+              {plain && <td>{p.plaintext}</td>}
+            </tr>
+          ))}
+          {from + 200 < rows.length && (
+            <tr aria-hidden="true" style={{ height: (rows.length - from - 200) * rowH }} />
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TrafficGraph({ rows, rules }) {
+  const [offset, setOffset] = useState(0);
+  const [interval, setIntervalSize] = useState(100);
+  const minutes = useMemo(() => {
+    const bins = new Map();
+    if (rows.length) {
+      let start = Infinity;
+      for (const packet of rows) start = Math.min(start, Number(packet.timestamp));
+      for (const packet of rows) {
+        const bin = Math.floor(
+          Math.round((Number(packet.timestamp) - start) * 1000000) / (interval * 1000),
+        );
+        bins.set(bin, (bins.get(bin) || 0) + 1);
+      }
+    }
+    return Array.from(bins, ([minute, count]) => ({ minute, count })).sort((a, b) => a.minute - b.minute);
+  }, [rows, interval]);
+  const from = Math.min(offset, Math.max(0, rows.length - 1));
+  return (
+    <>
+      <p>Packet order · drag the slider to inspect the next group of frames.</p>
+      <Waterfall
+        packets={rows.slice(from, from + 52)}
+        viewIndex={0}
+        colorRules={rules}
+        prefersReducedMotion
+      />
+      <label>
+        From displayed packet {from + 1}
+        <input
+          aria-label="First displayed packet"
+          type="range"
+          min="0"
+          max={Math.max(0, rows.length - 1)}
+          value={from}
+          onChange={(e) => setOffset(+e.target.value)}
         />
-      </div>
-      <p className="text-yellow-300 text-xs p-2 bg-gray-900">
-        Bundled capture for lab use only. No live traffic.
-      </p>
-      <div className="px-2 pb-2 bg-gray-900 text-xs flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setShowHelp((prev) => !prev)}
-          className="rounded border border-white/10 px-2 py-1 text-white/80 hover:text-white"
-          aria-expanded={showHelp}
-        >
-          {showHelp ? 'Hide' : 'About this tool'}
-        </button>
-        <span className="text-white/70">
-          Practice display filters, packet inspection, and protocol decoding in a safe demo.
-        </span>
-      </div>
-      {showHelp && (
-        <div className="mx-2 mb-2 rounded border border-white/10 bg-gray-900 p-3 text-xs text-white/80">
-          <p className="font-semibold text-white">Wireshark learning tips</p>
-          <ul className="mt-1 list-disc space-y-1 pl-4">
-            <li>
-              Display filters highlight matching packets; BPF filters reduce the
-              capture set before display.
-            </li>
-            <li>
-              Try filters like <span className="font-mono">tcp</span>,{' '}
-              <span className="font-mono">http</span>, or{' '}
-              <span className="font-mono">ip.addr == 10.0.0.5</span>.
-            </li>
-            <li>Packet details explain common fields (IP, TCP, HTTP).</li>
-          </ul>
-        </div>
-      )}
-      {error && (
-        <p className="text-red-400 text-xs p-2 bg-gray-900">{error}</p>
-      )}
-      <div className={`${lab.columns} bg-gray-900 p-2`}>
-        {interfaces.map((iface) => (
-          <div
-            key={iface.name}
-            className="flex items-center justify-between bg-gray-800 rounded p-2"
-          >
-            <div className="flex items-center space-x-2">
-              <Image
-                src={
-                  iface.type === 'wired'
-                    ? '/themes/Yaru/status/network-wireless-signal-good-symbolic.svg'
-                    : '/themes/Yaru/status/network-wireless-signal-good-symbolic.svg'
-                }
-                alt={iface.type}
-                width={24}
-                height={24}
-              />
-              <span className="text-white">{iface.name}</span>
-            </div>
-            <div className="flex items-center space-x-1">
-              <button
-                onClick={startCapture}
-                aria-label={`start capture on ${iface.name}`}
-                className="p-1"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="w-6 h-6"
-                >
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-              </button>
-              <button
-                onClick={stopCapture}
-                aria-label={`stop capture on ${iface.name}`}
-                className="p-1"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="w-6 h-6"
-                >
-                  <path d="M6 6h12v12H6z" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="p-2 flex space-x-2 bg-gray-900 flex-wrap">
-        <div className="flex flex-wrap items-center gap-2">
+      </label>
+      <p>
+        <label>
+          Interval
           <select
-            value={activeSampleId}
-            onChange={(e) => setActiveSampleId(e.target.value)}
-            aria-label="Select sample capture"
-            className="px-2 py-1 bg-gray-800 rounded text-white"
+            value={interval}
+            aria-label="Traffic interval"
+            onChange={(e) => setIntervalSize(+e.target.value)}
           >
-            {sampleCaptures.map((sample) => (
-              <option key={sample.id} value={sample.id}>
-                {sample.label}
+            {[10, 100, 1000, 60000].map((ms) => (
+              <option value={ms} key={ms}>
+                {ms} ms
               </option>
             ))}
           </select>
-          <button
-            onClick={handleSampleLoad}
-            className="px-3 py-1 bg-gray-700 rounded"
-          >
-            Load Sample
-          </button>
-          {sampleNote && <span className="text-xs text-gray-300">{sampleNote}</span>}
+        </label>
+      </p>
+      <BurstChart minutes={minutes.slice(0, 200)} interval={interval} />
+      <p>
+        First {Math.min(minutes.length, 200)} non-empty intervals, relative to the first displayed time.
+      </p>
+      <details>
+        <summary>Packet counts</summary>
+        {minutes.slice(0, 200).map((b) => (
+          <div key={b.minute}>
+            {b.minute * interval} ms · {b.count} packets
+          </div>
+        ))}
+      </details>
+    </>
+  );
+}
+
+function Statistics({ rows, total, focus }) {
+  const hosts = new Map(),
+    protocols = new Map();
+  for (const p of rows) {
+    for (const addr of [p.src, p.dest]) if (addr) hosts.set(addr, (hosts.get(addr) || 0) + 1);
+    protocols.set(p.label, (protocols.get(p.label) || 0) + 1);
+  }
+  return (
+    <div className={s.stats}>
+      <p>
+        Unique hosts: {hosts.size} · Displayed: {rows.length} / {total}
+      </p>
+      {[...protocols].map(([label, count]) => (
+        <div key={label}>
+          {label}
+          <meter max={rows.length} value={count} />
+          {count}
         </div>
-        <button
-          onClick={startCapture}
-          disabled={!!socket}
-          className="px-3 py-1 bg-gray-700 rounded disabled:opacity-50"
-        >
-          Start
-        </button>
-        <button
-          onClick={stopCapture}
-          disabled={!socket}
-          className="px-3 py-1 bg-gray-700 rounded disabled:opacity-50"
-        >
-          Stop
-        </button>
-        <input
-          type="file"
-          accept=".keys,.txt,.log"
-          onChange={handleTLSKeyUpload}
-          aria-label="TLS key file"
-          className="px-2 py-1 bg-gray-800 rounded text-white"
-        />
-        <FilterHelper value={filter} onChange={handleFilterChange} />
-        <input
-          value={bpf}
-          onChange={handleBpfChange}
-          list="bpf-suggestions"
-          placeholder="BPF filter (e.g. tcp, port 80)"
-          aria-label="BPF filter"
-          className="px-2 py-1 bg-gray-800 rounded text-white"
-        />
-        <datalist id="bpf-suggestions">
-          <option value="tcp">tcp</option>
-          <option value="udp">udp</option>
-          <option value="icmp">icmp</option>
-          <option value="port 80">port 80</option>
-          <option value="host 10.0.0.1">host 10.0.0.1</option>
-        </datalist>
-        <a
-          href="https://www.wireshark.org/docs/dfref/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-blue-400 underline whitespace-nowrap"
-        >
-          Display filter docs
-        </a>
-        <ColorRuleEditor rules={colorRules} onChange={setColorRules} />
-        <button
-          onClick={handlePause}
-          className="px-3 py-1 bg-gray-700 rounded"
-          aria-pressed={paused}
-        >
-          {paused ? 'Resume' : 'Pause'}
-        </button>
-        <input
-          type="range"
-          min="0"
-          max={Math.max(0, timeline.length - VISIBLE)}
-          value={viewIndex}
-          onChange={handleScrub}
-          aria-label="Scrub timeline"
-          className="flex-1 waterfall-cq"
-        />
-      </div>
-      <div className="waterfall-cq">
-        <Waterfall
-          packets={timeline}
-          colorRules={colorRules}
-          viewIndex={viewIndex}
-          prefersReducedMotion={prefersReducedMotion.current}
-        />
-      </div>
-      <BurstChart minutes={minuteData} />
-      <div className="p-2 flex space-x-2 bg-gray-900 overflow-x-auto">
-        <span className="text-xs text-gray-300 self-center">
-          Showing {filteredCount} of {packets.length} packets
-        </span>
-        <button
-          className={`px-2 py-1 rounded border ${protocolFilter === '' ? 'bg-gray-700' : 'bg-gray-800'
-            }`}
-          onClick={() => setProtocolFilter('')}
-        >
-          All
-        </button>
-        {protocols.map((proto) => (
+      ))}
+      <h3>Endpoints by packet count</h3>
+      {[...hosts]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 20)
+        .map(([ip, n]) => (
+          <button key={ip} aria-label={'Focus host ' + ip} onClick={() => focus(ip)}>
+            {ip} · {n}
+          </button>
+        ))}
+    </div>
+  );
+}
+
+/** Inspect a supplied teaching trace or a bounded local capture. No network interface is accessed. */
+export default function WiresharkApp({ initialPackets = undefined }) {
+  const [trace, setTrace] = useState(() => ({
+    name: initialPackets ? 'Training data' : 'http.pcap',
+    packets: (initialPackets || []).map((p, i) => ({
+      data: new Uint8Array(),
+      len: 0,
+      ...p,
+      number: i + 1,
+      label: p.label || protocolName(p.protocol),
+    })),
+  }));
+  const { packets, name, buffer } = trace;
+  const [error, report] = useState(''),
+    [loading, load] = useState(!initialPackets);
+  const [filter, setFilter] = useState(''),
+    [rules, updateRules] = useState([]),
+    [plain, setPlain] = useState(false);
+  const [sort, arrange] = useState({ col: 0, order: 1 }),
+    [selection, select] = useState(1);
+  const [panel, show] = useState(''),
+    [font, zoom] = useState(14),
+    [colors, colorize] = useState(true);
+  const [expanded, expand] = useState({ tcp: true, udp: true }),
+    [fieldKey, setField] = useState(null);
+  const [top, setTop] = useState(46),
+    [bottom, setBottom] = useState(77);
+  const [playing, replay] = useState(false),
+    [marked, mark] = useState([]);
+  const [preset, save] = useState([]);
+  const file = useRef(null),
+    search = useRef(null),
+    request = useRef(null),
+    anchor = useRef(null);
+  const setSearch = useCallback((text) => {
+    setField(null);
+    setFilter(text);
+    try {
+      if (text) window.localStorage.setItem('wireshark-filter', text);
+      else window.localStorage.removeItem('wireshark-filter');
+    } catch {}
+  }, []);
+  const open = useCallback(
+    async (source, initial = false) => {
+      const turn = {};
+      request.current = turn;
+      load(true);
+      report('');
+      show('');
+      replay(false);
+      try {
+        const local = typeof source !== 'string';
+        if (local && source.size > 16 * 1024 * 1024) throw new Error('Choose a capture up to 16 MiB.');
+        const input = local ? source : await fetch('/samples/wireshark/' + source);
+        if (!local && !input.ok) throw new Error('Sample unavailable. Try opening a local file.');
+        const bytes = await input.arrayBuffer();
+        if (turn !== request.current) return;
+        const parsed = parsePcap(bytes);
+        setTrace({ name: local ? source.name : source, packets: parsed, buffer: bytes });
+        select(initial ? 6 : 1);
+        setField(initial ? 'tcp.ack_raw' : null);
+        arrange({ col: 0, order: 1 });
+        mark([]);
+        setPlain(false);
+        if (!initial) setSearch('');
+      } catch (e) {
+        if (turn === request.current) report(e.message || 'Unable to read capture.');
+      } finally {
+        if (turn === request.current) load(false);
+      }
+    },
+    [setSearch],
+  );
+  useEffect(() => {
+    if (!initialPackets) open('http.pcap', true);
+    try {
+      setFilter((localStorage.getItem('wireshark-filter') || '').slice(0, 256));
+    } catch {}
+    return () => {
+      request.current = null;
+    };
+  }, [initialPackets, open]);
+  const fn = useMemo(() => displayPredicate(filter), [filter]);
+  const start = Number(packets[0]?.timestamp || 0);
+  const rows = useMemo(() => {
+    if (!fn) return [];
+    const result = packets.filter(fn);
+    if (sort.col || sort.order < 0)
+      result.sort((a, b) => {
+        const key = ['number', 'timestamp', 'src', 'dest', 'label', 'len', 'info'][sort.col];
+        return (
+          sort.order *
+          (typeof a[key] === 'number' || key === 'timestamp'
+            ? Number(a[key]) - Number(b[key])
+            : a[key].localeCompare(b[key], undefined, { numeric: true }))
+        );
+      });
+    return result;
+  }, [packets, sort, fn]);
+  const current = rows.find((p) => p.number === selection) || rows[0],
+    index = rows.indexOf(current);
+  const layers = useMemo(() => layersFor(current), [current]);
+  const field =
+    typeof fieldKey === 'object' ? fieldKey : layers.flatMap((l) => l.rows).find((f) => f.key === fieldKey);
+  const pick = (f) => {
+    setField(f.group ? f.key : f);
+    if (f.group) expand({ ...expanded, [f.group]: true });
+  };
+  const choose = useCallback((p) => {
+    if (!p) return;
+    select(p.number);
+    setField('');
+  }, []);
+  useEffect(() => {
+    if (!playing) return;
+    if (index < 0 || index === rows.length - 1) {
+      replay(false);
+      return;
+    }
+    const timer = setTimeout(() => choose(rows[index + 1]), 450);
+    return () => clearTimeout(timer);
+  }, [playing, rows, index, choose]);
+  const play = () => {
+    if (index === rows.length - 1) choose(rows[0]);
+    replay(true);
+  };
+  const focusSearch = () => {
+    search.current.focus();
+    search.current.select();
+  };
+  const clear = () => {
+    setSearch('');
+    show('');
+    focusSearch();
+  };
+  const openFile = () => file.current.click(),
+    reset = () => {
+      setSearch('');
+      choose(packets[0]);
+      arrange({ col: 0, order: 1 });
+      replay(false);
+      setField('');
+    };
+  const back = () => choose(rows[index - 1]),
+    next = () => choose(rows[index + 1]),
+    first = () => choose(rows[0]),
+    last = () => choose(rows[rows.length - 1]);
+  const toggle = () => colorize(!colors),
+    bigger = () => zoom(Math.min(19, font + 1)),
+    smaller = () => zoom(Math.max(11, font - 1));
+  const csv = () => exportRows(rows, start);
+  const protocols = [...new Set(packets.map((p) => protocolName(p.protocol)))];
+  const status = field
+    ? field.name + ' (' + field.key + '), ' + field.size + ' bytes'
+    : name + ' · Offline';
+  const tools = [
+    ['play', 'Play displayed packets', play, !rows.length || playing],
+    ['stop', 'Stop replay', () => replay(false), !playing],
+    [
+      'reload',
+      'Restart replay',
+      () => {
+        first();
+        replay(true);
+      },
+      !rows.length,
+    ],
+    ['open', 'Open capture', openFile],
+    ['save', 'Export displayed CSV', csv, !rows.length],
+    ['clear', 'Clear all filters', clear, !filter],
+    ['find', 'Find packet', focusSearch],
+    ['prev', 'Previous packet', back, index < 1],
+    ['next', 'Next packet', next, index < 0 || index === rows.length - 1],
+    ['first', 'First packet', first, !rows.length],
+    ['last', 'Last packet', last, !rows.length],
+    ['chart', 'Traffic insights', () => show('Traffic insights')],
+    ['color', 'Toggle packet coloring', toggle, false, colors],
+    ['zoom', 'Zoom in', bigger, font >= 19],
+    ['shrink', 'Zoom out', smaller, font <= 11],
+    [
+      'fit',
+      'Reset layout',
+      () => {
+        zoom(14);
+        setTop(46);
+        setBottom(77);
+      },
+    ],
+  ];
+  const menus = {
+    File: [
+      ['Open capture…', openFile],
+      ['HTTP sample', () => open('http.pcap')],
+      ['DNS sample', () => open('dns.pcap')],
+      ['Save capture…', () => download(buffer, name, 'application/octet-stream'), !buffer],
+      ['Export displayed CSV…', csv, !rows.length],
+    ],
+    Edit: [
+      ['Find packet', focusSearch],
+      ['Clear all filters', clear, !filter],
+      [
+        'Mark / unmark packet',
+        () =>
+          mark(
+            marked.includes(current.number)
+              ? marked.filter((n) => n !== current.number)
+              : [...marked, current.number],
+          ),
+        !current,
+      ],
+      ['Show marked packets', () => show('Marked packets'), !marked.length],
+    ],
+    View: [
+      ['Colorize packet list', toggle],
+      ['Coloring rules…', () => show('Coloring rules')],
+      ['Zoom in', bigger],
+      ['Zoom out', smaller],
+      ['Reset layout', tools.at(-1)[2]],
+      ['Collapse packet details', () => expand({})],
+      ['Expand packet details', () => expand(Object.fromEntries(layers.map((l) => [l.id, true])))],
+    ],
+    Go: [
+      ['First packet', first, !rows.length],
+      ['Previous packet', back, index < 1],
+      ['Next packet', next, index < 0 || index === rows.length - 1],
+      ['Last packet', last, !rows.length],
+      ['Go to packet…', () => show('Go to packet')],
+    ],
+    Capture: [
+      ['Replay displayed packets', play, !rows.length],
+      ['Stop replay', () => replay(false), !playing],
+      ['Reset display', reset],
+    ],
+    Analyze: [
+      ['Display filters…', () => show('Display filters')],
+      ['Filter by source', () => setSearch('ip.src == ' + current.src), !current?.ip],
+      ['Filter by destination', () => setSearch('ip.dst == ' + current.dest), !current?.ip],
+    ],
+    Statistics: [
+      ['Traffic insights', () => show('Traffic insights')],
+      ['I/O graph', () => show('I/O graph'), !rows.length],
+      ['Flow graph', () => show('Flow graph'), !rows.length],
+    ],
+    Tools: [
+      ['Coloring rules…', () => show('Coloring rules')],
+      ['Export displayed CSV…', csv, !rows.length],
+    ],
+    Help: [
+      ['Keyboard shortcuts', () => show('About this viewer')],
+      ['Supported formats', () => show('About this viewer')],
+    ],
+  };
+  const keyDown = (e) => {
+    if (e.key === 'Escape' && panel) {
+      e.preventDefault();
+      e.stopPropagation();
+      show('');
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const action = { '/': focusSearch, f: focusSearch, o: openFile, g: () => show('Go to packet') }[e.key];
+    if (action) {
+      e.stopPropagation();
+      e.preventDefault();
+      action();
+    }
+  };
+  return (
+    <div
+      className={s.root}
+      data-viewer="pcap"
+      onKeyDown={keyDown}
+      style={{ '--font': font + 'px' }}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const f = e.dataTransfer.files[0];
+        if (f) open(f);
+      }}
+    >
+      <MenuBar menus={menus} filename={name} />
+      <input
+        hidden
+        ref={file}
+        aria-label="Open capture file"
+        type="file"
+        accept=".pcap,.pcapng,.cap"
+        onChange={(e) => {
+          const f = e.target.files[0];
+          if (f) open(f);
+          e.target.value = '';
+        }}
+      />
+      <div className={s.tools} role="toolbar" aria-label="Packet tools">
+        {tools.map(([icon, title, run, disabled, pressed]) => (
           <button
-            key={proto}
-            className={`px-2 py-1 rounded border ${protocolFilter === proto ? 'bg-gray-700' : 'bg-gray-800'
-              }`}
-            onClick={() => setProtocolFilter(proto)}
+            key={icon}
+            type="button"
+            title={title}
+            data-icon={icon}
+            aria-label={title}
+            aria-pressed={pressed}
+            disabled={disabled}
+            onClick={run}
           >
-            {proto}
+            <Icon name={icon} />
           </button>
         ))}
       </div>
-      <section className="mx-2 mb-2 rounded border border-white/10 bg-gray-900 p-3 text-xs text-white/80">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold text-white">Traffic insights</p>
-          <div className="flex items-center gap-3 text-[11px] text-gray-300">
-            <span>Total: {packets.length}</span>
-            <span>Displayed: {filteredCount}</span>
-            <span>Unique hosts: {trafficInsights.uniqueHosts}</span>
-          </div>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {trafficInsights.topHosts.length ? (
-            trafficInsights.topHosts.map(([host, count]) => (
-              <button
-                key={host}
-                type="button"
-                onClick={() => focusHost(host)}
-                className="rounded border border-blue-400/40 bg-blue-500/10 px-2 py-1 text-left text-[11px] text-blue-200 hover:bg-blue-500/20"
-                aria-label={`Focus host ${host}`}
-              >
-                {host} <span className="text-blue-100/80">({count})</span>
-              </button>
-            ))
-          ) : (
-            <p className="text-gray-400">Load a sample capture to explore top hosts.</p>
-          )}
-          {filter.startsWith('ip.addr == ') && (
-            <button
-              type="button"
-              onClick={() => handleFilterChange('')}
-              className="rounded border border-white/20 px-2 py-1 text-[11px] text-white/80 hover:text-white"
-            >
-              Clear host focus
-            </button>
-          )}
-        </div>
-      </section>
-      <div className="p-2 flex space-x-2 bg-gray-900">
-        <button
-          className={`px-2 py-1 rounded border ${view === 'packets' ? 'bg-gray-700' : 'bg-gray-800'
-            }`}
-          aria-pressed={view === 'packets'}
-          onClick={() => setView('packets')}
-        >
-          Packets
+      <div className={s.bar}>
+        <button title="Saved filters" aria-label="Saved filters" onClick={() => show('Display filters')}>
+          <Icon name="flag" />
         </button>
+        <input
+          ref={search}
+          type="text"
+          aria-invalid={!fn}
+          aria-label="Display filter"
+          maxLength={256}
+          placeholder="Apply a display filter …  <Ctrl-/>"
+          value={filter}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') first();
+            if (e.key === 'Escape' && filter) {
+              e.stopPropagation();
+              clear();
+            }
+          }}
+        />
+        {filter && (
+          <button onClick={clear} aria-label="Remove display filter">
+            ×
+          </button>
+        )}
+        <button className={s.apply} aria-label="Apply filter" disabled={!fn} onClick={first}>
+          <Icon name="next" />
+        </button>
+        <button onClick={() => show('Display filters')}>Expression…</button>
         <button
-          className={`px-2 py-1 rounded border ${view === 'flows' ? 'bg-gray-700' : 'bg-gray-800'
-            }`}
-          aria-pressed={view === 'flows'}
-          onClick={() => setView('flows')}
+          disabled={!filter || !fn}
+          aria-label="Save display filter"
+          title="Save in this window"
+          onClick={() => {
+            save([...new Set([...preset, filter])]);
+            show('Display filters');
+          }}
         >
-          Flows
+          +
         </button>
       </div>
-      {view === 'packets' ? (
-        <>
-          <div className="min-h-36 flex-1 overflow-auto">
-            <table className="min-w-full text-xs">
-              <thead className="bg-gray-800">
-                <tr>
-                  <th className="px-2 py-1 text-left">Time</th>
-                  <th className="px-2 py-1 text-left">Length</th>
-                  <th className="px-2 py-1 text-left">Summary</th>
-                  {hasTlsKeys && (
-                    <th className="px-2 py-1 text-left">Plaintext</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPackets.map((p, i) => {
-                  const isMatch = matchesDisplayFilter(p, filter);
-                  return (
-                    <tr
-                      key={i}
-                      onClick={() => setSelectedPacket(p)}
-                      className={`${i % 2 ? 'bg-gray-900' : 'bg-gray-800'} ${getRowColor(
-                        p,
-                        colorRules
-                      )} ${isMatch ? 'bg-yellow-900' : ''} ${selectedPacket === p ? 'outline outline-1 outline-yellow-400' : ''
-                        }`}
-                    >
-                      <td className="px-2 py-1 whitespace-nowrap">{p.timestamp}</td>
-                      <td className="px-2 py-1 whitespace-nowrap">{p.len}</td>
-                      <td className="px-2 py-1">{p.info}</td>
-                      {hasTlsKeys && (
-                        <td className="px-2 py-1">{p.plaintext || p.decrypted}</td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="p-2 bg-gray-900 overflow-auto text-xs h-40">
-            {selectedPacket ? (
+      {error && (
+        <div role="alert" className={s.error}>
+          {error}
+          <button onClick={() => report('')}>Dismiss</button>
+        </div>
+      )}
+      <div
+        className={s.panes}
+        style={{
+          gridTemplateRows:
+            'minmax(0,' +
+            top +
+            'fr) 6px minmax(0,' +
+            (bottom - top) +
+            'fr) 6px minmax(0,' +
+            (100 - bottom) +
+            'fr)',
+        }}
+      >
+        {rows.length ? (
+          <Table {...{ rows, current, choose, start, sort, arrange, rules, colors, plain, font, marked }} />
+        ) : (
+          <div className={s.empty}>
+            {loading ? (
+              'Opening capture…'
+            ) : packets.length ? (
               <>
-                <DecodeTree data={selectedPacket.layers} />
-                {selectedPacket.data && (
-                  <pre className="mt-2 whitespace-pre-wrap">
-                    {toHex(selectedPacket.data)}
-                  </pre>
-                )}
-                <div className="mt-2 text-xs text-white/70">
-                  <p className="font-semibold text-white">Field guide</p>
-                  <ul className="mt-1 list-disc space-y-1 pl-4">
-                    <li>
-                      IP: source/destination addresses identify the hosts in the
-                      conversation.
-                    </li>
-                    <li>
-                      TCP/UDP: ports reveal the service (HTTP, DNS, SSH) and
-                      flags show connection state.
-                    </li>
-                    <li>
-                      Info: a short summary of the packet payload and protocol
-                      context.
-                    </li>
-                  </ul>
-                </div>
+                <strong>{fn ? 'No packets match this filter.' : 'Check your display filter.'}</strong>
+                <button onClick={clear}>Clear all filters</button>
               </>
             ) : (
-              <p className="text-gray-400">Select a packet to view details</p>
+              <>
+                <button onClick={() => open('http.pcap')}>Load HTTP sample</button>
+                <button onClick={openFile}>Open capture…</button>
+              </>
             )}
           </div>
-        </>
-      ) : (
-        <FlowGraph packets={filteredPackets} />
-      )}
-      <div aria-live="polite" className="sr-only">
-        {announcement}
+        )}
+        <Splitter
+          name="Packet list height"
+          position={top}
+          onChange={(v) => setTop(Math.max(18, Math.min(bottom - 16, v)))}
+        />
+        <Details {...{ layers, expanded, field, pick }} setExpanded={expand} />
+        <Splitter
+          name="Packet details height"
+          position={bottom}
+          onChange={(v) => setBottom(Math.max(top + 16, Math.min(88, v)))}
+        />
+        <Bytes key={current?.number} {...{ layers, field, pick }} packet={current} />
       </div>
-      <style jsx>{`
-        @container (max-width: 600px) {
-          .waterfall-cq {
-            display: none;
-          }
-        }
-      `}</style>
+      <footer>
+        <span title={status} aria-live="polite">
+          {status}
+        </span>
+        <span>
+          Packets: {packets.length} · Displayed: {rows.length} (
+          {((100 * rows.length) / (packets.length || 1)).toFixed(1)}%)
+        </span>
+        <span>Profile: Offline</span>
+      </footer>
+      {panel && (
+        <Popup title={panel} close={() => show('')}>
+          {panel === 'Coloring rules' && <ColorRuleEditor rules={rules} onChange={updateRules} />}
+          {panel === 'I/O graph' && <TrafficGraph rows={rows} rules={rules} />}
+          {panel === 'Traffic insights' && (
+            <Statistics
+              rows={rows}
+              total={packets.length}
+              focus={(ip) => {
+                setSearch(ip.includes(':') ? ip : 'ip.addr == ' + ip);
+                show('');
+              }}
+            />
+          )}
+          {panel === 'Flow graph' && (
+            <>
+              {rows.length > 300 && <p>Showing the first 300 displayed packets.</p>}
+              <FlowGraph packets={rows.slice(0, 300)} />
+            </>
+          )}
+          {panel === 'Display filters' && (
+            <>
+              <p>Search the summary or combine expressions with &amp;&amp; and ||.</p>
+              {[...new Set([...preset, ...protocols.map((p) => p.toLowerCase()), ...examples])].map(
+                (expr) => (
+                  <button
+                    key={expr}
+                    onClick={() => {
+                      setSearch(expr);
+                      show('');
+                      focusSearch();
+                    }}
+                  >
+                    {expr}
+                  </button>
+                ),
+              )}
+              <p>
+                <a href="https://www.wireshark.org/docs/dfref/" target="_blank" rel="noreferrer">
+                  Display filter docs ↗
+                </a>
+              </p>
+              <button onClick={clear}>Clear all filters</button>
+            </>
+          )}
+          {panel === 'Go to packet' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSearch('');
+                choose(packets[Number(anchor.current.value) - 1]);
+                show('');
+              }}
+            >
+              <label>
+                Frame number{' '}
+                <input
+                  aria-label="Frame number"
+                  ref={anchor}
+                  type="number"
+                  defaultValue={current?.number || 1}
+                  min={1}
+                  max={packets.length}
+                  required
+                />
+              </label>
+              <button disabled={!packets.length}>Go</button>
+            </form>
+          )}
+          {panel === 'Marked packets' &&
+            marked.map((n) => (
+              <button
+                key={n}
+                onClick={() => {
+                  setSearch('');
+                  choose(packets[n - 1]);
+                  show('');
+                }}
+              >
+                #{n} {packets[n - 1]?.info}
+              </button>
+            ))}
+          {panel === 'About this viewer' && (
+            <>
+              <p>
+                Offline teaching viewer · Ethernet PCAP and PCAPNG enhanced packet blocks. Up to 16 MiB and
+                20,000 packets. Includes basic IPv4, TCP, UDP, HTTP and DNS fields. Other frames may show
+                only Ethernet details.
+              </p>
+              <p>
+                Open or drop a local capture. The play button steps through displayed packets. There is no
+                live capture or decryption. Display filter text is remembered in this browser. Clear it
+                before leaving a shared device.
+              </p>
+              <p>
+                Ctrl+O opens a file. Ctrl+/ focuses the filter. Ctrl+G jumps to a frame. Use the arrow keys
+                in the packet list or on a pane divider.
+              </p>
+              <a href="https://www.wireshark.org/docs/dfref/" rel="noreferrer" target="_blank">
+                Display filter docs ↗
+              </a>
+            </>
+          )}
+        </Popup>
+      )}
+      {packets.some((p) => p.plaintext) && (
+        <button onClick={() => setPlain(!plain)}>
+          {plain ? 'Hide sample annotation' : 'Show sample annotation'}
+        </button>
+      )}
     </div>
   );
-};
-
-export default WiresharkApp;
+}

@@ -27,8 +27,17 @@ function explain(key: 'spf' | 'dkim', value: MailState['spf']) {
   return 'Authentication failed for this check.';
 }
 
-export function MailAuth() {
-  const [mail, setMail] = useState<MailState>({ spf: 'failed', dkim: 'aligned', policy: 'quarantine' });
+const inbox = new Map<string, [string, string, MailState['spf'], MailState['dkim']]>([
+  ['room-change', ['Room change notice', 'studio.example', 'aligned', 'absent']],
+  ['reading-list', ['Weekly reading list', 'library.example', 'unaligned', 'aligned']],
+  ['forwarded-digest', ['Forwarded event digest', 'events.example', 'failed', 'aligned']],
+  ['shift-roster', ['Shift roster update', 'workshop.example', 'failed', 'unaligned']],
+]);
+
+export function MailAuth({ inboxExample }: { inboxExample?: string } = {}) {
+  const sample = inbox.get(inboxExample ?? '');
+  const from = sample?.[1] ?? 'studio.example';
+  const [mail, setMail] = useState<MailState>({ spf: sample?.[2] ?? 'failed', dkim: sample?.[3] ?? 'aligned', policy: 'quarantine' });
   const pass = mail.spf === 'aligned' || mail.dkim === 'aligned';
   const result = pass ? 'At least one aligned check passed. Review the content separately.' :
     mail.policy === 'none' ? 'Neither check passed with alignment. The sender requests monitoring only.' :
@@ -38,6 +47,8 @@ export function MailAuth() {
     <div className={s.columns}>
       <section className={s.panel + ' ' + s.stack}>
         <h2>Message checks</h2>
+        {sample && <div className={s.badge}>Inbox example · {sample[0]}</div>}
+        <div className={s.toolbar}><span className={s.muted}>Visible From domain</span><strong className={s.mono}>{from}</strong></div>
         {(['spf', 'dkim'] as const).map(key => (
           <label key={key}>{key.toUpperCase()} result
             <select aria-label={key.toUpperCase() + ' result'} value={mail[key]}
@@ -58,8 +69,18 @@ export function MailAuth() {
           <h2 className={pass ? s.good : s.warn}>{pass ? 'DMARC pass' : 'DMARC fail'}</h2>
           <p>{result}</p>
         </div>
-        <div className={s.note}><strong>SPF · Sending authorization</strong><p>{explain('spf', mail.spf)}</p></div>
-        <div className={s.note}><strong>DKIM · Message signature</strong><p>{explain('dkim', mail.dkim)}</p></div>
+        {(['spf', 'dkim'] as const).map(key => {
+          const result = mail[key];
+          const domain = result === 'aligned' ? from : result === 'unaligned' ? 'dispatch.example' : '—';
+          return <div className={s.note} key={key}>
+            <div className={s.toolbar}><strong>{key.toUpperCase()} · {domain}</strong>
+              <span className={result === 'aligned' ? s.good : s.warn}>
+                {result === 'aligned' ? '✓ Aligned' : result === 'unaligned' ? 'Different domain' : authResults[result]}
+              </span>
+            </div>
+            <p>{explain(key, result)}</p>
+          </div>;
+        })}
         <p className={s.muted}>The receiving service makes the final delivery decision.</p>
       </section>
     </div>
@@ -94,11 +115,12 @@ export function AccessPolicy() {
   const [requireDevice, setRequireDevice] = useState(true);
   const [mfa, setMfa] = useState(true);
   const [device, setDevice] = useState(false);
-  const missing = [
-    role < minimum && 'Role below ' + roles[minimum],
-    requireMfa && !mfa && 'MFA incomplete',
-    requireDevice && !device && 'Unmanaged device',
-  ].filter(Boolean);
+  const rules = [
+    { name: 'Minimum role', required: roles[minimum], observed: roles[role], active: true, pass: role >= minimum, error: 'Role below ' + roles[minimum] },
+    { name: 'MFA', required: 'Completed', observed: mfa ? 'Completed' : 'Incomplete', active: requireMfa, pass: mfa, error: 'MFA incomplete' },
+    { name: 'Device', required: 'Managed', observed: device ? 'Managed' : 'Unmanaged', active: requireDevice, pass: device, error: 'Unmanaged device' },
+  ];
+  const missing = rules.filter(rule => rule.active && !rule.pass).map(rule => rule.error);
   return (
     <div className={s.stack}>
       <div className={s.columns}>
@@ -115,11 +137,20 @@ export function AccessPolicy() {
           <Check label="Device managed" value={device} change={setDevice} />
         </section>
       </div>
-      <div className={s.panel} role="status">
-        <div className={s.toolbar}>
+      <div className={s.panel}>
+        <div className={s.toolbar} role="status">
           <h2 className={missing.length ? s.warn : s.good}>{missing.length ? 'Deny access' : 'Allow access'}</h2>
           <span>{missing.length ? missing.join(' · ') : 'All active requirements are satisfied.'}</span>
         </div>
+        <table className={s.table + ' ' + c.decision} aria-label="Sign-in decision by requirement">
+          <thead><tr>{['Check', 'Required', 'Observed', 'Result'].map(title => <th key={title} scope="col">{title}</th>)}</tr></thead>
+          <tbody>{rules.map(rule => <tr key={rule.name}>
+            <th scope="row">{rule.name}</th><td>{rule.active ? rule.required : 'Optional'}</td><td>{rule.observed}</td>
+            <td className={!rule.active ? s.muted : rule.pass ? s.good : s.warn}>
+              {!rule.active ? 'Skipped' : rule.pass ? 'Pass' : 'Fail'}
+            </td>
+          </tr>)}</tbody>
+        </table>
         <p className={s.muted}>Each required check must pass. In this example, Owner ranks above Contributor, then Reader.</p>
       </div>
     </div>
@@ -148,9 +179,17 @@ function describeBits(bits: number, directory: boolean) {
 export function ModeInspector() {
   const [mode, setMode] = useState(0o640);
   const [directory, setDirectory] = useState(false);
+  const [baseline, setBaseline] = useState<number | null>(null);
   const [edit, setEdit] = useState<{ field: 'octal' | 'symbolic'; text: string } | null>(null);
   const symbolic = symbolicFor(mode);
   const octal = mode.toString(8).padStart(3, '0');
+  const changed = baseline === null ? 0 : mode ^ baseline;
+  const changes = Array.from({ length: 9 }, (_, bit) => {
+    const mask = 1 << (8 - bit);
+    if (!(mask & changed)) return '';
+    const right = (directory ? ['list names', 'write entries', 'traverse'] : ['read contents', 'edit contents', 'execute'])[bit % 3];
+    return owners[Math.floor(bit / 3)] + ' ' + (mode & mask ? 'can now ' : 'can no longer ') + right;
+  }).filter(Boolean);
   function update(value: number) {
     setMode(value);
     setEdit(null);
@@ -183,7 +222,7 @@ export function ModeInspector() {
               {rights.map((right, j) => {
                 const mask = 1 << (8 - 3 * i - j);
                 return (
-                  <label key={right}>
+                  <label key={right} data-changed={Boolean(mask & changed)}>
                     <input type="checkbox" aria-label={who + ' ' + (directory && j === 2 ? 'traverse' : right.toLowerCase())}
                       checked={Boolean(mode & mask)} onChange={() => update(mode ^ mask)} />
                   </label>
@@ -197,6 +236,13 @@ export function ModeInspector() {
             <button type="button" key={preset} aria-pressed={!edit && mode === preset}
               onClick={() => update(preset)}>{preset.toString(8)}</button>)}
         </div>
+        <div className={s.toolbar}>
+          <button type="button" disabled={Boolean(edit)} onClick={() => setBaseline(baseline === null ? mode : null)}>
+            {baseline === null ? 'Compare from ' + octal : 'End comparison'}
+          </button>
+          {baseline !== null && <strong className={s.mono}>{baseline.toString(8).padStart(3, '0')} → {octal}</strong>}
+        </div>
+        {baseline !== null && <p aria-live="polite" className={s.note}>{changes.join(' · ') || 'No bits changed. Adjust a checkbox or choose a preset.'}</p>}
         <p className={s.muted}>{directory ?
           'Read lists names. Execute allows traversal. Adding or removing entries needs both write and traversal.' :
           'Read opens the contents, write permits changes and execute permits running a suitable file.'}</p>

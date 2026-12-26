@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { plans, type PlannerId } from './plans';
+import type { OpenCompanion } from './index';
+import { schedule } from '../toolkit/toolTime';
 import s from './Lab.module.css';
 
 function CopyEstimate({ text }: { text: string }) {
@@ -17,9 +19,12 @@ function CopyEstimate({ text }: { text: string }) {
   );
 }
 
-export default function Planner({ id }: { id: PlannerId }) {
+export default function Planner({ id, openApp }: { id: PlannerId; openApp?: OpenCompanion }) {
   const plan = plans[id];
   const [inputs, setInputs] = useState(() => Object.values(plan.presets)[0].map(String));
+  const [seats, setSeats] = useState('8');
+  const [month, setMonth] = useState('');
+  const policy = { anchor: '2026-05-31', daily: 7, weekly: 4, monthly: 3 };
   const values = inputs.map(Number);
   const invalid = plan.fields.map(([, , min, max, step = 1], i) => {
     const n = values[i];
@@ -44,7 +49,7 @@ export default function Planner({ id }: { id: PlannerId }) {
             {Object.entries(plan.presets).map(([name, example]) =>
               <button type="button" key={name}
                 aria-pressed={example.every((n, i) => n === values[i] && !invalid[i])}
-                onClick={() => setInputs(example.map(String))}>{name}</button>)}
+                onClick={() => { setMonth(''); setInputs(example.map(String)); }}>{name}</button>)}
           </div>
         </div>
         <div className={s.fields}>
@@ -55,12 +60,21 @@ export default function Planner({ id }: { id: PlannerId }) {
                 <input type="number" inputMode={step < 1 ? 'decimal' : 'numeric'}
                   aria-label={name + ' (' + unit + ')'}
                   aria-invalid={invalid[i]} min={min} max={max} step={step} value={inputs[i]}
-                  onChange={e => setInputs(inputs.map((v, j) => j === i ? e.target.value : v))} />
+                  onChange={e => { if(i===1)setMonth(''); setInputs(inputs.map((v, j) => j === i ? e.target.value : v)); }} />
                 <span>{unit}</span>
               </span>
               {invalid[i] && <span className={s.warn}>Use {min}–{max} in steps of {step}.</span>}
             </label>)}
         </div>
+        {id === 'service-budget' && <label className={s.extra}>Use a calendar month
+          <input type="month" aria-label="Calendar month" min="1900-01" max="9999-12" value={month} onChange={e => {
+            const value=e.target.value;
+            setMonth(value);
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || !e.target.validity.valid) return;
+            const [year,m]=value.split('-').map(Number);
+            const days=new Date(Date.UTC(year,m,0)).getUTCDate();
+            setInputs(inputs.map((s,i)=>i===1?String(days):s));
+          }} /></label>}
         <details className={s.method}><summary>How this works</summary>{plan.method}</details>
       </div>
       <div className={s.panel} data-result="true" role="status" aria-live="polite" aria-atomic="true">
@@ -82,6 +96,22 @@ export default function Planner({ id }: { id: PlannerId }) {
             ))}
           </div>
           <p className={s.explanation}>{result.guidance}</p>
+          {id==='lab-planner' && <div className={s.feedback}>
+            <label className={s.extra}>Compare seats<input aria-label="Compare seats" type="number" min={1} max={10000} value={seats} onChange={e=>setSeats(e.target.value)} /></label>
+            {+seats>0 && +seats<=10000 && Number.isInteger(+seats) ? <p>
+              {+seats>Number(result.value) ? 'Additional capacity' : 'Fits the current host'} · {Math.max(0,+seats*values[1]-values[0])} vCPU,
+              {' '}{Math.max(0,+seats*values[3]-values[2])} GiB memory, {Math.max(0,+seats*values[5]-values[4])} GiB disk needed
+            </p> : <p>Enter 1–10,000 seats.</p>}
+          </div>}
+          {id==='retention-planner' && <div className={s.feedback}>
+            <strong>Example calendar · {schedule(policy.anchor,[policy.daily,policy.weekly,policy.monthly]).length} distinct dates</strong>
+            <p>7 daily, 4 weekly and 3 monthly points through 31 May 2026. This example is separate from the storage estimate.</p>
+            {openApp && <button type="button" onClick={()=>openApp('backup-calendar',{retention:policy,handoff:Date.now()})}>Open example in Backup Calendar →</button>}
+          </div>}
+          {id==='restore-planner' && <p className={s.feedback}>Recovery window · {values[3]} min
+            <br/>{values[0]*1024+values[2]*values[1]*60 > values[3]*values[1]*60
+              ? 'Shortfall · '+Math.ceil((values[0]*1024+(values[2]-values[3])*values[1]*60)/(values[1]*60))+' min (rounded up)'
+              : 'Transfer and verification fit.'}</p>}
         </>}
       </div>
     </div>

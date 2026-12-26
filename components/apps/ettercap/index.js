@@ -72,6 +72,7 @@ const EttercapApp = () => {
     () => [
       {
         title: 'Normal Operation',
+        summary: 'Before and after, the sample device connects directly to its gateway.',
         packetTrace: [
           'Victim -> Gateway: DNS query',
           'Gateway -> Victim: DNS response',
@@ -81,6 +82,7 @@ const EttercapApp = () => {
       },
       {
         title: 'ARP Poisoning',
+        summary: 'A direct connection becomes an indirect route through an unexpected device.',
         packetTrace: [
           'Attacker -> Victim: ARP reply (gateway is-at attacker)',
           'Attacker -> Gateway: ARP reply (victim is-at attacker)',
@@ -93,6 +95,7 @@ const EttercapApp = () => {
       },
       {
         title: 'DNS Spoofing',
+        summary: 'The indirect route remains. A link to the gateway turns red as the sample flags a false response.',
         packetTrace: [
           'Victim -> Attacker: DNS query',
           'Attacker -> Victim: spoofed DNS response',
@@ -601,6 +604,9 @@ const stopSpoof = () => {
       </div>
       <div className="mt-4">
         <h2 className="font-semibold">Lab Storyboard</h2>
+        <p className="mb-2 max-w-prose text-sm" role="status" aria-atomic="true">
+          Step {step + 1} of {steps.length} · {steps[step].title}. {steps[step].summary}
+        </p>
         <canvas
           aria-label="Lab storyboard"
           ref={boardRef}

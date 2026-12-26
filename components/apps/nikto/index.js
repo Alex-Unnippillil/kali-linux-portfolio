@@ -15,6 +15,7 @@ const NiktoApp = () => {
   const [findings, setFindings] = useState([]);
   const [selected, setSelected] = useState(null);
   const [entries, setEntries] = useState([]);
+  const [usingSample, setUsingSample] = useState(false);
   const [filterHost, setFilterHost] = useState('');
   const [filterPath, setFilterPath] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('All');
@@ -124,6 +125,7 @@ const NiktoApp = () => {
         throw new Error('Unsupported file type');
       }
       if (!data.length) throw new Error('No valid findings');
+      setUsingSample(false);
       setEntries(data);
       setError('');
     } catch (err) {
@@ -274,6 +276,7 @@ const NiktoApp = () => {
       )}
       <div>
         <h2 className="text-lg mb-2">HTML Report Preview</h2>
+        <p className={lab.copy}>HTML includes all {findings.length} sample findings, regardless of CSV filters.</p>
         <div className="mb-2 flex flex-wrap gap-2">
           <button
             type="button"
@@ -307,6 +310,14 @@ const NiktoApp = () => {
           Drop Nikto text or XML report here
         </div>
         {error && <p className="text-red-500 mb-2">{error}</p>}
+        <button type="button" className={lab.action} disabled={!findings.length} onClick={() => {
+          setEntries(findings.map(({ path, severity }) => ({ host: 'Sample', path, severity })));
+          setUsingSample(true);
+          setFilterHost('');
+          setFilterPath('');
+          setFilterSeverity('All');
+          setError('');
+        }}>Use sample for CSV</button>
         {entries.length > 0 && (
           <div>
             <div className="mb-2 flex flex-wrap gap-2">
@@ -340,12 +351,14 @@ const NiktoApp = () => {
               </select>
               <button
                 type="button"
+                disabled={!filtered.length}
                 onClick={exportCsv}
                 className="px-2 py-1 bg-blue-600 rounded text-sm"
               >
                 Export CSV
               </button>
             </div>
+            <p role="status" className={lab.copy}>CSV includes {filtered.length} of {entries.length} {usingSample ? 'sample' : 'imported'} rows matching the filters.</p>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-700">

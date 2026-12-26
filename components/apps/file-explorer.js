@@ -78,6 +78,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
   const [currentFile, setCurrentFile] = useState(null);
   const [content, setContent] = useState('');
   const [savedContent, setSavedContent] = useState('');
+  const [comparison, compare] = useState(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -314,7 +315,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
       'You have unsaved changes. Click OK to save before continuing, or Cancel to stay on this file.',
     );
     if (!shouldSave) return false;
-    return saveFile();
+    return saveFile(true);
   };
 
   const openFile = async (file) => {
@@ -332,6 +333,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
       const text = unsaved ?? streamed;
       setPreviewData(buildPreview(file.name, fetched, text));
       setCurrentFile({ ...file, binary, draftKey });
+      compare(unsaved!=null && unsaved!==streamed ? {text:streamed, changed:false} : null);
       setContent(text);
       setSavedContent(streamed);
     } catch (error) {
@@ -349,6 +351,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
   const openFauxFile = async (file) => {
     const proceed = await ensureSaved();
     if (!proceed) return;
+    compare(null);
     setCurrentFile({ ...file, virtual: true, directory: fauxPathIds });
     setPreviewData(null);
     setContent('');
@@ -398,7 +401,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     })();
   };
 
-  const saveFile = async () => {
+  const saveFile = async (confirmed = false) => {
     if (!currentFile || currentFile.binary || currentFile.url || saving || loading) return false;
     setLocationError(null);
     if (currentFile.virtual) {
@@ -415,9 +418,17 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     }
     setSaving(true);
     try {
+      const latest = await readFileContent(currentFile.handle);
+      if (latest.binary || latest.text !== savedContent) {
+        compare({text:latest.binary ? 'Binary content' : latest.text, changed:true});
+        setLocationError('The file changed outside this window. The original is unchanged. Save the draft as a separate copy.');
+        return false;
+      }
+      if (comparison && confirmed !== true && !window.confirm('Replace the original file with this recovered draft?')) return false;
       const writable = await currentFile.handle.createWritable();
       await writable.write(content);
       await writable.close();
+      compare(null);
       if (opfsSupported) await removeBuffer(currentFile.draftKey);
       setSavedContent(content);
       if (previewData?.type === 'markdown' || previewData?.type === 'json') {
@@ -740,6 +751,36 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
                   )}
                 </div>
               )}
+              {comparison && !readOnly && <section aria-label="Compare draft" className="p-3 bg-slate-800 text-white space-y-2 max-h-52 overflow-auto shrink-0">
+                <strong>{comparison.changed ? 'File changed on disk' : 'Recovered draft'}</strong>
+                <div className="grid gap-2 grid-cols-2">
+                  <label>Original on disk<textarea aria-label="Original on disk" readOnly value={comparison.text} className="w-full bg-slate-950 p-2 font-mono text-xs" /></label>
+                  <label>Your draft<textarea aria-label="Draft comparison" readOnly value={content} className="w-full bg-slate-950 p-2 font-mono text-xs" /></label>
+                </div>
+                <button className="rounded bg-sky-200 px-3 py-1 text-slate-950" onClick={()=>{
+                  const a=document.createElement('a');
+                  a.download=currentFile.name+'.draft.txt';
+                  a.href=URL.createObjectURL(new Blob([content],{type:'text/plain'}));
+                  a.click();
+                  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+                }}>Download draft copy</button>
+                <button className="px-3 py-1" onClick={async()=>{
+                  if (!window.confirm('Discard this draft and reopen the file from disk?')) return;
+                  setLoading(true);
+                  try {
+                    const latest=await readFileContent(currentFile.handle);
+                    if (latest.binary) throw new Error();
+                    if (opfsSupported) await removeBuffer(currentFile.draftKey);
+                    setContent(latest.text);
+                    setSavedContent(latest.text);
+                    setPreviewData(buildPreview(currentFile.name,latest.file,latest.text));
+                    setLocationError(null);
+                    compare(null);
+                  } catch {
+                    setLocationError('Could not reload the text file. Your draft is still here.');
+                  } finally {setLoading(false)}
+                }}>Reload from disk</button>
+              </section>}
               {readOnly ? <p className="p-3 text-slate-300">Read-only file</p> : <textarea
                 className="min-h-24 flex-1 p-3 font-mono bg-slate-950 focus-visible:outline-sky-400"
                 value={content}

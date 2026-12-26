@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import useOPFSJson from '../../../hooks/useOPFSJson';
 import FormError from '../../ui/FormError';
 import { copyToClipboard } from '../../../utils/clipboard';
@@ -95,8 +95,14 @@ const ContactApp: React.FC = () => {
   const email = typeof draft?.email === 'string' ? draft.email : '';
   const message = typeof draft?.message === 'string' ? draft.message : '';
   const [draftWarning, setDraftWarning] = useState(false);
+  const [discardFailed, setDiscardFailed] = useState(false);
+  const latestSave = useRef(0);
   const updateDraft = (change: Partial<{ name: string; email: string; message: string }>) => {
-    void saveDraft({ name, email, message, ...change }).then((ok: boolean) => setDraftWarning(!ok));
+    const pending = ++latestSave.current;
+    setDiscardFailed(false);
+    void saveDraft({ name, email, message, ...change }).then((ok: boolean) => {
+      if (pending === latestSave.current) setDraftWarning(!ok);
+    });
   };
   const [honeypot, setHoneypot] = useState('');
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -137,6 +143,22 @@ const ContactApp: React.FC = () => {
     })();
     return () => controller.abort();
   }, []);
+
+  const discardDraft = async () => {
+    if (!window.confirm('Discard this draft and its attachment previews? The original files will stay on your device.')) return;
+    const pending = ++latestSave.current;
+    setAttachments([]);
+    setHoneypot('');
+    setEmailError('');
+    setMessageError('');
+    setError('');
+    setCopyStatus('');
+    setBanner(null);
+    setDraftWarning(false);
+    setDiscardFailed(false);
+    const saved = await saveDraft({ name: '', email: '', message: '' });
+    if (pending === latestSave.current) setDiscardFailed(!saved);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -280,6 +302,11 @@ const ContactApp: React.FC = () => {
           {copyStatus && <p role="status" className="mt-1 text-slate-100">{copyStatus}</p>}
         </div>
       )}
+      {discardFailed && (
+        <p role="alert" className="mb-2 text-amber-300">
+          The fields are clear, but the saved draft could not be erased. It may reappear on reopening. Retry Discard draft when storage is available.
+        </p>
+      )}
       {draftWarning && <p role="status">Draft storage unavailable. Copy your message before closing.</p>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="relative">
@@ -389,6 +416,14 @@ const ContactApp: React.FC = () => {
           ) : (
             fallback || attachments.length ? 'Compose email' : DEMO_MODE ? 'Test form' : 'Send'
           )}
+        </button>
+        <button
+          type="button"
+          className="rounded-lg border border-white/20 px-4 py-2 text-sm text-gray-200 hover:bg-white/10 disabled:opacity-50"
+          disabled={!ready || submitting || !(name || email || message || attachments.length || discardFailed)}
+          onClick={() => void discardDraft()}
+        >
+          Discard draft
         </button>
       </form>
       </div>

@@ -3,6 +3,13 @@ import React, { useState } from 'react';
 import data from './data/handshakes.json';
 import SmallArrow from '../../util-components/small_arrow';
 
+const glossary = [
+  ['Authenticator', 'The access point that checks whether the client may join. ANonce is its single-use value for this exchange.'],
+  ['Supplicant', 'The client requesting access. SNonce is its single-use value. A MIC is a message integrity check.'],
+  ['Group key (GTK)', 'A shared key for group messages. The pairwise key (PTK) applies to one client and the access point.'],
+  ['Acknowledgement', 'A reply confirming that the client finished its part of this example exchange.'],
+];
+
 const ReaverStepper = () => {
   const { handshakes, risks, defenses } = data;
   const messages = handshakes[0]?.messages || [];
@@ -76,6 +83,20 @@ const ReaverStepper = () => {
             {messages[current].step}: {messages[current].from} ➜ {messages[current].to}
           </h2>
           <p className="text-sm">{messages[current].description}</p>
+          <details
+            key={current}
+            className="mt-2 text-sm"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && event.currentTarget.open) {
+                event.stopPropagation();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector('summary')?.focus();
+              }
+            }}
+          >
+            <summary tabIndex={0} className="cursor-pointer font-semibold">Glossary · {glossary[current][0]}</summary>
+            <p className={lab.copy}>{glossary[current][1]}</p>
+          </details>
         </div>
       )}
 

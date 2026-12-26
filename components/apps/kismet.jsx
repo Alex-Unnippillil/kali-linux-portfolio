@@ -89,6 +89,28 @@ const parsePcap = (arrayBuffer, onNetwork) => {
   };
 };
 
+const frameTotal = (counts) => Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+const ChartValues = ({ name, data }) => (
+  <details className="mt-2 text-sm">
+    <summary tabIndex={0} className="cursor-pointer rounded py-1 font-semibold">
+      {name} data · {frameTotal(data)} frames
+    </summary>
+    <table className="w-full text-left tabular-nums" aria-label={name + ' data'}>
+      <thead><tr><th scope="col">{name}</th><th scope="col" className="text-right">Frames</th></tr></thead>
+      <tbody>
+        {Object.entries(data).map(([key, count]) => (
+          <tr key={key}>
+            <th scope="row" className="font-normal">{key}</th>
+            <td className="text-right">{count}</td>
+          </tr>
+        ))}
+        {!Object.keys(data).length && <tr><td colSpan={2}>No matching frames.</td></tr>}
+      </tbody>
+    </table>
+  </details>
+);
+
 const ChannelChart = ({ data }) => {
   const channels = Object.keys(data)
     .map(Number)
@@ -97,10 +119,11 @@ const ChannelChart = ({ data }) => {
   return (
     <div
       className="flex h-40 items-end space-x-1 text-[color:var(--kali-text-muted)]"
-      aria-label="Channel chart"
+      role="img"
+      aria-label={`Channel chart · ${frameTotal(data)} frames`}
     >
       {channels.map((c) => (
-        <div key={c} className="flex flex-col items-center">
+        <div key={c} className="flex h-full flex-col items-center justify-end">
           <div
             className="w-4 rounded-sm bg-[var(--color-accent)]"
             style={{ height: `${(data[c] / max) * 100}%` }}
@@ -132,8 +155,10 @@ const TimeChart = ({ data }) => {
       width={width}
       height={height}
       className="bg-[color:var(--color-dark)]"
-      aria-label="Time chart"
+      role="img"
+      aria-label={`Time chart · ${frameTotal(data)} frames`}
     >
+      {times.length === 1 && <circle cx={4} cy={4} r={4} fill="var(--color-accent)" />}
       <path d={points} stroke="var(--color-accent)" strokeWidth={2} fill="none" />
     </svg>
   );
@@ -338,6 +363,23 @@ const KismetApp = ({ onNetworkDiscovered }) => {
       return vendorOk && channelOk;
     });
   }, [clients, deviceFilter, channelFilter]);
+
+  // The sample vendors describe clients. Count each matching network's
+  // frames once, keeping the original time buckets after filtering.
+  const { chartChannels, chartTimes } = useMemo(() => {
+    if (networkSource !== 'fixtures') return { chartChannels: channels, chartTimes: times };
+    const linkedNetworks = new Set(filteredClients.flatMap(client => client.history.map(entry => entry.bssid)));
+    const chartChannels = {};
+    const chartTimes = {};
+    fixturesCapture.forEach((entry, index) => {
+      if (channelFilter !== 'all' && entry.channel !== Number(channelFilter)) return;
+      if (deviceFilter !== 'all' && !linkedNetworks.has(entry.bssid)) return;
+      const bucket = Math.floor(index / 2);
+      chartChannels[entry.channel] = (chartChannels[entry.channel] || 0) + 1;
+      chartTimes[bucket] = (chartTimes[bucket] || 0) + 1;
+    });
+    return { chartChannels, chartTimes };
+  }, [networkSource, channels, times, channelFilter, deviceFilter, filteredClients]);
 
   const vendorOptions = useMemo(() => {
     const set = new Set(clients.map((client) => client.vendor));
@@ -553,12 +595,20 @@ const KismetApp = ({ onNetworkDiscovered }) => {
             </section>
 
             <aside className="space-y-4 xl:col-span-5">
+              {networkSource === 'fixtures' && (
+                <p role="status" className="text-sm">
+                  {frameTotal(chartChannels)} sample frames · {deviceFilter === 'all'
+                    ? 'All vendors'
+                    : 'Networks in ' + deviceFilter + ' device history'}
+                </p>
+              )}
               <div className="rounded-xl border border-kali-border/60 bg-[color:var(--kali-surface)] p-4 shadow-kali-panel">
                 <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-kali-accent">
                   Channel utilization
                 </h3>
                 <div className="overflow-x-auto pb-2">
-                  <ChannelChart data={channels} />
+                  <ChannelChart data={chartChannels} />
+                  {networkSource === 'fixtures' && <ChartValues name="Channel" data={chartChannels} />}
                 </div>
               </div>
 
@@ -567,7 +617,8 @@ const KismetApp = ({ onNetworkDiscovered }) => {
                   Frames over time
                 </h3>
                 <div className="overflow-x-auto pb-2">
-                  <TimeChart data={times} />
+                  <TimeChart data={chartTimes} />
+                  {networkSource === 'fixtures' && <ChartValues name="Time bucket" data={chartTimes} />}
                 </div>
               </div>
             </aside>

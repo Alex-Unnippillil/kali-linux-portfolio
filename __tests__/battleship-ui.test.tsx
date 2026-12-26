@@ -64,6 +64,10 @@ describe('Battleship UI', () => {
     targetButtons.slice(0, 6).forEach((btn) => fireEvent.click(btn));
 
     expect(screen.getByText(/Selected 5\/5/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fire Salvo/i }));
+    expect(screen.getByRole('log', { name: 'Your shot results' })).toHaveTextContent(
+      /Target A1, (hit|miss)\. Target B1, (hit|miss)/,
+    );
   });
 
   it('shows pass screen when switching turns in hotseat mode', () => {

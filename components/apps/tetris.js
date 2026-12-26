@@ -1589,7 +1589,9 @@ const Tetris = ({ windowMeta } = {}) => {
           </div>
           <section className={styles.queue} aria-label="Piece queue">
             <div aria-live="polite">
-              <p id="hold-label">Hold</p>
+              <p id="hold-label" aria-live="polite">
+              Hold{!canHold && !gameOver && <span className="block text-xs normal-case">Ready after this piece locks</span>}
+            </p>
               <div className={styles.preview} aria-labelledby="hold-label">
                 {hold ? (
                   <>

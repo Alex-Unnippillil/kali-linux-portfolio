@@ -182,10 +182,14 @@ export const sanitizeWordList = (input: string | string[]) => {
   const lines = Array.isArray(input) ? input : input.split('\n');
   const cleaned: string[] = [];
   const seen = new Set<string>();
+  const rejected: string[] = [];
   const MAX_WORDS = 200;
   const MAX_LENGTH = 32;
 
-  lines.forEach((line) => {
+  lines.forEach((line, index) => {
+    const reject = (reason: string) => {
+      rejected.push(`Line ${index + 1} · ${reason}${line.trim() ? ' · ' + line.trim().slice(0, MAX_LENGTH) : ''}`);
+    };
     const cleanedLine = line
       .trim()
       .toLowerCase()
@@ -193,16 +197,18 @@ export const sanitizeWordList = (input: string | string[]) => {
       .replace(/\s+/g, ' ')
       .replace(/-+/g, '-')
       .trim();
-    if (cleanedLine.length > MAX_LENGTH) return;
+    if (cleanedLine.length > MAX_LENGTH) return reject('Too long');
     const next = cleanedLine.replace(/^[ -]+|[ -]+$/g, '');
-    if (!SAFE_WORD_RE.test(next) || wordLetterCount(next) < 2) return;
-    if (seen.has(next)) return;
+    if (!SAFE_WORD_RE.test(next) || wordLetterCount(next) < 2) return reject(line.trim() ? 'Invalid phrase' : 'Blank');
+    if (seen.has(next)) return reject('Duplicate');
+    if (cleaned.length >= MAX_WORDS) reject('List full');
     seen.add(next);
     cleaned.push(next);
   });
 
   return {
     words: cleaned.slice(0, MAX_WORDS),
+    rejected,
     total: cleaned.length,
     truncated: cleaned.length > MAX_WORDS,
   };

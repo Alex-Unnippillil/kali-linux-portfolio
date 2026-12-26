@@ -36,6 +36,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
 
   const [result, setResult] = useState('');
   const [scanSession, setScanSession] = useState(0);
+  const [generatedImage, setGeneratedImage] = useState('');
   const [error, setError] = useState('');
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
   const [torch, setTorch] = useState(false);
@@ -256,6 +257,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
                 setCameraOn(false);
                 setNotice('');
                 setError('');
+                setGeneratedImage('');
                 setMode(nextMode);
               }
             }}
@@ -279,11 +281,11 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
             <button
               type="button"
               className="min-h-11 w-full rounded-xl bg-sky-700 px-4 text-sm font-semibold text-white hover:bg-sky-600 focus-visible:ring-2"
-              onClick={() => { setError(''); setNotice(''); setCameraOn(on => !on); }}
+              onClick={() => { setError(''); setNotice(''); setGeneratedImage(''); setCameraOn(on => !on); }}
             >
               {cameraOn ? 'Stop camera' : 'Start camera'}
             </button>
-            {!cameraOn && <Scan key={scanSession} onResult={setResult} />}
+            {!cameraOn && <Scan key={scanSession} initialImage={generatedImage} onResult={setResult} />}
           </div>
           <div hidden={!cameraOn} className="relative w-full max-w-sm">
             <video
@@ -362,6 +364,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
                   onClick={() => {
                     setResult('');
                     setNotice('');
+                    setGeneratedImage('');
                     // Also dispose of the uploaded image and its decode status.
                     setScanSession(value => value + 1);
                   }}
@@ -445,6 +448,18 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
           )}
 
           <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!genPng}
+              className="rounded-lg bg-sky-300 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-200 disabled:opacity-50"
+              onClick={() => {
+                setCameraOn(false);
+                setError('');
+                setNotice('');
+                setResult('');
+                setGeneratedImage(genPng);
+                setMode('scan');
+              }}>
+              Verify in scanner
+            </button>
             <button
               type="button"
               onClick={() => downloadDataUrl(genPng, 'qr.png')}

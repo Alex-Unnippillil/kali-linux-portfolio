@@ -190,6 +190,8 @@ function getDB() {
 
 let notes = [];
 const pendingSaves = new Set();
+const lastSaved = new Map();
+let recovered = false;
 // Only write changed records. A second window can have an older copy of
 // every other note. Retain failed changes for the next transaction.
 const changes = new Map();
@@ -197,6 +199,8 @@ function saveNotes(note, remove = false) {
   if (note) changes.set(note.id, remove ? null : { ...note });
   else for (const item of notes) changes.set(item.id, { ...item });
   report('Saving…');
+  // IndexedDB serializes read-write transactions on the same store. Enqueue
+  // every save now, including edits immediately followed by a window close.
   const pending = persistNotes(new Map(changes));
   pendingSaves.add(pending);
   void pending.finally(() => pendingSaves.delete(pending));
@@ -209,8 +213,17 @@ async function persistNotes(snapshot) {
     if (!dbp) { report('Storage unavailable. Keep this window open to retain your notes.'); return; }
     const db = await dbp;
     const tx = db.transaction(STORE_NAME, 'readwrite');
+    const copies = [];
     try {
       for (const [id, note] of snapshot) {
+        // Compare and preserve both versions inside one atomic transaction.
+        const current = await tx.store.get(id);
+        if (current && current.content !== lastSaved.get(id) && current.content !== note?.content) {
+          const copy = { ...current, id: globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random(),
+            x: 16, y: Math.max(16, ...notes.map(n => (n.y || 0) + (n.height || 200) + 16)) };
+          await tx.store.put(copy);
+          copies.push(copy);
+        }
         if (note === null) await tx.store.delete(id);
         else await tx.store.put(note);
       }
@@ -222,7 +235,15 @@ async function persistNotes(snapshot) {
       throw error;
     }
     for (const [id, note] of snapshot) {
+      if (note) lastSaved.set(id,note.content);
+      else lastSaved.delete(id);
       if (changes.get(id) === note) changes.delete(id);
+    }
+    for (const copy of copies) {
+      notes.push(copy);
+      lastSaved.set(copy.id,copy.content);
+      createNoteElement(copy);
+      recovered = true;
     }
     if (legacyBackup !== null) {
       if (localStorage.getItem('stickyNotes') === legacyBackup) {
@@ -230,7 +251,9 @@ async function persistNotes(snapshot) {
       }
       legacyBackup = null;
     }
-    if (!changes.size) report('Saved on this device');
+    if (!changes.size) report(recovered
+      ? 'Saved both versions. The other tab’s text is in a separate note below.'
+      : 'Saved on this device');
   } catch (err) {
     report('Could not save. Keep this window open and copy important notes.');
     console.error('Failed to save notes', err);
@@ -370,6 +393,7 @@ async function init() {
     const db = await dbp;
     if (disposed) return;
     notes = (await db.getAll(STORE_NAME)) ?? [];
+    notes.forEach(note => lastSaved.set(note.id,note.content));
 
     if (disposed) return;
     let migrated = false;

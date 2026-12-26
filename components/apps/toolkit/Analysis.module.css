@@ -45,6 +45,20 @@
   background: linear-gradient(90deg, #3989ff, var(--accent));
 }
 .track > .warning { background: linear-gradient(90deg, #ec9572, #ffe092); }
+.scale { border-radius: 6px; background: var(--field); overflow: hidden; }
+.scale .track { background: #71869e; height: 12px; }
+.timeline { position: relative; }
+.overlap {
+  position: absolute;
+  top: -2px;
+  min-width: 3px;
+  height: 11px;
+  background: #ffca76;
+  border-radius: 2px;
+}
+.bytes { font-size: clamp(11px, 1.6cqw, 14px); }
+.bytes tfoot td { font-weight: 650; color: var(--accent); }
+.bytes.bytes :is(th, td) { padding-inline: 2px; }
 .hours, .counts {
   display: grid;
   gap: 8px;

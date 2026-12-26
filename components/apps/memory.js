@@ -86,6 +86,8 @@ const isEditableTarget = (target) => {
   return ['input', 'textarea', 'select'].includes(tag) || target.isContentEditable;
 };
 
+const cardName = (card) => card.image ? `theme icon ${card.value}` : String(card.value);
+
 const getNextAvailableIndex = (startIndex, size, matchedSet, rowStep, colStep) => {
   if (!matchedSet?.size) return startIndex;
   let row = Math.floor(startIndex / size);
@@ -447,7 +449,9 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }
         startRef.current = performance.now() - elapsedSoFar * 1000;
         setIsRunning(true);
       }
+      const reveal = `Row ${Math.floor(idx / size) + 1}, column ${idx % size + 1}, ${cardName(cards[idx])}.`;
       if (flipped.length === 0) {
+        setAnnouncement(reveal);
         setFlipped([idx]);
         setActiveIndex(idx);
       } else if (flipped.length === 1) {
@@ -463,7 +467,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }
         if (cards[first].pairId === cards[second].pairId) {
           setMatched((prev) => [...prev, first, second]);
           setHighlight([first, second]);
-          setAnnouncement('Match found');
+          setAnnouncement(reveal + ' Match found.');
           if (streak > 0) triggerStreakEffect();
           setStreak((s) => s + 1);
           schedule(() => {
@@ -472,7 +476,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }
             setIsResolving(false);
           }, matchClearMs);
         } else {
-          setAnnouncement('No match');
+          setAnnouncement(reveal + ' No match.');
           setStreak(0);
           schedule(() => {
             setFlipped([]);
@@ -491,6 +495,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }
       time,
       effectiveReduce,
       cards,
+      size,
       schedule,
       triggerStreakEffect,
       streak,
@@ -621,7 +626,7 @@ const MemoryBoard = ({ player, themePacks, onWin, roundId, suspended, helpOpen }
             const isHighlighted = highlight.includes(i);
             const row = Math.floor(i / size) + 1;
             const col = (i % size) + 1;
-            const cardValueLabel = card.image ? `theme icon ${card.value}` : `${card.value}`;
+            const cardValueLabel = cardName(card);
             const stateLabel = matchedSet.has(i)
               ? `matched ${cardValueLabel}`
               : isFlipped

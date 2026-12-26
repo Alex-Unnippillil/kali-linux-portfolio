@@ -67,6 +67,23 @@ describe('WeatherWidget', () => {
     globalThis.caches = originalCaches;
   });
 
+  it('keeps the date on an older cache entry after changing units', async () => {
+    const timestamp = new Date(2020,1,29,11,35).getTime();
+    globalThis.caches = {open:async()=>({
+      match:async(url:string)=>{
+        localStorage.setItem('weather-cache-meta:'+url,String(timestamp));
+        return {json:async()=>url.includes('geocoding') ? {results:[{name:'London',latitude:51.5,longitude:-0.12}]} :
+          {current_weather:{temperature:21,weathercode:1}}};
+      },
+    })} as unknown as CacheStorage;
+    renderWithSettings(<WeatherWidget />, {allowNetwork:false});
+    fireEvent.submit(screen.getByRole('button',{name:'Update'}).closest('form')!);
+    const cached = await screen.findByText(/Cached .*2020/);
+    expect(cached.textContent).toContain('11:35');
+    fireEvent.change(screen.getByLabelText('Units'),{target:{value:'imperial'}});
+    expect(cached).toBeVisible();
+  });
+
   it('renders demo data when network is disabled', async () => {
     renderWithSettings(<WeatherWidget />, { allowNetwork: false });
     await waitFor(() => {

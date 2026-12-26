@@ -358,6 +358,11 @@ export default function InputLab() {
                 </button>
               )}
             </div>
+            {isLoggingPaused && (
+              <p className="mt-2 rounded-lg bg-amber-300/10 px-3 py-2 text-sm text-amber-200" aria-live="polite">
+                Event list frozen. You can keep typing. Resume logging to record new events.
+              </p>
+            )}
             <p className="mt-2 text-xs">The log keeps the last {MAX_LOG_ENTRIES} events. Export includes only visible entries.</p>
             <pre className="mt-4 max-h-64 flex-1 overflow-y-auto rounded-lg border border-[color:color-mix(in_srgb,var(--kali-terminal-green),transparent_80%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_82%,var(--kali-terminal-green)_12%)] p-4 text-xs text-[color:var(--kali-terminal-text)] shadow-inner shadow-black/40">
               <code className="block whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[color:var(--kali-terminal-green)]">

@@ -424,6 +424,12 @@ function CityEditModal({ city, onClose, onSave }: CityEditModalProps) {
 
 export default function WeatherApp() {
   const [cities, setCities] = useWeatherState();
+  const [removedCity, rememberRemoved] = useState<{city: City; index: number; group: string | null | undefined} | null>(null);
+  useEffect(() => {
+    if (!removedCity) return;
+    const timer = window.setTimeout(() => rememberRemoved(null), 12000);
+    return () => window.clearTimeout(timer);
+  }, [removedCity]);
   const [groups, setGroups] = useWeatherGroups();
   const [currentGroup, setCurrentGroup] = useCurrentGroup();
   const { allowNetwork } = useSettings();
@@ -1115,6 +1121,18 @@ export default function WeatherApp() {
       </header>
 
       <div className="p-4">
+        {removedCity && currentGroup === removedCity.group && <div role="status" className="flex items-center justify-between gap-3 p-3 rounded bg-slate-800 text-white">
+          City removed
+          <button type="button" className="px-3 py-2 rounded bg-sky-200 text-slate-950" onClick={()=>{
+            setCities(prev=>{
+              if(prev.some(city=>city.id===removedCity.city.id)) return prev;
+              const copy=prev.slice();
+              copy.splice(removedCity.index,0,removedCity.city);
+              return copy;
+            });
+            rememberRemoved(null);
+          }}>Undo removal</button>
+        </div>}
         {cities.length === 0 ? (
           <div className="flex items-center justify-center rounded-xl border border-dashed border-[color:var(--kali-panel-border)] p-5 text-center text-sm text-[color:color-mix(in_srgb,var(--kali-text)_65%,transparent)]">
             <div className="space-y-3">
@@ -1163,9 +1181,10 @@ export default function WeatherApp() {
                   onOpen={() => setSelectedId(city.id)}
                   onRefresh={() => fetchCityWeather(city, { force: true })}
                   onEdit={() => setEditingCity(city)}
-                  onRemove={() =>
-                    setCities((prev) => prev.filter((entry) => entry.id !== city.id))
-                  }
+                  onRemove={() => {
+                    rememberRemoved({ city, index:i, group:currentGroup });
+                    setCities(prev => prev.filter(entry => entry.id !== city.id));
+                  }}
                   onClearError={() => updateCity(city.id, { lastError: undefined })}
                   onMoveUp={() =>
                     setCities((prev) => {

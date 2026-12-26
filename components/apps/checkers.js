@@ -72,6 +72,10 @@ const Checkers = ({ paused }) => {
     ? legal.filter((move) => move.from[0] === selected[0] && move.from[1] === selected[1])
     : [], [legal, selected]);
   const capturesAvailable = legal.filter((move) => move.captured).length;
+  const starters = useMemo(() => {
+    if (!requireCapture || !capturesAvailable || turn !== 'red') return [];
+    return [...new Map(legal.map(({ from }) => [from.join('-'), from])).values()];
+  }, [capturesAvailable, legal, requireCapture, turn]);
   const movesToDraw = Math.max(0, 40 - game.noCaptureMoves);
   const redPiecesRemaining = board.reduce(
     (sum, row) => sum + row.filter((p) => p && p.color === 'red').length,
@@ -131,6 +135,13 @@ const Checkers = ({ paused }) => {
           ctx.strokeRect(col * TILE + 3, row * TILE + 3, TILE - 6, TILE - 6);
         }
       }
+      if (!sel && starters.length) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#72f4dd';
+        for (const [row, col] of starters) {
+          ctx.strokeRect(col * TILE + 3, row * TILE + 3, TILE - 6, TILE - 6);
+        }
+      }
       board.forEach((row, r) => {
         row.forEach((piece, c) => {
           if (piece) {
@@ -155,7 +166,7 @@ const Checkers = ({ paused }) => {
         ctx.fillText('Paused', BOARD_PIXELS / 2, BOARD_PIXELS / 2);
       }
     },
-    [board, cursor, hint, moves, paused, selected, winner]
+    [board, cursor, hint, moves, paused, selected, starters, winner]
   );
 
   useEffect(() => {
@@ -280,7 +291,7 @@ const Checkers = ({ paused }) => {
             <p className="text-base font-semibold">{status}</p>
             <p className="text-sm text-slate-300">{winner ? 'Reset to play again.' : turn === 'black'
               ? 'Your opponent is thinking…' : selected ? 'Choose a mint dot to move.'
-                : capturesAvailable && requireCapture ? 'Choose a red piece that can jump.'
+                : capturesAvailable && requireCapture ? `Capture required. Jump with a mint-outlined piece at ${starters.map(([r, c]) => String.fromCharCode(65 + c) + (8 - r)).join(', ')}.`
                   : 'Choose a red piece, then a mint dot.'}</p>
           </div>
           <div className="grid grid-cols-2 gap-2 text-sm">

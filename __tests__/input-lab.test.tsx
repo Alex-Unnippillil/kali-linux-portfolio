@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import InputLab from '../apps/input-lab';
@@ -61,6 +61,22 @@ describe('Input Lab status region', () => {
     expect(localStorage.getItem('input-lab:text')).toBeNull();
   });
 
+
+  it('freezes event history during composition and retains the newest 250 events in order', () => {
+    const { container } = render(<InputLab />);
+    const field = screen.getByLabelText('Text');
+    const read = () => JSON.parse(container.querySelector('pre code')!.textContent!) as { data: string }[];
+    fireEvent.compositionStart(field, { data: 'before' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause logging' }));
+    expect(screen.getByText(/Event list frozen/)).toBeVisible();
+    fireEvent.compositionUpdate(field, { data: 'hidden' });
+    expect(read().map(event => event.data)).toEqual(['before']);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume logging' }));
+    act(() => {
+      for (let i = 0; i < 253; i++) fireEvent.compositionUpdate(field, { data: String(i) });
+    });
+    expect(read().map(event => event.data)).toEqual(Array.from({ length: 250 }, (_, i) => String(i + 3)));
+  });
 
   it('supports pausing logging and filtering events', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });

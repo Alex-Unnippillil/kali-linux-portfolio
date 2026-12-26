@@ -72,6 +72,43 @@ const saveConfigStorage = (config) => {
   localStorage.setItem('hydra/config', JSON.stringify(config));
 };
 
+// This narrated sample stays independent of the form and its run controls.
+const safetyLesson = [
+  'A fictional account records repeated unsuccessful sign-ins.',
+  'The service slows further sign-ins to protect the account.',
+  'Playback stopped at the simulated lockout. The service temporarily blocks sign-ins to protect the account.',
+];
+
+function SafetyLesson() {
+  const [caption, setCaption] = useState(-1);
+  const [paused, setPaused] = useState(false);
+  const active = caption >= 0 && caption < safetyLesson.length - 1;
+  useEffect(() => {
+    if (!active || paused) return;
+    const timer = setTimeout(() => setCaption(caption + 1), 4000);
+    return () => clearTimeout(timer);
+  }, [active, paused, caption]);
+
+  return (
+    <section className={`${lab.panel} mb-3 space-y-2`} aria-label="Account protection lesson">
+      <h2 className="font-semibold">Account protection · Offline example</h2>
+      <p role="status" className={lab.copy}>
+        {paused && 'Playback paused. Resume to continue. '}
+        {caption < 0 ? 'Follow three sample events with no device or account details.' : safetyLesson[caption]}
+      </p>
+      {active ? (
+        <button type="button" className={lab.secondary} onClick={() => setPaused(!paused)}>
+          {paused ? 'Resume lesson' : 'Pause lesson'}
+        </button>
+      ) : (
+        <button type="button" className={lab.secondary} onClick={() => setCaption(0)}>
+          {caption < 0 ? 'Play lesson' : 'Replay lesson'}
+        </button>
+      )}
+    </section>
+  );
+}
+
 const HydraApp = () => {
   const initialConfig = loadConfig();
   const initialUserLists = loadWordlists('hydraUserLists');
@@ -500,6 +537,7 @@ const HydraApp = () => {
         toolName="Hydra"
         message="Credential testing is replayed with deterministic timing. No packets ever leave this browser."
       />
+      <SafetyLesson />
       <div className="mb-2">
         <button
           onClick={runHydra}
@@ -772,6 +810,15 @@ const HydraApp = () => {
         throttling and stops at {LOCKOUT_THRESHOLD} attempts to illustrate
         account lockout.
       </p>
+      {(running || paused || announce.startsWith('Hydra finished')) && (
+        <p className={lab.copy} role="status">
+          {paused
+            ? 'Playback paused. The current sample position is saved until you resume or cancel.'
+            : timeline.some(entry => entry.result === 'lockout')
+              ? 'Playback stopped at the simulated lockout. Further sign-ins are temporarily blocked.'
+              : running ? 'Sample playback in progress.' : 'Playback finished. The example has no more events to show.'}
+        </p>
+      )}
       <AttemptTimeline attempts={timeline} />
       {timeline.length > 0 && (
         <table className="mt-4 w-full text-sm">

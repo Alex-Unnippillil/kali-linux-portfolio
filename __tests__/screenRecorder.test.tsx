@@ -57,6 +57,43 @@ afterEach(() => {
 });
 
 const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start Recording' }));
+const confirmCapture = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm recording' }));
+};
+
+it('waits for confirmation and labels a video-only capture after microphone denial', async () => {
+  const record = jest.spyOn(MockRecorder.prototype, 'start');
+  getUserMedia.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+  const { unmount } = render(<ScreenRecorder />);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Microphone Off' }));
+    start();
+    expect(await screen.findByText(/Silent capture/)).toBeVisible();
+    expect(screen.getByText(/Microphone unavailable/)).toBeVisible();
+    expect(record).not.toHaveBeenCalled();
+    await confirmCapture();
+    await waitFor(() => expect(screen.getByTitle('Pause')).toBeVisible());
+    expect(record).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(videoTrack.stop).toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  } finally {
+    record.mockRestore();
+  }
+});
+
+it('names both granted audio sources and releases them on cancel', async () => {
+  const sharedAudio = { ...videoTrack, kind: 'audio', stop: jest.fn() };
+  getDisplayMedia.mockResolvedValueOnce(new MockStream([videoTrack, sharedAudio]));
+  render(<ScreenRecorder />);
+  fireEvent.click(screen.getByRole('button', { name: 'Microphone Off' }));
+  start();
+  expect(await screen.findByText('Shared screen audio + Microphone')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel capture' }));
+  for (const track of [videoTrack, sharedAudio, audioTrack]) expect(track.stop).toHaveBeenCalled();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByText('Start Recording')).toBeVisible());
+});
 
 it('prevents duplicate prompts and stops a display granted after close', async () => {
   let grant!: (stream: MockStream) => void;
@@ -79,6 +116,7 @@ it('releases all acquired tracks if recorder creation fails', async () => {
   render(<ScreenRecorder />);
   fireEvent.click(screen.getByRole('button', { name: 'Microphone Off' }));
   start();
+  await confirmCapture();
   await screen.findByText(/failed to start/i);
   expect(videoTrack.stop).toHaveBeenCalled();
   expect(audioTrack.stop).toHaveBeenCalled();
@@ -97,6 +135,7 @@ it('explains a canceled permission prompt and leaves Start available', async () 
 it('does not allocate a playback URL when an active capture closes', async () => {
   const { unmount } = render(<ScreenRecorder />);
   start();
+  await confirmCapture();
   await screen.findByTitle('Pause');
   unmount();
   expect(videoTrack.stop).toHaveBeenCalled();
@@ -106,6 +145,7 @@ it('does not allocate a playback URL when an active capture closes', async () =>
 it('pauses, resumes, finalizes and releases the local playback URL', async () => {
   render(<ScreenRecorder />);
   start();
+  await confirmCapture();
   fireEvent.click(await screen.findByTitle('Pause'));
   fireEvent.click(await screen.findByTitle('Resume'));
   fireEvent.click(await screen.findByTitle('Stop'));
@@ -121,9 +161,11 @@ it('keeps playback available when saving is canceled', async () => {
   try {
     render(<ScreenRecorder />);
     start();
+    await confirmCapture();
     fireEvent.click(await screen.findByTitle('Stop'));
     fireEvent.click(await screen.findByRole('button', { name: /Save as/ }));
-    expect(await screen.findByText(/save canceled/i)).toBeVisible();
+    // The confirmation mounts before the playback panel finishes fading in.
+    await waitFor(() => expect(screen.getByText(/save canceled/i)).toBeVisible());
     expect(screen.getByLabelText('Recorded screen playback')).toHaveAttribute('src', 'blob:recording');
     expect(picker).toHaveBeenCalledTimes(1);
   } finally {

@@ -45,6 +45,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
   const [useNumbers, setUseNumbers] = useState(true);
   const [useSymbols, setUseSymbols] = useState(false);
   const [password, setPassword] = useState('');
+  const [masked, setMasked] = useState(false);
   const [copied, setCopied] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
 
@@ -296,7 +297,7 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-slate-950/50 p-2">
         <input
           data-testid="password-display"
-          type="text"
+          type={masked ? "password" : "text"}
           readOnly
           placeholder="Generate a password"
           autoComplete="off"
@@ -306,6 +307,10 @@ const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({ getDailySeed }) =
           className="flex-1 rounded border border-[color:var(--kali-border)] bg-[color:var(--kali-control-surface)] px-3 py-2 font-mono text-lg leading-[1.2] text-green-100 placeholder:text-gray-500 focus:border-[color:var(--kali-control)] focus:outline-none focus:ring-2 focus:ring-[color:var(--kali-control)]"
           aria-label="Generated password"
         />
+        <button type="button" disabled={!password} onClick={() => setMasked((value) => !value)}
+          className="min-h-11 rounded border border-[color:var(--kali-border)] px-4 text-sm font-semibold disabled:opacity-50">
+          {masked ? 'Show password' : 'Hide password'}
+        </button>
         <button
           type="button"
           onClick={copyToClipboard}

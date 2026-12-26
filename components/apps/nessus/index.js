@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import sampleReport from './sample-report.json';
 import HostBubbleChart from './HostBubbleChart';
 import PluginFeedViewer from './PluginFeedViewer';
 import ScanComparison from './ScanComparison';
@@ -102,6 +103,12 @@ const Nessus = () => {
   const [hideFalsePositives, setHideFalsePositives] = useState(false);
   const [sortBy, setSortBy] = useState('cvss');
   const parserWorkerRef = useRef(null);
+  const clearReportFilters = () => {
+    setSeverity('All');
+    setHost('All');
+    setQuery('');
+    setHideFalsePositives(false);
+  };
   const deferredQuery = useDeferredValue(query);
 
   const hostData = useMemo(
@@ -370,6 +377,12 @@ const Nessus = () => {
           className="text-black mb-2"
           aria-label="Upload Nessus XML"
         />
+        <button type="button" disabled={reading} className={lab.action} onClick={() => {
+          setFindings(sampleReport);
+          setSelected(null);
+          setParseError('');
+          clearReportFilters();
+        }}>Load sample report</button>
         {reading && <div role="status">Reading local report… <button type="button" onClick={cancelRead} className="underline">Cancel import</button></div>}
         {parseError && <FormError>{parseError}</FormError>}
         {findings.length > 0 && (
@@ -429,6 +442,8 @@ const Nessus = () => {
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
                 <span>Showing {filteredFindings.length} of {findings.length} findings</span>
+                <button type="button" className="rounded border border-slate-500 px-3 py-2 text-sm"
+                  onClick={clearReportFilters}>Clear filters</button>
                 {['Critical', 'High', 'Medium', 'Low', 'Unknown'].map((level) => (
                   <span key={level} className="rounded bg-kali-surface-muted px-2 py-1">
                     {level}: {filteredSeverityCounts[level] || 0}

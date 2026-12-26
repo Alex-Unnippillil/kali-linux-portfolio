@@ -23,6 +23,8 @@ const SerialTerminalApp: React.FC = () => {
   const [bytesReceived, setBytesReceived] = useState(0);
   const [autoScroll, setAutoScroll] = useState(true);
   const [error, setError] = useState('');
+  const [frozen, setFrozen] = useState<string | null>(null);
+  const visibleLogs = frozen ?? logs;
   const [sample, setSample] = useState(false);
   const mounted = useRef(false);
   const opening = useRef(false);
@@ -121,10 +123,21 @@ const SerialTerminalApp: React.FC = () => {
   };
 
   useEffect(() => {
-    if (autoScroll && outputRef.current) {
+    if (frozen === null && autoScroll && outputRef.current) {
       outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
-  }, [logs, autoScroll]);
+  }, [visibleLogs, frozen, autoScroll]);
+
+  useEffect(() => {
+    if (!sample) return;
+    const remaining = ['[00:03] 22.0 °C   47% RH', '[00:04] 22.1 °C   46% RH', '[00:05] Sample complete'];
+    const timers = remaining.map((line, index) => setTimeout(() => {
+      const next = '\r\n' + line;
+      setLogs(previous => previous + next);
+      setBytesReceived(previous => previous + new TextEncoder().encode(next).byteLength);
+    }, (index + 1) * 1000));
+    return () => timers.forEach(clearTimeout);
+  }, [sample]);
 
   const showSample = () => {
     const lines = ['[00:00] Sensor ready', '[00:01] 21.8 °C   48% RH', '[00:02] 21.9 °C   47% RH'].join('\r\n');
@@ -136,6 +149,7 @@ const SerialTerminalApp: React.FC = () => {
 
   const clearOutput = () => {
     setSample(false);
+    setFrozen(null);
     setLogs('');
     setBytesReceived(0);
   };
@@ -160,6 +174,13 @@ const SerialTerminalApp: React.FC = () => {
             Disconnect
           </button>
         )}
+        <button
+          onClick={() => setFrozen(frozen === null ? logs : null)}
+          disabled={!logs && !port && frozen === null}
+          className="rounded-md bg-slate-700 px-3 py-2 text-white hover:bg-slate-600 disabled:opacity-50"
+        >
+          {frozen === null ? 'Pause display' : 'Resume display'}
+        </button>
         <button
           onClick={clearOutput}
           className="rounded-md bg-slate-700 px-3 py-2 text-white hover:bg-slate-600"
@@ -193,7 +214,7 @@ const SerialTerminalApp: React.FC = () => {
         </label>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-green-300">
-        <span role="status">Status: {sample ? 'Sample data' : port ? 'Connected' : 'Disconnected'}</span>
+        <span role="status">Status: {sample ? 'Sample data' : port ? 'Connected' : 'Disconnected'}{frozen !== null && ' · Display paused'}</span>
         <span>Baud: {baudRate}</span>
         <span>Bytes received: {bytesReceived}</span>
       </div>
@@ -215,7 +236,7 @@ const SerialTerminalApp: React.FC = () => {
         ref={outputRef}
         className="min-h-24 flex-1 overflow-auto whitespace-pre-wrap break-words rounded border border-green-900/70 bg-black/80 p-2"
       >
-        {logs || 'No data'}
+        {visibleLogs || 'No data'}
       </pre>
     </div>
   );

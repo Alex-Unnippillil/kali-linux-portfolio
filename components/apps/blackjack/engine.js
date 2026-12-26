@@ -362,6 +362,11 @@ export class BlackjackGame {
         cards: [...h.cards],
         bet: h.bet,
         result: h.result,
+        net: h.surrendered ? Math.floor(h.bet / 2) - h.bet
+          : h.result === 'push' ? 0
+          : h.result === 'lose' ? -h.bet
+          : !h.fromSplit && h.cards.length === 2 && handValue(h.cards) === 21
+            ? Math.floor(h.bet * 5 / 2) - h.bet : h.bet,
       })),
     });
   }

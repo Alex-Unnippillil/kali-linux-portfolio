@@ -60,6 +60,7 @@ export interface FlappyRunData {
   seed: number;
   flaps: number[];
   positions: number[];
+  crossings: number[];
   score: number;
 }
 
@@ -147,6 +148,7 @@ export function createFlappyEngine({
 
   let flapFrames: number[] = [];
   let positions: number[] = [];
+  let crossings: number[] = [];
 
   const addPipe = () => {
     const gap = state.gap;
@@ -187,6 +189,7 @@ export function createFlappyEngine({
     state.pipes = [];
     flapFrames = [];
     positions = [];
+    crossings = [];
     replayFlaps = null;
     replayIndex = 0;
   };
@@ -235,6 +238,7 @@ export function createFlappyEngine({
             seed: state.seed,
             flaps: flapFrames.slice(),
             positions: positions.slice(),
+            crossings: crossings.slice(),
             score: state.score,
           },
         };
@@ -310,6 +314,7 @@ export function createFlappyEngine({
 
     if (passed) {
       state.score += passed;
+      for (let i = 0; i < passed; i += 1) crossings.push(state.frame);
       const milestone = state.score > 0 && state.score % 10 === 0 ? state.score : undefined;
       return { scored: passed, milestone };
     }

@@ -4,21 +4,24 @@ import { InventoryDiff, ZoneReview } from './Compare';
 import Planner from './Planner';
 import Review from './Review';
 import SignalChart from './SignalChart';
+import { toolkit } from '../../../data/toolkit';
 import s from './Lab.module.css';
 
-function Activity({ lab }: { lab: DesktopLab }) {
+export type OpenCompanion = (id: string, context?: Record<string, unknown>) => void;
+function Activity({ lab, openApp }: { lab: DesktopLab; openApp?: OpenCompanion }) {
   switch (lab.kind) {
-    case 'review': return <Review id={lab.id} />;
-    case 'planner': return <Planner id={lab.id} />;
+    case 'review': return <Review id={lab.id} openApp={openApp} />;
+    case 'planner': return <Planner id={lab.id} openApp={openApp} />;
     case 'chart': return <SignalChart id={lab.id} />;
     case 'compare': return lab.id === 'inventory-diff' ? <InventoryDiff /> : <ZoneReview />;
   }
 }
 
 /** Each registry window owns its working state. Reset reloads only this sample. */
-export default function DesktopLabApp({ labId }: { labId: string }) {
+export default function DesktopLabApp({ labId, openApp }: { labId: string; openApp?: OpenCompanion }) {
   const [run, setRun] = useState(0);
   const lab = desktopLabs.find(entry => entry.id === labId);
+  const companion = toolkit.find(t => t.topic===lab?.topic);
   if (!lab) return <p role="alert">This activity is unavailable.</p>;
   return (
     <section className={s.app} aria-label={lab.title} data-lab={lab.id}>
@@ -36,7 +39,9 @@ export default function DesktopLabApp({ labId }: { labId: string }) {
           </button>
         </header>
         <p className={s.description}>{lab.description}</p>
-        <Activity lab={lab} key={lab.id + run} />
+        <Activity openApp={openApp} lab={lab} key={lab.id + run} />
+        {companion && openApp && !['inbox-triage','retention-planner'].includes(lab.id) &&
+          <button className={s.link} type="button" onClick={()=>openApp(companion.id)}>Open local example · {companion.title} →</button>}
         <span className="sr-only" role="status">{run > 0 && 'Sample restored.'}</span>
       </div>
     </section>

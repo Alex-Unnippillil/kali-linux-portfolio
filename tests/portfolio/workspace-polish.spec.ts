@@ -14,9 +14,13 @@ test('local instruments work without a permission grant in a narrow window', asy
   await expect(serial).toContainText('Bytes received: 0');
   const monitor = await open(page, 'resource-monitor');
   await expect(monitor.getByRole('figure')).toHaveCount(4);
-  await expect(monitor.getByText(/\d+\.\d FPS/)).toBeVisible();
+  const fps = monitor.getByRole('figure').getByText(/\d+\.\d FPS/);
+  await expect(fps).toBeVisible();
   await monitor.getByRole('button', { name: 'Pause' }).click();
   await expect(monitor.getByRole('status')).toContainText('Paused');
+  await monitor.getByText('Recent measurements').press('Enter');
+  const latest = monitor.getByRole('table', { name: 'Recent browser measurements' }).getByRole('row').nth(1);
+  await expect(latest.getByRole('cell').nth(2)).toHaveText((await fps.innerText()).trim());
   const recorder = await open(page, 'screen-recorder');
   await expect(recorder.getByRole('button', { name: 'Start Recording' })).toBeInViewport();
   await recorder.getByRole('button', { name: 'Microphone Off' }).click();

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { copyToClipboard } from '../../../utils/clipboard';
 import s from './Toolkit.module.css';
 import a from './Analysis.module.css';
+import { clockFor, zones, schedule, type Retention } from './toolTime';
+import { downloadReport } from './downloadReport';
 
 function Copy({ text, label, children }: { text: string; label: string; children?: React.ReactNode }) {
   const [feedback, setFeedback] = useState('');
@@ -58,13 +60,16 @@ function mask(text: string, manual: MaskRange[]) {
 export function RedactionDesk() {
   const [text, setText] = useState(example);
   const [manual, setManual] = useState<MaskRange[]>([]);
+  const [undone, setUndone] = useState<MaskRange[]>([]);
   const [review, setReview] = useState(-1);
   const [message, setMessage] = useState('');
   const source = useRef<HTMLTextAreaElement>(null);
   const result = useRef<HTMLTextAreaElement>(null);
   const { preview, emails, phones, merged } = useMemo(() => mask(text, manual), [text, manual]);
+  const unresolved = undone.filter(item => !merged.some(range => range.start <= item.start && range.end >= item.end));
 
   function update(ranges: MaskRange[], value = text) {
+    if (value !== text) setUndone([]);
     setReview(-1);
     setMessage('');
     setManual(ranges);
@@ -108,8 +113,11 @@ export function RedactionDesk() {
           <button type="button" className={s.primary} onClick={maskSelection} disabled={!text}>Mask selection</button>
           <button type="button" onClick={reviewNext} disabled={!merged.length}>Review next</button>
           {manual.length > 0 && <>
-            <button type="button" onClick={() => update(manual.slice(0, -1))}>Undo mask</button>
-            <button type="button" onClick={() => update([])}>Clear masks</button>
+            <button type="button" onClick={() => {
+              setUndone([...unresolved, manual[manual.length - 1]]);
+              update(manual.slice(0, -1));
+            }}>Undo mask</button>
+            <button type="button" onClick={() => { setUndone([...unresolved, ...manual]); update([]); }}>Clear masks</button>
           </>}
         </div>
         <p className={s.muted} role="status">{message || (manual.length
@@ -133,7 +141,23 @@ export function RedactionDesk() {
             result.current?.select();
           }}>Select preview</button>
         </Copy>
-        <p className={s.note}>Review before sharing. Unusual formats may be missed, and other long numbers can match.</p>
+        <div className={s.note}>
+          <h3>Final review</h3>
+          <p aria-live="polite">{merged.length} masked {merged.length === 1 ? 'region' : 'regions'} · {unresolved.length} awaiting review</p>
+          {unresolved.length ? <>
+            <p>Part of a removed mask is visible on line {text.slice(0, unresolved[0].start).split('\n').length}. Copying will include visible text.</p>
+            <div className={s.actions}>
+              <button type="button" onClick={() => {
+                source.current?.focus();
+                source.current?.setSelectionRange(unresolved[0].start, unresolved[0].end);
+              }}>Inspect</button>
+              <button type="button" onClick={() => {
+                update([...manual, unresolved[0]]); setUndone(unresolved.slice(1));
+              }}>Restore mask</button>
+              <button type="button" onClick={() => setUndone(unresolved.slice(1))}>Leave visible</button>
+            </div>
+          </> : <p>Check names and unusual formats in the preview before sharing.</p>}
+        </div>
       </section>
     </div>
   );
@@ -141,32 +165,6 @@ export function RedactionDesk() {
 
 const periods = ['Daily', 'Weekly', 'Monthly'] as const;
 const limits = [90, 52, 24];
-
-function schedule(anchor: string, counts: number[]) {
-  const end = new Date(anchor + 'T00:00:00Z');
-  const points = new Map<string, string[]>();
-  const add = (day: Date, period: string) => {
-    const date = day.toISOString().slice(0, 10);
-    points.set(date, [...(points.get(date) ?? []), period]);
-  };
-  for (let index = 0; index < counts[0]; index++) {
-    const day = new Date(end);
-    day.setUTCDate(day.getUTCDate() - index);
-    add(day, periods[0]);
-  }
-  for (let index = 0; index < counts[1]; index++) {
-    const day = new Date(end);
-    day.setUTCDate(day.getUTCDate() - day.getUTCDay() - 7 * index);
-    add(day, periods[1]);
-  }
-  // Day zero of the following month handles leap days and uneven month lengths.
-  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0));
-  const month = end.getUTCMonth() + (last <= end ? 1 : 0);
-  for (let index = 0; index < counts[2]; index++) {
-    add(new Date(Date.UTC(end.getUTCFullYear(), month - index, 0)), periods[2]);
-  }
-  return [...points].sort(([left], [right]) => right.localeCompare(left));
-}
 
 function CalendarDownload({ anchor, points }: { anchor: string; points: ReturnType<typeof schedule> }) {
   const [failed, setFailed] = useState(false);
@@ -210,15 +208,19 @@ function CalendarDownload({ anchor, points }: { anchor: string; points: ReturnTy
   );
 }
 
-export function BackupCalendar() {
-  const [anchor, setAnchor] = useState('2026-05-31');
-  const [counts, setCounts] = useState(['7', '4', '3']);
+export function BackupCalendar({ retention }: { retention?: Retention } = {}) {
+  const [anchor, setAnchor] = useState(retention?.anchor ?? '2026-05-31');
+  const [zone, setZone] = useState('UTC');
+  const [counts, setCounts] = useState(retention ?
+    [retention.daily, retention.weekly, retention.monthly].map(String) : ['7', '4', '3']);
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(anchor) && anchor >= '1970-01-01' && Number.isFinite(Date.parse(anchor));
   const invalid = counts.findIndex((value, i) => !/^\d+$/.test(value) || Number(value) > limits[i]);
   const error = !validDate ? 'Choose a date from 1970 through 9999.'
     : invalid !== -1 ? periods[invalid] + ' retention must be a whole number from 0 to ' + limits[invalid] + '.'
       : counts.every(value => !Number(value)) ? 'Keep at least one restore point.' : '';
   const points = error ? [] : schedule(anchor, counts.map(Number));
+  const clock = clockFor(zone);
+  const restore = points[0] ? clock.resolve(Date.parse(points[0][0] + 'T00:00:00Z')).date : null;
   return (
     <div className={s.columns}>
       <section className={s.panel}>
@@ -235,7 +237,12 @@ export function BackupCalendar() {
             </label>
           ))}
         </div>
-        <p className={s.note}>Keep the most recent days, Sundays and month ends in UTC. One date can satisfy multiple rules.</p>
+        <label>Restore time zone
+          <select aria-label="Restore time zone" value={zone} onChange={event => setZone(event.target.value)}>
+            {zones.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <p className={s.note}>Keep recent days, Sundays and month ends. Each date appears once as an all-day event in the local calendar.</p>
         {error && <p role="alert" className={s.warn}>{error}</p>}
       </section>
       <section className={s.panel}>
@@ -243,6 +250,7 @@ export function BackupCalendar() {
         {points.length > 0 ? (
           <>
             <p className={s.metric} role="status">{points.length} unique {points.length === 1 ? 'date' : 'dates'}</p>
+            {restore && <p className={s.note} aria-live="polite">Next restore from the newest point in {zone} · {clock.format(restore)}</p>}
             <CalendarDownload anchor={anchor} points={points} />
             <ol className={a.schedule} aria-label="Retention dates" tabIndex={0}>
               {points.map(([date, rules]) => (
@@ -261,7 +269,83 @@ export function BackupCalendar() {
 
 const fileLimit = 20 * 1024 * 1024;
 
+async function sha256(file: File) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function FileIntegrity() {
+  const [pair, setPair] = useState(false);
+  return <div className={s.stack}>
+    <div className={s.actions} role="group" aria-label="Verification method">
+      <button type="button" aria-pressed={!pair} onClick={() => setPair(false)}>Check a digest</button>
+      <button type="button" aria-pressed={pair} onClick={() => setPair(true)}>Compare two files</button>
+    </div>
+    {pair ? <FilePair /> : <SingleFile />}
+  </div>;
+}
+
+function FilePair() {
+  const pickers = useRef<(HTMLInputElement | null)[]>([]);
+  const [files, setFiles] = useState<(File | undefined)[]>([undefined, undefined]);
+  const [hashes, setHashes] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const oversized = files.some(file => file && file.size > fileLimit);
+  const same = hashes[0] === hashes[1] && files[0]?.size === files[1]?.size;
+  function select(i: number, file?: File) {
+    setFiles(files.map((current, index) => index === i ? file : current));
+    setHashes([]);
+    setError('');
+  }
+  async function compare() {
+    if (!files[0] || !files[1] || oversized || busy) return;
+    setBusy(true);
+    setHashes([]);
+    try {
+      setHashes([await sha256(files[0]), await sha256(files[1])]);
+      setError('');
+    } catch {
+      setError('This browser could not compare the files. Check file access and Web Crypto support.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    <div className={s.columns}>
+      {['First file', 'Second file'].map((label, i) => <section key={label} className={s.panel}>
+        <label>{label}
+          <input aria-label={label} type="file" disabled={busy} ref={node => { pickers.current[i] = node; }}
+            onChange={e => select(i, e.target.files?.[0])} />
+        </label>
+        {files[i] && <>
+          <strong>{files[i]?.name}</strong>
+          <div className={s.toolbar}>
+            <span>{files[i]?.size.toLocaleString('en-US')} bytes</span>
+            <button type="button" disabled={busy} onClick={() => {
+              const input = pickers.current[i];
+              if (input) input.value = '';
+              select(i);
+            }}>Clear {label.toLowerCase()}</button>
+          </div>
+        </>}
+        {hashes[i] && <p className={s.mono}>{hashes[i]}</p>}
+      </section>)}
+    </div>
+    <div className={s.actions}>
+      <button type="button" className={s.primary} disabled={busy || oversized || !files[0] || !files[1]} onClick={compare}>
+        {busy ? 'Comparing…' : 'Compare files'}
+      </button>
+      {hashes.length > 0 && <strong role="status" className={same ? s.good : s.warn}>
+        {same ? 'File contents match.' : 'File contents differ.'}
+      </strong>}
+    </div>
+    {oversized || error ? <p role="alert" className={s.warn}>{error || 'Choose files no larger than 20 MiB each.'}</p> :
+      <p className={s.note}>Compares size and SHA-256 locally. Names are ignored. Maximum 20 MiB per file.</p>}
+  </>;
+}
+
+function SingleFile() {
   const [file, setFile] = useState<File>();
   const [expected, setExpected] = useState('');
   const [hash, setHash] = useState('');
@@ -279,8 +363,7 @@ export function FileIntegrity() {
     setError('');
     setHash('');
     try {
-      const digest = await globalThis.crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-      setHash(Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(''));
+      setHash(await sha256(file));
     } catch {
       setError('The file could not be read or checked. Choose it again and retry.');
     } finally {
@@ -327,7 +410,6 @@ export function FileIntegrity() {
 }
 
 const formats = ['Unix seconds', 'Unix milliseconds', 'ISO 8601'] as const;
-const zones = ['UTC', 'America/Los_Angeles', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'];
 
 function parseInstant(value: string, format: number) {
   let ms: number;
@@ -358,6 +440,7 @@ function convertBatch(text: string, input: number, output: number, zone: string)
   const lines = text.split('\n');
   const results: string[] = [];
   const errors: { line: number; start: number; end: number }[] = [];
+  const report = ['Line\tStatus\tResult'];
   const formatter = output === 3
     ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'long', timeZone: zone })
     : undefined;
@@ -371,14 +454,18 @@ function convertBatch(text: string, input: number, output: number, zone: string)
     const instant = parseInstant(value, input);
     if (!instant) {
       errors.push({ line: index + 1, start, end: start + row.length });
+      report.push((index + 1) + '\tInvalid\tInvalid ' + formats[input] + ' input');
     } else {
-      results.push(formatter ? formatter.format(instant) : valuesFor(instant)[output]);
+      const converted = formatter ? formatter.format(instant) : valuesFor(instant)[output];
+      results.push(converted);
+      report.push((index + 1) + '\tConverted\t' + converted);
     }
   }
-  return { results, errors };
+  return { results, errors, report: report.join('\r\n') + '\r\n' };
 }
 
 function BatchConverter({ active }: { active: boolean }) {
+  const [exportError, setExportError] = useState(false);
   const [text, setText] = useState('');
   const [input, setInput] = useState(0);
   const [output, setOutput] = useState(2);
@@ -444,7 +531,16 @@ function BatchConverter({ active }: { active: boolean }) {
             )}
           </>
         ) : <p role="alert" className={s.warn}>Use {batchLimit} nonblank lines or fewer. Split the batch to convert all rows.</p>}
-        <Copy text={result} label="Copy valid results" />
+        <Copy text={result} label="Copy valid results">
+          <button type="button" disabled={!summary || !text.trim()} onClick={() => {
+            if (!summary) return;
+            try {
+              downloadReport('timestamp-results.tsv', summary.report, 'text/tab-separated-values');
+              setExportError(false);
+            } catch { setExportError(true); }
+          }}>Export batch</button>
+        </Copy>
+        {exportError && <p role="alert" className={s.warn}>Unable to download. Copy the results instead.</p>}
       </section>
     </div>
   );

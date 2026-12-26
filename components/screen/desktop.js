@@ -3757,6 +3757,8 @@ export class Desktop extends Component {
         document.addEventListener('keydown', this.handleGlobalShortcut);
         document.addEventListener('keyup', this.handleGlobalShortcutKeyup);
         window.addEventListener('open-app', this.handleOpenAppEvent);
+        window.addEventListener('desktop-confirm-close', this.confirmClose);
+        window.addEventListener('desktop-guide', this.openDesktopGuide);
         this.setupPointerMediaWatcher();
         this.setupGestureListeners();
         this.activateWindowFocusTrap();
@@ -3825,6 +3827,8 @@ export class Desktop extends Component {
         document.removeEventListener('keyup', this.handleGlobalShortcutKeyup);
         window.removeEventListener('trash-change', this.updateTrashIcon);
         window.removeEventListener('open-app', this.handleOpenAppEvent);
+        window.removeEventListener('desktop-confirm-close', this.confirmClose);
+        window.removeEventListener('desktop-guide', this.openDesktopGuide);
         window.removeEventListener('resize', this.handleViewportResize);
         this.detachIconKeyboardListeners();
         if (typeof window !== 'undefined') {
@@ -4386,8 +4390,11 @@ export class Desktop extends Component {
 
             const focusedId = this.getFocusedWindowId();
             if (!focusedId) return;
-            const container = document.getElementById(focusedId);
-            if (!container || !container.contains(event.target)) return;
+            const frame = document.getElementById(focusedId);
+            if (!frame || !frame.contains(event.target)) return;
+            // Respect a modal within the focused app before wrapping to its title bar.
+            const nested = event.target.closest?.('[role="dialog"][aria-modal="true"]');
+            const container = nested && frame.contains(nested) ? nested : frame;
 
             const focusableSelectors = [
                 'a[href]',
@@ -5058,7 +5065,8 @@ export class Desktop extends Component {
                 icon: app.icon,
                 inactive,
                 addFolder: this.addToDesktop,
-                closed: this.closeApp,
+                canClose: this.canClose,
+                closed: this.finishClose,
                 openApp: this.openApp,
                 focus: this.focus,
                 isFocused: !inactive && focused_windows[id],
@@ -5429,7 +5437,33 @@ export class Desktop extends Component {
         }
     }
 
-    closeApp = async (objId) => {
+    openDesktopGuide = () => this.setState({ guideOpen: true });
+
+    pendingClose = new Set();
+
+    // Ask before the frame unmounts, including requests from the taskbar.
+    canClose = (id) => {
+        const allowed = window.dispatchEvent(new CustomEvent('desktop-before-close', {
+            cancelable: true, detail: { id },
+        }));
+        if (!allowed) {
+            this.pendingClose.add(id);
+            this.openApp(id);
+        }
+        return allowed;
+    }
+
+    confirmClose = ({ detail }) => {
+        const id = detail?.id;
+        if (this.pendingClose.has(id)) void this.finishClose(id);
+    }
+
+    closeApp = (id) => {
+        if (this.canClose(id)) return this.finishClose(id);
+    }
+
+    finishClose = async (objId) => {
+        this.pendingClose.delete(objId);
         if (this.isOverlayId(objId)) {
             this.closeOverlay(objId);
             return;
@@ -5859,7 +5893,7 @@ export class Desktop extends Component {
                     clearSession={this.props.clearSession}
                     showDefaultFolders={this.state.showDefaultFolders}
                     toggleDefaultFolders={this.toggleDefaultFolders}
-                    showTips={() => this.setState({ guideOpen: true })}
+                    showTips={this.openDesktopGuide}
                     onClose={this.hideAllContextMenu}
                 />
                 <DefaultMenu openApp={this.openApp} active={this.state.context_menus.default} onClose={this.hideAllContextMenu} />

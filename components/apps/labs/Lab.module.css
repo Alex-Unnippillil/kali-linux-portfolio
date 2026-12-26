@@ -206,3 +206,11 @@
 @media (pointer: coarse) {
   .app :where(button, summary, input[type="number"]) { min-height: 44px; }
 }
+.app .extra { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.app .extra input, .app .fields input[type="time"], .app .diff input {
+  display:block; max-width:100%; width:10rem; min-width:0; border:1px solid var(--line); border-radius:6px;
+  padding:7px; background:#0c1b32; color:#fff; font:inherit;
+}
+.app button.link { margin-top:14px; color:var(--accent); }
+.app .feedback p { margin-block:6px; }
+.app .feedback button { margin-top:8px; }

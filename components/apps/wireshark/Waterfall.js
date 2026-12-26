@@ -37,7 +37,8 @@ const Waterfall = ({ packets, colorRules, viewIndex, prefersReducedMotion }) => 
           return (
             <div
               key={idx}
-              className={`w-2 h-full ${colorClass} ${p.burstStart ? 'ml-1' : ''}`}
+              style={ruleColor ? { backgroundColor: 'currentColor' } : undefined}
+              className={`w-2 shrink-0 h-full ${colorClass} ${p.burstStart ? 'ml-1' : ''}`}
               title={`${protocolName(p.protocol)} packet at ${p.timestamp}`}
               aria-label={`${protocolName(p.protocol)} packet at ${p.timestamp}`}
             />

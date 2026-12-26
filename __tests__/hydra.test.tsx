@@ -30,6 +30,29 @@ describe('Hydra wordlists', () => {
   });
 });
 
+it('pauses the standalone account protection lesson and explains its stop without a request', () => {
+  localStorage.clear();
+  jest.useFakeTimers();
+  const requests = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+  try {
+    render(<HydraApp />);
+    fireEvent.click(screen.getByText('Play lesson'));
+    fireEvent.click(screen.getByText('Pause lesson'));
+    act(() => { jest.advanceTimersByTime(12000); });
+    expect(screen.getByText(/Playback paused/)).toHaveTextContent('fictional account');
+    fireEvent.click(screen.getByText('Resume lesson'));
+    act(() => { jest.advanceTimersByTime(4000); });
+    expect(screen.getByText(/service slows/)).toBeVisible();
+    act(() => { jest.advanceTimersByTime(4000); });
+    expect(screen.getByText(/Playback stopped at the simulated lockout/)).toBeVisible();
+    expect(screen.getByText('Replay lesson')).toBeEnabled();
+    expect(requests).not.toHaveBeenCalled();
+  } finally {
+    requests.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 describe('Hydra target validation', () => {
   it('disables run button for empty or malformed targets', () => {
     render(<HydraApp />);

@@ -63,6 +63,8 @@
   cursor: pointer;
 }
 .bits > label:has(:checked) { background: rgb(112 230 251 / 15%); }
+.bits > label[data-changed="true"] { background: #dfaa4229; box-shadow: inset 0 0 0 2px #ffcf81; }
+.decision.decision :is(th, td) { padding-block: 4px; }
 .bits > label:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .bits > label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bits > label input[type="checkbox"] { width: 22px; height: 22px; }
@@ -90,4 +92,19 @@
 
 @container (max-width: 360px) {
   .bits { font-size: .83em; }
+}
+
+@container (max-width: 490px) {
+  .decision, .decision tbody { display: block; }
+  .decision thead { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; }
+  .decision tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-top: 1px solid var(--line);
+    padding: 6px 0;
+  }
+  .decision.decision :is(th, td) { border: none; }
+  .decision tbody td:last-child { grid-column: 2; grid-row: 1; text-align: right; }
+  .decision tbody td:nth-child(2)::before { content: 'Required'; display: block; color: var(--muted); }
+  .decision tbody td:nth-child(3)::before { content: 'Observed'; display: block; color: var(--muted); }
 }

@@ -1,82 +1,88 @@
-export const protocolName = (proto) => {
-  switch (proto) {
-    case 6:
-      return 'TCP';
-    case 17:
-      return 'UDP';
-    case 1:
-      return 'ICMP';
-    default:
-      return proto;
-  }
-};
-
 import { colorDefinitions } from './colorDefs';
 
-const colorMap = colorDefinitions.reduce((acc, def) => {
-  acc[def.name.toLowerCase()] = def.className;
-  return acc;
-}, {});
-
-// Cache compiled filter predicates to avoid repeatedly parsing expressions.
-const filterCache = new Map();
-const rulePredicateCache = new WeakMap();
-
-const compileFilter = (filter) => {
-  const f = filter.trim().toLowerCase();
-  if (filterCache.has(f)) return filterCache.get(f);
-
-  let predicate;
-  if (f === 'tcp') predicate = (p) => p.protocol === 6;
-  else if (f === 'udp') predicate = (p) => p.protocol === 17;
-  else if (f === 'icmp') predicate = (p) => p.protocol === 1;
-  else {
-    let m = f.match(/^ip\.addr\s*==\s*(\d+\.\d+\.\d+\.\d+)$/);
-    if (m) {
-      const ip = m[1];
-      predicate = (p) => p.src === ip || p.dest === ip;
-    } else if ((m = f.match(/^tcp\.port\s*==\s*(\d+)$/))) {
-      const num = parseInt(m[1], 10);
-      predicate = (p) => p.protocol === 6 && (p.sport === num || p.dport === num);
-    } else if ((m = f.match(/^udp\.port\s*==\s*(\d+)$/))) {
-      const num = parseInt(m[1], 10);
-      predicate = (p) => p.protocol === 17 && (p.sport === num || p.dport === num);
-    } else {
-      predicate = (p) =>
-        p.src.toLowerCase().includes(f) ||
-        p.dest.toLowerCase().includes(f) ||
-        protocolName(p.protocol).toLowerCase().includes(f) ||
-        (p.info || '').toLowerCase().includes(f) ||
-        (p.plaintext || p.decrypted || '').toLowerCase().includes(f);
-    }
+export const protocolName = (proto) =>
+  ({ 6: 'TCP', 17: 'UDP', 1: 'ICMP' })[proto] || String(proto || 'Data');
+const fields = {
+  'ip.addr': (p) => [p.src, p.dest],
+  'ip.src': (p) => [p.src],
+  'ip.dst': (p) => [p.dest],
+  'frame.len': (p) => [p.len],
+  'frame.number': (p) => [p.number],
+};
+for (const name of ['tcp', 'udp']) {
+  for (const [key, ports] of Object.entries({
+    port: ['sport', 'dport'],
+    srcport: ['sport'],
+    dstport: ['dport'],
+  })) {
+    fields[name + '.' + key] = (p) =>
+      p.protocol === (name === 'tcp' ? 6 : 17) ? ports.map((k) => p[k]) : [];
   }
+}
 
-  filterCache.set(f, predicate);
-  return predicate;
-};
+function term(input) {
+  const s = input.trim();
+  if (!s) return null;
+  if (s === 'tcp' || s === 'udp' || s === 'icmp')
+    return (p) => protocolName(p.protocol).toLowerCase() === s;
+  if (s === 'http' || s === 'dns') return (p) => p.label?.toLowerCase() === s;
+  if (s === 'ip') return (p) => p.ip != null;
+  const m = s.match(/^([a-z.]+)\s*(==|!=|>=|<=|>|<)\s*([\d.]+)$/);
+  if (m && Object.hasOwn(fields, m[1])) {
+    const [, key, op, token] = m;
+    const address = key.startsWith('ip.');
+    if (
+      address
+        ? !['==', '!='].includes(op) ||
+          !/^(\d{1,3}\.){3}\d{1,3}$/.test(token) ||
+          token.split('.').some((o) => +o > 255)
+        : !/^\d+$/.test(token)
+    )
+      return null;
+    const rhs = address ? token : Number(token);
+    return (p) => {
+      const vals = fields[key](p).filter((v) => v != null);
+      if (op === '!=') return vals.length > 0 && !vals.includes(rhs);
+      return vals.some((v) =>
+        op === '=='
+          ? v === rhs
+          : op === '>'
+            ? v > rhs
+            : op === '<'
+              ? v < rhs
+              : op === '>='
+                ? v >= rhs
+                : v <= rhs,
+      );
+    };
+  }
+  if (/[=<>!&|()]/.test(s)) return null;
+  return (p) =>
+    [p.src, p.dest, p.label, protocolName(p.protocol), p.info].some((v) => v?.toLowerCase().includes(s));
+}
 
-// Basic display filter engine used for both quick searches and colour rules.
-// Supports protocol keywords (tcp/udp/icmp), ip.addr == x.x.x.x and
-// tcp.port/udp.port == N expressions. Falls back to substring search.
-export const matchesDisplayFilter = (packet, filter) => {
-  if (!filter) return true;
-  const predicate =
-    typeof filter === 'function' ? filter : compileFilter(filter);
-  return predicate(packet);
-};
-
-// Determine the colour class for a packet based on user rules
-export const getRowColor = (packet, rules) => {
+// Parse once per input change. Text without operators is a quick search.
+export function displayPredicate(input) {
+  if (!input?.trim()) return () => true;
+  if (input.length > 256) return null;
+  const groups = input
+    .toLowerCase()
+    .split('||')
+    .map((group) => group.split('&&').map(term));
+  if (groups.some((g) => g.includes(null))) return null;
+  return (p) => groups.some((g) => g.every((fn) => fn(p)));
+}
+export function matchesDisplayFilter(packet, filter) {
+  const predicate = typeof filter === 'function' ? filter : displayPredicate(filter);
+  return Boolean(predicate?.(packet));
+}
+const rulesCache = new WeakMap();
+export function getRowColor(packet, rules) {
   const rule = rules.find((r) => {
-    const cached = rulePredicateCache.get(r);
-    if (!cached || cached.expr !== r.expression) {
-      const entry = { expr: r.expression, fn: compileFilter(r.expression) };
-      rulePredicateCache.set(r, entry);
-      return entry.fn(packet);
-    }
-    return cached.fn(packet);
+    if (!r.expression) return false;
+    if (rulesCache.get(r)?.text !== r.expression)
+      rulesCache.set(r, { text: r.expression, fn: displayPredicate(r.expression) });
+    return rulesCache.get(r).fn?.(packet);
   });
-  if (!rule) return '';
-  const key = rule.color ? rule.color.toLowerCase() : '';
-  return colorMap[key] || rule.color || '';
-};
+  return colorDefinitions.find((c) => c.name === rule?.color)?.className || '';
+}

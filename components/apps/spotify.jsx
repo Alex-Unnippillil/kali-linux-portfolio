@@ -1,8 +1,35 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import EmbedFrame from '../EmbedFrame';
 
 const playlistId = '37i9dQZEVXcCKlDWFOXnz9';
 export const SPOTIFY_EMBED_URL = `https://open.spotify.com/embed/playlist/${playlistId}`;
+const playlistUrl = 'https://open.spotify.com/playlist/' + playlistId;
+
+function OfflinePlaylist() {
+  const field = useRef(null);
+  const [message, setMessage] = useState('');
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(playlistUrl);
+      setMessage('Playlist link copied.');
+    } catch {
+      field.current?.focus();
+      field.current?.select();
+      setMessage('Link selected. Use the copy command in your browser.');
+    }
+  }
+  return (
+    <section className="flex min-h-full flex-col items-center justify-center gap-3 bg-zinc-950 p-4 text-center text-white">
+      <h2 className="text-xl font-semibold">Alex’s Spotify playlist</h2>
+      <p role="status">Offline. Reconnect to load Spotify.</p>
+      <input ref={field} className="min-h-11 w-full max-w-sm select-text rounded-lg bg-zinc-800 px-3 text-sm"
+        readOnly value={playlistUrl} aria-label="Playlist URL" onClick={event => event.target.select()} />
+      <button type="button" className="min-h-11 rounded-full bg-green-400 px-5 font-semibold text-zinc-950"
+        onClick={copyLink}>Copy playlist link</button>
+      <span aria-live="polite" className="text-sm text-green-200">{message}</span>
+    </section>
+  );
+}
 
 function subscribeToConnection(onChange) {
   window.addEventListener('online', onChange);
@@ -17,11 +44,7 @@ export function SpotifyEmbed({ className = '', containerClassName = '' }) {
   const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true);
 
   if (!online) {
-    return (
-      <p role="status" className="grid h-full place-items-center bg-black p-4 text-center text-white">
-        Offline. Reconnect to load Spotify.
-      </p>
-    );
+    return <OfflinePlaylist />;
   }
 
   return (

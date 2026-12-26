@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EvidenceInput, exceedsLimit, manifestLimit } from './EvidenceInput';
 import s from './Toolkit.module.css';
 import e from './Evidence.module.css';
+import { downloadReport } from './downloadReport';
 
 type LocalFile = Pick<File, 'name' | 'size' | 'arrayBuffer'>;
 type Entry = { name: string; expected: string };
@@ -83,6 +84,7 @@ export function ChecksumManifest() {
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const run = useRef(0);
+  const [saveError, setSaveError] = useState(false);
   const manifest = useMemo(() => parseManifest(text), [text]);
   const problem = error || manifest.error || validateSelection(files);
   const matches = results.filter(item => item.state === 'Matched').length;
@@ -91,6 +93,7 @@ export function ChecksumManifest() {
   useEffect(() => () => { run.current++; }, []);
 
   const reset = () => {
+    setSaveError(false);
     setResults([]);
     setMessage('');
     setError('');
@@ -168,6 +171,16 @@ export function ChecksumManifest() {
         <div className={s.actions}>
           <button type="button" className={s.primary} disabled={disabled || !!problem || !manifest.entries.length || !files.length}
             onClick={verify}>Verify files</button>
+          {!disabled && results.length > 0 && <button type="button" onClick={() => {
+            try {
+              const report = {
+                algorithm: 'SHA-256', matched: matches, issues,
+                files: results.map(({ name, state }) => ({ name, state })),
+              };
+              downloadReport('verification-report.json', JSON.stringify(report, null, 2), 'application/json');
+              setSaveError(false);
+            } catch { setSaveError(true); }
+          }}>Save verification report</button>}
           {running && <button type="button" onClick={() => {
             run.current++;
             setRunning(false);
@@ -176,6 +189,8 @@ export function ChecksumManifest() {
           }}>Cancel</button>}
         </div>
         {running && <progress aria-label="Verification progress" value={results.length} max={manifest.entries.length} />}
+        {!running && results.length > 0 && <p className={s.muted}>The report includes plain file names and outcomes only.</p>}
+        {saveError && <p role="alert" className={s.warn}>The report could not be downloaded. Keep this window open and retry.</p>}
         <p aria-live="polite" className={results.length ? s.metric : s.muted}>
           {running ? results.length + ' of ' + manifest.entries.length + ' checked'
             : results.length ? matches + ' matched · ' + issues + (issues === 1 ? ' issue' : ' issues')

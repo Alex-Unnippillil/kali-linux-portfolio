@@ -74,7 +74,6 @@ const CommandPreviewPanel: React.FC<{
           <button
             type="button"
             onClick={onExportCommand}
-            disabled={!isReady}
             className="rounded border border-kali-accent/50 bg-transparent px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-kali-accent transition hover:bg-kali-accent/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus disabled:cursor-not-allowed disabled:border-kali-accent/15 disabled:text-kali-accent/40 disabled:opacity-60"
           >
             Export command
@@ -198,6 +197,7 @@ const TimelinePanel: React.FC<{ steps: TimelineStep[] }> = ({ steps }) => (
 );
 
 export const SSHBuilder: React.FC = () => {
+  const formRef = useRef<HTMLFormElement>(null);
   const [config, setConfig] = useState<SSHConfig>(DEFAULT_SSH_CONFIG);
   const [selectedPreset, setSelectedPreset] = useState<string>(PRESET_CUSTOM_ID);
   const [copyState, setCopyState] = useState<CopyState>('idle');
@@ -272,8 +272,14 @@ export const SSHBuilder: React.FC = () => {
     }
   };
 
+  const validateExport = () => {
+    if (isValid) return true;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    return false;
+  };
+
   const handleExportCommand = () => {
-    if (!isValid || !command) {
+    if (!validateExport() || !command) {
       return;
     }
 
@@ -288,6 +294,7 @@ export const SSHBuilder: React.FC = () => {
   };
 
   const handleExportConfig = () => {
+    if (!validateExport()) return;
     const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -373,7 +380,7 @@ export const SSHBuilder: React.FC = () => {
               Reset defaults
             </button>
           </div>
-          <form onSubmit={(event) => event.preventDefault()} className="space-y-6 px-6 pb-6 pt-5">
+          <form ref={formRef} onSubmit={(event) => event.preventDefault()} className="space-y-6 px-6 pb-6 pt-5">
             <div>
               <label htmlFor="ssh-preset" className="text-xs font-semibold uppercase tracking-wide text-kali-text text-opacity-80">
                 Preset workflow
@@ -414,10 +421,12 @@ export const SSHBuilder: React.FC = () => {
                     value={config.user}
                     onChange={(event) => updateField('user', event.target.value)}
                     autoComplete="username"
+                    aria-invalid={Boolean(validationErrors.user)}
+                    aria-describedby={validationErrors.user ? 'ssh-user-error' : undefined}
                     aria-labelledby="ssh-user-label"
                   />
                   {validationErrors.user && (
-                    <p className="mt-1 text-xs text-kali-severity-high">{validationErrors.user}</p>
+                    <p role="alert" id="ssh-user-error" className="mt-1 text-xs text-kali-severity-high">{validationErrors.user}</p>
                   )}
                 </div>
                 <div>
@@ -437,7 +446,7 @@ export const SSHBuilder: React.FC = () => {
                     aria-labelledby="ssh-host-label"
                   />
                   {validationErrors.host && (
-                    <p id="ssh-host-error" className="mt-1 text-xs text-kali-severity-high">
+                    <p role="alert" id="ssh-host-error" className="mt-1 text-xs text-kali-severity-high">
                       {validationErrors.host}
                     </p>
                   )}
@@ -460,7 +469,7 @@ export const SSHBuilder: React.FC = () => {
                     aria-labelledby="ssh-port-label"
                   />
                   {validationErrors.port && (
-                    <p id="ssh-port-error" className="mt-1 text-xs text-kali-severity-high">
+                    <p role="alert" id="ssh-port-error" className="mt-1 text-xs text-kali-severity-high">
                       {validationErrors.port}
                     </p>
                   )}
@@ -476,10 +485,12 @@ export const SSHBuilder: React.FC = () => {
                     value={config.identityFile}
                     onChange={(event) => updateField('identityFile', event.target.value)}
                     placeholder="~/.ssh/id_ed25519"
+                    aria-invalid={Boolean(validationErrors.identityFile)}
+                    aria-describedby={validationErrors.identityFile ? 'ssh-identity-error' : undefined}
                     aria-labelledby="ssh-identity-label"
                   />
                   {validationErrors.identityFile && (
-                    <p className="mt-1 text-xs text-kali-severity-high">{validationErrors.identityFile}</p>
+                    <p role="alert" id="ssh-identity-error" className="mt-1 text-xs text-kali-severity-high">{validationErrors.identityFile}</p>
                   )}
                 </div>
               </div>
@@ -544,10 +555,12 @@ export const SSHBuilder: React.FC = () => {
                   value={config.jumpHost}
                   onChange={(event) => updateField('jumpHost', event.target.value)}
                   placeholder="bastion.example.com:22"
+                  aria-invalid={Boolean(validationErrors.jumpHost)}
+                  aria-describedby={validationErrors.jumpHost ? 'ssh-jump-error' : undefined}
                   aria-labelledby="ssh-jump-label"
                 />
                 {validationErrors.jumpHost && (
-                  <p className="mt-1 text-xs text-kali-severity-high">{validationErrors.jumpHost}</p>
+                  <p role="alert" id="ssh-jump-error" className="mt-1 text-xs text-kali-severity-high">{validationErrors.jumpHost}</p>
                 )}
               </div>
             </section>
@@ -609,10 +622,12 @@ export const SSHBuilder: React.FC = () => {
                     className="w-full rounded border border-kali-primary/30 bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,transparent_12%)] p-2 text-kali-text focus:border-kali-accent focus:outline-none focus:ring-1 focus:ring-kali-accent/40"
                     value={config.serverAliveInterval}
                     onChange={(event) => updateField('serverAliveInterval', event.target.value)}
+                    aria-invalid={Boolean(validationErrors.serverAliveInterval)}
+                    aria-describedby={validationErrors.serverAliveInterval ? 'ssh-alive-interval-error' : undefined}
                     aria-labelledby="ssh-alive-interval-label"
                   />
                   {validationErrors.serverAliveInterval && (
-                    <p className="mt-1 text-xs text-kali-severity-high">{validationErrors.serverAliveInterval}</p>
+                    <p role="alert" id="ssh-alive-interval-error" className="mt-1 text-xs text-kali-severity-high">{validationErrors.serverAliveInterval}</p>
                   )}
                 </div>
                 <div>
@@ -627,10 +642,12 @@ export const SSHBuilder: React.FC = () => {
                     className="w-full rounded border border-kali-primary/30 bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,transparent_12%)] p-2 text-kali-text focus:border-kali-accent focus:outline-none focus:ring-1 focus:ring-kali-accent/40"
                     value={config.serverAliveCountMax}
                     onChange={(event) => updateField('serverAliveCountMax', event.target.value)}
+                    aria-invalid={Boolean(validationErrors.serverAliveCountMax)}
+                    aria-describedby={validationErrors.serverAliveCountMax ? 'ssh-alive-count-error' : undefined}
                     aria-labelledby="ssh-alive-count-label"
                   />
                   {validationErrors.serverAliveCountMax && (
-                    <p className="mt-1 text-xs text-kali-severity-high">{validationErrors.serverAliveCountMax}</p>
+                    <p role="alert" id="ssh-alive-count-error" className="mt-1 text-xs text-kali-severity-high">{validationErrors.serverAliveCountMax}</p>
                   )}
                 </div>
                 <div className="col-span-full">

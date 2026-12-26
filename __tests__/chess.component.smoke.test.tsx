@@ -50,6 +50,20 @@ describe("Chess app smoke", () => {
     expect(screen.getByText("1. e4")).toBeInTheDocument();
   });
 
+  test("invalid PGN import leaves the playable position and undo history untouched", async () => {
+    localStorage.setItem("chess-session-v1", JSON.stringify({
+      settings: { opponentMode: "local" }, game: { pgn: "1. e4 e5 *", paused: true },
+    }));
+    await act(async () => { render(<ChessApp />); });
+    fireEvent.change(screen.getByLabelText("PGN file input"), {
+      target: { files: [new File(["1. e4 e5 2. NotAMove"], "invalid.pgn", { type: "text/plain" })] },
+    });
+    expect(await screen.findByText(/Invalid PGN/)).toBeInTheDocument();
+    expect(screen.getByText("1. e4 e5")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("1. e4")).toBeInTheDocument();
+  });
+
   test("renders without crashing when worker APIs are unavailable", () => {
     const originalWorker = global.Worker;
     // @ts-expect-error runtime check

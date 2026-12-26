@@ -848,9 +848,9 @@ useEffect(() => {
       {filteredLevels.length === 0 ? <p>No matching levels</p> : (
         <div className="flex flex-wrap gap-2">
           {filteredLevels.map(level => (
-            <button type="button" key={level.name} className="rounded bg-slate-700 p-2"
+            <button type="button" key={level.name} className="rounded bg-slate-700 p-2 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950"
               aria-pressed={activeLevel === level}
-              onClick={() => { initLevel(level, levels.indexOf(level)); setLevelSearch(''); }}>
+              onClick={() => { initLevel(level, levels.indexOf(level)); }}>
               {level.name}
             </button>
           ))}

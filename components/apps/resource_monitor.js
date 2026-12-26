@@ -19,7 +19,9 @@ const ResourceMonitor = ({ windowMeta }) => {
   const [paused, setPaused] = useState(false);
   const suspended = paused || hidden || windowMeta?.isMinimized;
   const [stress, setStress] = useState(false);
-  const [readings, setReadings] = useState({});
+  const [recent, setRecent] = useState([]);
+  const readings = recent[0] || {};
+  const formatReading = (value, unit) => Number.isFinite(value) ? value.toFixed(1) + ' ' + unit : 'Unavailable';
   const [themeTokens, setThemeTokens] = useState(() => ({
     cpu: '#0f94d2',
     mem: '#45ff9a',
@@ -103,7 +105,7 @@ const ResourceMonitor = ({ windowMeta }) => {
   }, []);
 
   useEffect(() => {
-    if (!suspended) drawCharts();
+    drawCharts();
   }, [drawCharts, suspended]);
 
   useEffect(() => {
@@ -135,14 +137,18 @@ const ResourceMonitor = ({ windowMeta }) => {
       const elapsed = now - lastSample;
       if (elapsed >= 1000) {
         const rate = frames * 1000 / elapsed;
-        pushSample('cpu', Math.max(0, (1 - rate / 60) * 100));
         const heap = performance.memory;
-        if (heap?.totalJSHeapSize > 0) pushSample('mem', heap.usedJSHeapSize / heap.totalJSHeapSize * 100);
-        pushSample('fps', rate);
-        if (observer) pushSample('net', bytes * 8 / elapsed / 1000);
-        setReadings(Object.fromEntries(
-          Object.entries(dataRef.current).map(([key, values]) => [key, values.at(-1)]),
-        ));
+        const values = {
+          cpu: Math.max(0, (1 - rate / 60) * 100),
+          mem: heap?.totalJSHeapSize > 0 ? heap.usedJSHeapSize / heap.totalJSHeapSize * 100 : null,
+          fps: rate,
+          net: observer ? bytes * 8 / elapsed / 1000 : null,
+        };
+        Object.entries(values).forEach(([key, value]) => {
+          if (Number.isFinite(value)) pushSample(key, value);
+        });
+        const reading = { ...values, time: new Date().toLocaleTimeString(), id: now };
+        setRecent(previous => [reading, ...previous.slice(0, MAX_POINTS - 1)]);
         scheduleDraw();
         lastSample = now;
         frames = 0;
@@ -220,12 +226,36 @@ const ResourceMonitor = ({ windowMeta }) => {
         <span role="status" className="ml-auto text-sm text-slate-200">{suspended ? 'Paused' : 'Live'} · Last 60 samples</span>
       </div>
       <div className="grid min-h-0 flex-1 items-center gap-3 overflow-auto p-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))' }}>
+        <details className="col-span-full min-w-0 rounded-xl border border-white/10 bg-slate-950/50 p-3 text-sm">
+          <summary tabIndex={0} className="cursor-pointer font-semibold">Recent measurements</summary>
+          <div role="region" aria-label="Measurement history" tabIndex={0} className="mt-2 max-h-48 overflow-auto">
+            <table aria-label="Recent browser measurements" className="w-full text-left text-xs tabular-nums">
+              <thead className="sticky top-0 bg-slate-900 text-slate-200">
+                <tr>
+                  <th scope="col" className="p-2">Time</th>
+                  {metrics.map(([key, , title]) => <th scope="col" key={key} className="p-2">{title}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {!recent.length && <tr><td colSpan={5} className="p-2">Waiting for a sample.</td></tr>}
+                {recent.map(sample => (
+                  <tr key={sample.id} className="border-t border-white/10">
+                    <th scope="row" className="whitespace-nowrap p-2 font-normal">{sample.time}</th>
+                    {metrics.map(([key, , , unit]) => (
+                      <td key={key} className="whitespace-nowrap p-2">{formatReading(sample[key], unit)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
         {metrics.map(([key, label, title, unit, canvas]) => (
           <figure key={key} className="w-full max-w-[420px] mx-auto rounded-xl border border-white/10 bg-slate-950/50 p-3">
             <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-1 text-sm text-slate-200">
               {title}
               <strong className="tabular-nums" style={{ color: themeTokens[key] }}>
-                {readings[key] != null ? readings[key].toFixed(1) + ' ' + unit : readings.fps == null ? 'Sampling…' : 'Unavailable'}
+                {recent.length ? formatReading(readings[key], unit) : 'Sampling…'}
               </strong>
             </figcaption>
             <canvas ref={canvas} width={600} height={180} role="img" aria-label={label} className="w-full" />

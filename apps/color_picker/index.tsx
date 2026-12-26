@@ -2,8 +2,21 @@ import { useRef, useState } from 'react';
 import { copyToClipboard } from '../../utils/clipboard';
 
 const initial = '#38BDF8';
+
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const channel = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return r * 0.2126 + g * 0.7152 + b * 0.0722;
+}
+
 export default function ColorPicker() {
   const [color, setColor] = useState(initial);
+  const [background, setBackground] = useState('#0F172A');
+  const a = luminance(color);
+  const b = luminance(background);
+  const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   const [recent, setRecent] = useState([initial]);
   const [status, setStatus] = useState('');
   const [draft, setDraft] = useState(initial);
@@ -53,6 +66,30 @@ export default function ColorPicker() {
         </div>
       ))}
       <p role="status" className="text-sm text-sky-200">{status}</p>
+      <section aria-label="Contrast preview" className="space-y-2 rounded-xl border border-slate-700 p-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Text contrast</h2>
+          <span aria-live="polite" className="font-mono text-sky-200">Contrast {Number(ratio.toFixed(2))}:1</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label>Foreground
+            <input aria-label="Foreground" type="color" value={color.toLowerCase()}
+              onChange={(event) => select(event.target.value.toUpperCase())} className="block h-11 w-20 cursor-pointer bg-transparent" />
+          </label>
+          <label>Background
+            <input aria-label="Background" type="color" value={background.toLowerCase()}
+              onChange={(event) => setBackground(event.target.value.toUpperCase())} className="block h-11 w-20 cursor-pointer bg-transparent" />
+          </label>
+          <button type="button" className="min-h-11 rounded-md bg-slate-700 px-3 hover:bg-slate-600" onClick={() => {
+            setBackground(color);
+            select(background);
+          }}>Swap colors</button>
+        </div>
+        <p className="rounded-lg border border-slate-500 p-3 text-base font-medium" style={{ color, backgroundColor: background }}>
+          Sample text · Aa 123
+        </p>
+        <p className="font-mono text-xs text-slate-300">{color} on {background}</p>
+      </section>
       <h2 className="text-sm font-semibold">Recent colors</h2>
       <div className="flex flex-wrap gap-2">
         {recent.map((value) => <button key={value} aria-label={`Choose ${value}`} title={value} aria-pressed={color === value}

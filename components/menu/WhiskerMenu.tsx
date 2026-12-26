@@ -408,6 +408,14 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
         <div className={styles.footer}>
           <img src={desktopIcon('avatar')} width={36} height={36} alt="" draggable={false} />
           <strong>kali</strong>
+          <button type="button" aria-label="Desktop tips and shortcuts" title="Desktop tips and shortcuts" onClick={()=>{
+            flushSync(close);
+            window.dispatchEvent(new Event('desktop-guide'));
+          }}>
+            <svg width="19" height="19" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="8.5"/><path d="M7.5 7.4a2.5 2.5 0 1 1 3.5 2.3q-1 .45-1 1.7M10 14v.1"/>
+            </svg>
+          </button>
           <button type="button" aria-label="Open settings" title="Settings" onClick={() => launch('settings')}>
             <img src={desktopIcon('settings')} width={24} height={24} alt="" />
           </button>

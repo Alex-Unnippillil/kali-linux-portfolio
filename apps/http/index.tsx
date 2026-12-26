@@ -1,7 +1,7 @@
 'use client';
 
 import lab from '../../components/apps/Simulation.module.css';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TabbedWindow, { TabDefinition } from '../../components/ui/TabbedWindow';
 
 type HeaderRow = {
@@ -75,9 +75,18 @@ export const HTTPBuilder: React.FC = () => {
   );
   const [method, setMethod] = useState('GET');
   const [url, setUrl] = useState('');
-  const [headers, setHeaders] = useState<HeaderRow[]>([
-    createHeaderRow('', ''),
-  ]);
+  const [headers, setHeaders] = useState<HeaderRow[]>(() => [createHeaderRow()]);
+  const headerSection = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const nextFocus = useRef<number | 'add' | null>(null);
+
+  useEffect(() => {
+    const id = nextFocus.current;
+    if (id === null) return;
+    nextFocus.current = null;
+    if (id === 'add') addButton.current?.focus();
+    else headerSection.current?.querySelector<HTMLInputElement>('#header-name-' + id)?.focus();
+  }, [headers]);
   const [isHeadersOpen, setHeadersOpen] = useState(false);
   const [isBodyOpen, setBodyOpen] = useState(false);
   const [body, setBody] = useState('');
@@ -148,7 +157,9 @@ export const HTTPBuilder: React.FC = () => {
 
   const addHeaderRow = () => {
     markCustom();
-    setHeaders((prev) => [...prev, createHeaderRow('', '')]);
+    const added = createHeaderRow();
+    nextFocus.current = added.id;
+    setHeaders((prev) => [...prev, added]);
   };
 
   const updateHeaderRow = (
@@ -166,7 +177,9 @@ export const HTTPBuilder: React.FC = () => {
 
   const removeHeaderRow = (id: number) => {
     markCustom();
-    setHeaders((prev) => (prev.length > 1 ? prev.filter((h) => h.id !== id) : prev));
+    const index = headers.findIndex(header => header.id === id);
+    nextFocus.current = headers[index + 1]?.id ?? headers[index - 1]?.id ?? 'add';
+    setHeaders((prev) => prev.filter((header) => header.id !== id));
   };
 
   const timelineSteps = useMemo(() => {
@@ -336,6 +349,7 @@ export const HTTPBuilder: React.FC = () => {
               {isHeadersOpen && (
                 <div
                   id="http-headers-section"
+                  ref={headerSection}
                   className="space-y-4 border-t border-kali-primary/20 bg-kali-overlay px-4 py-5"
                 >
                   {headers.map((header, index) => (
@@ -401,6 +415,7 @@ export const HTTPBuilder: React.FC = () => {
                   <button
                     type="button"
                     className="w-full rounded-lg border border-dashed border-kali-primary/40 px-4 py-3 text-xs font-semibold uppercase tracking-[0.24em] text-kali-primary transition hover:border-kali-primary hover:bg-kali-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-primary"
+                    ref={addButton}
                     onClick={addHeaderRow}
                   >
                     Add header row

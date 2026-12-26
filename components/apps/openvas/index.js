@@ -225,7 +225,6 @@ const OpenVASApp = () => {
   const [findings, setFindings] = useState(sampleFindings);
   const [filter, setFilter] = useState(null);
   const [severity, setSeverity] = useState('All');
-  const [announce, setAnnounce] = useState('');
   const [progress, setProgress] = useState(0);
   const [selected, setSelected] = useState(null);
   const [activeHost, setActiveHost] = useState(null);
@@ -372,12 +371,8 @@ const OpenVASApp = () => {
         filter.impact === impact
       ) {
         setFilter(null);
-        setAnnounce('Showing all findings');
       } else {
         setFilter({ likelihood, impact });
-        setAnnounce(
-          `Showing ${likelihood} likelihood and ${impact} impact findings`
-        );
       }
     };
     if (reduceMotion.current) run();
@@ -387,7 +382,6 @@ const OpenVASApp = () => {
   const handleSeverityChange = (level) => {
     const run = () => {
       setSeverity(level);
-      setAnnounce(`Showing ${level} severity alerts`);
     };
     if (reduceMotion.current) run();
     else requestAnimationFrame(run);
@@ -631,6 +625,13 @@ const OpenVASApp = () => {
           </div>
         </div>
       )}
+      {findings.length > 0 && (
+        <p role="status" className="mb-3 rounded bg-kali-surface-muted p-3 text-sm">
+          {filter ? filter.likelihood + ' likelihood · ' + filter.impact + ' impact' : 'All risk cells'}
+          {' · '}{severity === 'All' ? 'All severities' : severity + ' severity'}
+          {' · '}{displayFindings.length} of {findings.length} findings
+        </p>
+      )}
       {displayFindings.length > 0 && (
         <ul className="mb-4 space-y-2">
           {displayFindings.map((f, idx) => (
@@ -756,9 +757,6 @@ const OpenVASApp = () => {
           </div>
         </div>
       )}
-      <div aria-live="polite" className="sr-only">
-        {announce}
-      </div>
       {output && (
         <div className="overflow-auto rounded-lg border border-white/10 bg-kali-surface-muted text-xs font-mono text-white">
           {output.split('\n').map((line, i) => (

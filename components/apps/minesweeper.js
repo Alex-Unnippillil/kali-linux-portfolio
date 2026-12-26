@@ -181,6 +181,11 @@ const Minesweeper = ({ windowMeta } = {}) => {
   const [faceBtnDown, setFaceBtnDown] = useState(false);
   const [cursor, setCursor] = useState({ x: 0, y: 0 });
   const [cursorVisible, setCursorVisible] = useState(false);
+  const cursorId = React.useId();
+  const square = board?.[cursor.x]?.[cursor.y];
+  const squareLabel = square?.revealed
+    ? square.mine ? 'mine' : `${square.adjacent} adjacent ${square.adjacent === 1 ? 'mine' : 'mines'}`
+    : square?.flagged ? 'flagged' : square?.question ? 'question mark' : 'covered';
   const effectiveSize = board ? board.length : config.size;
   const canvasSize = effectiveSize * BASE_CELL_SIZE;
   const remainingMines = Math.max(config.mines - flags, 0);
@@ -1315,6 +1320,9 @@ const Minesweeper = ({ windowMeta } = {}) => {
               ))}
             </div>
             <div className="board">
+              <span id={cursorId} className="sr-only" aria-live="polite" aria-atomic="true">
+                {cursorVisible && `Row ${cursor.x + 1}, column ${cursor.y + 1}, ${squareLabel}.`}
+              </span>
               <canvas
                 ref={canvasRef}
                 width={canvasSize}
@@ -1328,6 +1336,8 @@ const Minesweeper = ({ windowMeta } = {}) => {
                 tabIndex={0}
                 onKeyDown={handleKeyDown}
                 aria-label="Minesweeper grid"
+                aria-describedby={cursorId}
+                onFocus={() => setCursorVisible(true)}
                 className="w-full max-w-[min(100%,520px)] rounded-xl bg-[color:var(--color-surface)] shadow-inner focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--color-focus-ring)]"
                 style={{
                   aspectRatio: '1 / 1',

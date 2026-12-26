@@ -155,3 +155,17 @@ describe('Hangman app', () => {
     jest.useRealTimers();
   });
 });
+
+test('preview identifies duplicate and blank lines and can be canceled safely', () => {
+  localStorage.setItem('hangman-custom-words', JSON.stringify(['original']));
+  render(<Hangman />);
+  fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+  const editor = screen.getByLabelText('Custom word list');
+  fireEvent.change(editor, { target: { value: 'White moon\n\nWHITE MOON\nBlue sky' } });
+  expect(screen.getByText('white moon, blue sky')).toBeVisible();
+  expect(screen.getByText(/Line 2 · Blank/)).toBeVisible();
+  expect(screen.getByText(/Line 3 · Duplicate/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel changes' }));
+  expect(editor).toHaveValue('original');
+  expect(JSON.parse(localStorage.getItem('hangman-custom-words')!)).toEqual(['original']);
+});

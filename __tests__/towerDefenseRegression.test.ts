@@ -67,3 +67,11 @@ test('a lethal hit redirects the next tower instead of wasting its shot', () => 
   expect(engine.getState().stats.enemiesDefeated).toBe(1);
   expect(engine.getState().gold).toBe(13);
 });
+
+test('wave import identifies negative counts by wave and keeps the playable plan', () => {
+  const engine = make();
+  const result = engine.dispatch({ type: 'set-wave-config', waves: [['fast'], [{ count: -2 }]] as never });
+  expect(result).toMatchObject({ ok: false, toast: expect.stringContaining('Wave 2') });
+  expect(engine.getState().waveConfig).toEqual([['fast', 'tank']]);
+  expect(engine.startRun(true).ok).toBe(true);
+});

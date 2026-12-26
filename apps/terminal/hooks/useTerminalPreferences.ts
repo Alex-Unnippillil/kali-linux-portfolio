@@ -44,11 +44,22 @@ const writeLocal = (key: string, value: unknown) => {
   }
 };
 
-export const useTerminalPreferences = (): TerminalPersistence => {
+export const useTerminalPreferences = (suffix = '', persistSession = true): TerminalPersistence => {
   const { root } = useOPFS();
   const [ready, setReady] = useState(false);
   const [prefs, setPrefs] = useState<TerminalPrefs>(DEFAULT_PREFS);
-  const [history, setHistory] = useState<string[]>([]);
+  // Command recall is session-local and saved immediately, even when a
+  // transcript snapshot in OPFS is still pending at reload.
+  const historyKey = 'kali-terminal-history' + suffix;
+  const [history, updateHistory] = useState<string[]>(() => {
+    if (!readLocal('terminal-session-persist' + suffix, true)) return [];
+    const entries = readLocal(historyKey, []);
+    return Array.isArray(entries) ? entries.filter(entry => typeof entry === 'string').slice(-500) : [];
+  });
+  const setHistory = useCallback((next: string[]) => {
+    updateHistory(next);
+    if (persistSession) writeLocal(historyKey, next);
+  }, [historyKey, persistSession]);
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [scripts, setScripts] = useState<Record<string, string>>({});
 
@@ -88,12 +99,10 @@ export const useTerminalPreferences = (): TerminalPersistence => {
     const load = async () => {
       if (root) {
         const prefsRaw = await loadFromOpfs('prefs.json');
-        const historyRaw = await loadFromOpfs('history.json');
         const aliasRaw = await loadFromOpfs('aliases.json');
         const scriptsRaw = await loadFromOpfs('scripts.json');
         if (!mounted) return;
         if (prefsRaw) setPrefs({ ...DEFAULT_PREFS, ...(JSON.parse(prefsRaw) as TerminalPrefs) });
-        if (historyRaw) setHistory(JSON.parse(historyRaw));
         if (aliasRaw) setAliases(JSON.parse(aliasRaw));
         if (scriptsRaw) setScripts(JSON.parse(scriptsRaw));
         setReady(true);
@@ -101,7 +110,6 @@ export const useTerminalPreferences = (): TerminalPersistence => {
       }
       if (!mounted) return;
       setPrefs({ ...DEFAULT_PREFS, ...readLocal('kali-terminal-prefs', DEFAULT_PREFS) });
-      setHistory(readLocal('kali-terminal-history', [] as string[]));
       setAliases(readLocal('kali-terminal-aliases', {} as Record<string, string>));
       setScripts(readLocal('kali-terminal-scripts', {} as Record<string, string>));
       setReady(true);
@@ -116,16 +124,14 @@ export const useTerminalPreferences = (): TerminalPersistence => {
     if (!ready) return;
     if (root) {
       void writeToOpfs('prefs.json', prefs);
-      void writeToOpfs('history.json', history);
       void writeToOpfs('aliases.json', aliases);
       void writeToOpfs('scripts.json', scripts);
       return;
     }
     writeLocal('kali-terminal-prefs', prefs);
-    writeLocal('kali-terminal-history', history);
     writeLocal('kali-terminal-aliases', aliases);
     writeLocal('kali-terminal-scripts', scripts);
-  }, [aliases, history, prefs, ready, root, scripts, writeToOpfs]);
+  }, [aliases, prefs, ready, root, scripts, writeToOpfs]);
 
   return useMemo(
     () => ({
@@ -139,6 +145,6 @@ export const useTerminalPreferences = (): TerminalPersistence => {
       setScripts,
       ready,
     }),
-    [aliases, history, prefs, ready, scripts],
+    [aliases, history, prefs, ready, scripts, setHistory],
   );
 };

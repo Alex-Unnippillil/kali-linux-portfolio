@@ -76,6 +76,7 @@ export default function PluginManager() {
     }
   );
 
+  const [failedRun, setFailedRun] = useState<LastRun | null>(null);
   const [lastRun, setLastRun] = useState<LastRun | null>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -167,6 +168,7 @@ export default function PluginManager() {
       /* ignore */
     }
 
+    if (failedRun?.id === pluginId) setFailedRun(null);
     if (lastRun?.id === pluginId) {
       setLastRun(null);
       try {
@@ -180,10 +182,15 @@ export default function PluginManager() {
   const run = (plugin: PluginInfo) => {
     if (!installed[plugin.id] || running || plugin.id !== demo.id) return;
     setMessage('');
+    setFailedRun(null);
     const finalize = (value: string, error = false) => {
       cancelRun.current?.();
       setRunning(false);
       const result = { id: plugin.id, output: [value], timestamp: new Date().toISOString(), error };
+      if (error) {
+        setFailedRun(result);
+        return;
+      }
       setLastRun(result);
       try {
         localStorage.setItem('lastPluginRun', JSON.stringify(result));
@@ -364,11 +371,18 @@ export default function PluginManager() {
           </li>
         )}
       </ul>
+      {failedRun && (
+        <div role="alert" className="mt-4 max-w-xl rounded-lg border border-amber-400/50 p-3 text-sm">
+          <h2 className="font-semibold">Failed run · {failedRun.id}</h2>
+          <p>{failedRun.output.join(' ')}</p>
+          {lastRun && !lastRun.error && <p>Your previous result is still available below.</p>}
+        </div>
+      )}
       {lastRun && (
         <div className="mt-4 max-w-xl">
           <div className="rounded-lg border border-[color:var(--kali-border)] bg-[var(--kali-panel)] p-4 shadow-kali-panel">
             <div className="mb-2 flex items-baseline justify-between gap-3">
-              <h2 className="text-lg font-semibold">Last Run: {lastRun.id}</h2>
+              <h2 className="text-lg font-semibold">{failedRun && !lastRun.error ? 'Last successful run' : 'Last Run'}: {lastRun.id}</h2>
               <time className="text-xs text-[color:color-mix(in_srgb,var(--color-text)_65%,transparent)]">
                 {formatTimestamp(lastRun.timestamp)}
               </time>

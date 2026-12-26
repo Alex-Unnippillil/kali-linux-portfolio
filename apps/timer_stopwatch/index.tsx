@@ -1,4 +1,5 @@
 'use client';
+import { downloadReport } from '../../components/apps/toolkit/downloadReport';
 import { useEffect, useState, type CSSProperties } from 'react';
 
 function formatTime(seconds: number) {
@@ -67,6 +68,17 @@ export default function TimerStopwatch() {
   const [minutes, setMinutes] = useState('0');
   const [seconds, setSeconds] = useState('30');
   const [laps, setLaps] = useState<number[]>([]);
+  const [exportError, setExportError] = useState(false);
+  const exportLaps = () => {
+    const rows = laps.map((time, i) =>
+      [i + 1, formatSplit(time), formatSplit(time - (laps[i - 1] ?? 0))].join(','));
+    try {
+      downloadReport('stopwatch-laps.csv', ['Lap,Cumulative,Split', ...rows].join('\r\n'), 'text/csv');
+      setExportError(false);
+    } catch {
+      setExportError(true);
+    }
+  };
   const valid = /^\d{1,4}$/.test(minutes) && /^\d{1,2}$/.test(seconds) && Number(seconds) < 60
     && Number(minutes) + Number(seconds) > 0;
   const duration = valid ? Number(minutes) * 60 + Number(seconds) : 0;
@@ -273,7 +285,7 @@ export default function TimerStopwatch() {
           <button id="stopWatch" disabled={!watch.running} onClick={watch.stop} type="button" className={dangerActionButton}>
             Stop
           </button>
-          <button id="resetWatch" onClick={() => { watch.reset(); setLaps([]); }} type="button" className={secondaryActionButton}>
+          <button id="resetWatch" onClick={() => { watch.reset(); setLaps([]); setExportError(false); }} type="button" className={secondaryActionButton}>
             Reset
           </button>
           <button id="lapWatch" disabled={!watch.running} onClick={() => {
@@ -284,13 +296,17 @@ export default function TimerStopwatch() {
           </button>
         </div>
 
+        <button type="button" disabled={!laps.length} className={secondaryActionButton} onClick={exportLaps}>
+          Export laps CSV
+        </button>
+        {exportError && <p role="alert">Could not download the laps. Try again in a browser that supports downloads.</p>}
         <ul
           id="laps"
           className="max-h-48 space-y-2 overflow-y-auto pr-1 text-sm text-[color:var(--kali-terminal)] [&>li]:rounded-xl [&>li]:border [&>li]:border-[color:color-mix(in_srgb,var(--kali-panel-border)_55%,transparent_45%)] [&>li]:bg-[color:color-mix(in_srgb,var(--kali-panel)_86%,transparent_14%)] [&>li]:px-4 [&>li]:py-2 [&>li]:font-mono"
         >
           {laps.map((time, i) => (
             <li key={i} className="flex flex-wrap justify-between gap-2">
-              <span>Lap {i + 1}: {formatTime(Math.floor(time / 1000))}</span>
+              <span><span>Lap {i + 1}: {formatTime(Math.floor(time / 1000))}</span>{formatSplit(time).slice(-3)}</span>
               <span className="text-sky-200">+{formatSplit(time - (laps[i - 1] ?? 0))}</span>
             </li>
           )).reverse()}

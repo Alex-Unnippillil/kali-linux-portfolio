@@ -3,6 +3,19 @@ export interface GhostRun {
   score: number;
   /** Recorded bird Y positions for each frame */
   pos: number[];
+  /** Simulation frame when each pipe was passed. Absent in legacy records. */
+  crossings?: number[];
+}
+
+/** Compare scores at the same simulation frame, never against the ghost's final score. */
+export function ghostDeltas(crossings: number[], ghost?: GhostRun | null): number[] {
+  if (!Array.isArray(ghost?.crossings)) return [];
+  const frames = ghost.crossings;
+  let passed = 0;
+  return crossings.map((frame, index) => {
+    while (passed < frames.length && frames[passed] <= frame) passed += 1;
+    return index + 1 - passed;
+  });
 }
 
 const ghostKey = (gravity: string) => `flappy-bird-ghosts-${gravity}`;

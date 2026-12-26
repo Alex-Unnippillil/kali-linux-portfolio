@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import Breakout from '../components/apps/breakout';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import Breakout, { createBricks } from '../components/apps/breakout';
 import BreakoutEditor from '../components/apps/breakoutEditor';
 import BreakoutLevels from '../components/apps/breakoutLevels';
 
@@ -47,6 +47,48 @@ test('loads the level picker, starts play and handles pause only in the focused 
     fireEvent.keyDown(window, { key: 'p' });
     expect(screen.getByRole('dialog')).toHaveTextContent('Resume');
   } finally {
+    draw.mockRestore();
+  }
+});
+
+test.each([
+  ['Classic Wall', 30],
+  ['Checkerboard', 25],
+] as const)('%s preview matches the first playable frame', (name, count) => {
+  const gradient = jest.fn(() => ({ addColorStop: jest.fn() }));
+  const draw = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    ...document.createElement('canvas').getContext('2d'),
+    quadraticCurveTo: jest.fn(),
+    createRadialGradient: jest.fn(() => ({ addColorStop: jest.fn() })),
+    createLinearGradient: gradient,
+  } as unknown as CanvasRenderingContext2D);
+  jest.useFakeTimers();
+  try {
+    render(<Breakout />);
+    const preview = screen.getByRole('button', { name });
+    expect(preview).toHaveAccessibleDescription(count + ' bricks');
+    const cells = Array.from(preview.querySelectorAll('.grid > span'), (cell) =>
+      cell.classList.contains('bg-slate-900') ? 0 : 1,
+    );
+    expect(cells).toHaveLength(50);
+    const grid = Array.from({ length: 5 }, (_, r) => cells.slice(r * 10, (r + 1) * 10));
+    const expected = createBricks(grid);
+    expect(expected).toHaveLength(count);
+
+    fireEvent.click(preview);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Breakout game canvas')).toHaveAccessibleDescription(
+      new RegExp('^' + count + ' bricks left'),
+    );
+    gradient.mockClear();
+    act(() => jest.advanceTimersByTime(16));
+    // One gradient per brick, then the paddle.
+    expect(gradient).toHaveBeenCalledTimes(count + 1);
+    expect(gradient.mock.calls.slice(0, count)).toEqual(
+      expected.map(({ x, y, h }) => [x, y, x, y + h]),
+    );
+  } finally {
+    jest.useRealTimers();
     draw.mockRestore();
   }
 });

@@ -1078,6 +1078,8 @@ const Reversi = ({ windowMeta } = {}) => {
   const totalPieces = score.black + score.white || 1;
   const playerRatio = (score.black / totalPieces) * 100;
 
+  const previewCount = !paused && !gameOver && player === 'B' && focusedCell
+    ? computeLegalMoves(board, player)[`${focusedCell.r}-${focusedCell.c}`]?.length : 0;
   const instructionsId = 'reversi-instructions';
 
   return (
@@ -1095,7 +1097,9 @@ const Reversi = ({ windowMeta } = {}) => {
               />
               You {score.black}
             </span>
-            <span role="status" className="text-center text-emerald-200">{message}</span>
+            <span role="status" className="text-center text-emerald-200">
+              {previewCount ? `${cellLabel(focusedCell.r, focusedCell.c)} flips ${previewCount} disc${previewCount === 1 ? '' : 's'}` : message}
+            </span>
             <span className="flex items-center gap-1">
               <span
                 className={`h-3 w-3 rounded-full ring-1 ring-slate-400 ${diskTheme === 'dark' ? 'bg-slate-100' : 'bg-slate-300'}`}

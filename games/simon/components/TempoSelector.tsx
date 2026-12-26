@@ -28,7 +28,7 @@ export default function TempoSelector({
 
   return (
     <label className="flex items-center space-x-2">
-      <input type="range" min={min} max={max} value={tempo} onChange={handleChange} />
+      <input aria-label="Cue speed" aria-valuetext={`${tempo} BPM`} type="range" min={min} max={max} value={tempo} onChange={handleChange} />
       <span>{tempo} BPM</span>
     </label>
   );

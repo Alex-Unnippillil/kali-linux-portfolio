@@ -772,6 +772,24 @@ const JohnApp = () => {
         )}
       </div>
       <div className="p-4 flex flex-col gap-2 border-t border-kali-border/60 bg-kali-surface">
+        <details
+          className={lab.panel}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}
+        >
+          <summary tabIndex={0} className="cursor-pointer font-semibold">Results glossary</summary>
+          <dl className="mt-2 space-y-1 text-sm">
+            <dt className="font-semibold">Session output</dt>
+            <dd>A transcript of the current simulated lesson. Loading another example replaces this text.</dd>
+            <dt className="font-semibold">Saved results (potfile)</dt>
+            <dd>Example entries read from a separate local file. Filtering this list leaves the session transcript unchanged.</dd>
+          </dl>
+        </details>
         <label htmlFor="john-potfile" id="john-potfile-label" className="text-sm">
           Potfile
         </label>

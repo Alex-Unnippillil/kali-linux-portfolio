@@ -61,7 +61,10 @@ describe('Dsniff component', () => {
       target: { value: 'example.com' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^HTTP$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'High-risk only' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('button', { name: 'High-risk only' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByPlaceholderText('Filter captured lines')).toHaveValue('');
 
     expect((within(logArea).getAllByText(/test.com/).length)).toBeGreaterThan(0);
   });

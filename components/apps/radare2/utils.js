@@ -13,11 +13,12 @@ const safeStorageGet = (key) => {
 };
 
 const safeStorageSet = (key, value) => {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return false;
   try {
     localStorage.setItem(key, value);
-  } catch (e) {
-    /* ignore storage errors */
+    return true;
+  } catch {
+    return false;
   }
 };
 
@@ -118,7 +119,7 @@ export const loadNotes = (file) => {
 };
 
 export const saveNotes = (file, notes) => {
-  safeStorageSet(NOTES_PREFIX + file, JSON.stringify(notes));
+  return safeStorageSet(NOTES_PREFIX + file, JSON.stringify(notes));
 };
 
 export const loadBookmarks = (file) => {
@@ -132,7 +133,7 @@ export const loadBookmarks = (file) => {
 };
 
 export const saveBookmarks = (file, bookmarks) => {
-  safeStorageSet(BOOKMARK_PREFIX + file, JSON.stringify(bookmarks));
+  return safeStorageSet(BOOKMARK_PREFIX + file, JSON.stringify(bookmarks));
 };
 
 export const loadPatches = (file) => {

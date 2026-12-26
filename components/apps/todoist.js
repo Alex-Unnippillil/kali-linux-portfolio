@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RRule } from 'rrule';
 import { parseRecurring } from '../../apps/todoist/utils/recurringParser';
-import { appendTasksCsv, exportTasksCsv } from '../../apps/todoist/utils/tasksCsv';
+import { previewTasksCsv, exportTasksCsv } from '../../apps/todoist/utils/tasksCsv';
 
 const STORAGE_KEY = 'portfolio-tasks';
 
@@ -72,6 +72,7 @@ export default function Todoist() {
   ), [form.due, form.recurring]);
   const recurringPreview = schedule?.preview ?? [];
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState(null);
   const storageBlocked = useRef(false);
   const [storageWarning, setStorageWarning] = useState('');
   const [quick, setQuick] = useState('');
@@ -487,27 +488,37 @@ export default function Todoist() {
     }
   };
 
+  const applyImport = (imported) => {
+    updateGroups(imported);
+    setRemoved(null);
+    setPreview(null);
+    setEditingTask({ id: null, group: '', title: '' });
+    setActiveProject('all');
+    setView('all');
+    setError('');
+  };
+
   const handleImport = (e, csv) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
     pendingImport.current?.abort();
+    setPreview(null);
+    if (file.size > 2097152) { setError('Choose a task file up to 2 MiB.'); return; }
     const reader = new FileReader();
     pendingImport.current = reader;
     reader.onload = () => {
       try {
         const current = latestGroups.current;
-        const imported = csv
-          ? appendTasksCsv(current, reader.result, localDay())
-          : parseGroups(reader.result);
-        if (!csv && Object.values(current).some((tasks) => tasks.length)
+        if (csv) {
+          setPreview({ ...previewTasksCsv(current, reader.result, localDay()), source: current });
+          setError('');
+          return;
+        }
+        const imported = parseGroups(reader.result);
+        if (Object.values(current).some(tasks => tasks.length)
           && !window.confirm('Replace your current tasks with the imported list?')) return;
-        updateGroups(imported);
-        setRemoved(null);
-        setEditingTask({ id: null, group: '', title: '' });
-        setActiveProject('all');
-        setView('all');
-        setError('');
+        applyImport(imported);
       } catch {
         setError(csv
           ? 'Invalid CSV. Check the header, quotes, dates and task values. Existing tasks are unchanged.'
@@ -811,6 +822,19 @@ export default function Todoist() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div aria-live="polite" className="sr-only" ref={liveRef} />
         {storageWarning && <p role="alert" className="bg-amber-100 p-2">{storageWarning}</p>}
+        {preview && <section aria-label="CSV import preview" className="p-3 mx-2 rounded border border-blue-200 bg-blue-50 text-slate-900 text-sm">
+          <strong>Review CSV import</strong>
+          <p role="status">{preview.added} new · {preview.duplicates.length} duplicates · {preview.invalid.length} invalid</p>
+          {preview.invalid.length>0 && <p>Check data rows {preview.invalid.slice(0,10).join(', ')} for dates, priorities and missing fields.</p>}
+          {preview.source!==groups && <p>Tasks changed. Select the CSV again for a fresh preview.</p>}
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button type="button" className="px-2 py-1 rounded bg-blue-700 text-white disabled:opacity-50"
+              disabled={!preview.added || groups!==preview.source} onClick={()=>{
+                if (latestGroups.current===preview.source) applyImport(preview.groups);
+              }}>Import new tasks</button>
+            <button type="button" className="px-2" onClick={()=>setPreview(null)}>Cancel import</button>
+          </div>
+        </section>}
         {error && <p role="alert" className="bg-red-100 p-2">{error}</p>}
         <div className="border-b border-slate-300 bg-white p-3 flex flex-col gap-2">
           <div className="flex items-center gap-3 text-sm">

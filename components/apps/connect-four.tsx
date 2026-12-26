@@ -796,13 +796,18 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
     !isMatchComplete &&
     (mode === 'local' || currentPlayer === humanToken);
 
-  const effectiveCol = hoverCol ?? selectedCol;
+  const effectiveCol = pendingConfirm ? selectedCol : hoverCol ?? selectedCol;
 
   const selectColumn = useCallback(
     (col: number, source: 'pointer' | 'keyboard') => {
       if (!canInteract) return;
       if (col < 0 || col >= COLS) return;
       if (source === 'pointer' && confirmMove) {
+        const row = getValidRow(board, col);
+        if (row < 0) {
+          setLiveMessage(`Column ${col + 1} is full.`);
+          return;
+        }
         if (selectedCol === col && pendingConfirm) {
           setPendingConfirm(false);
           startDrop(col, currentPlayer);
@@ -810,7 +815,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
         }
         setSelectedCol(col);
         setPendingConfirm(true);
-        setLiveMessage(`Column ${col + 1} selected. Tap again to drop.`);
+        setLiveMessage(`Column ${col + 1} selected. Landing row ${row + 1}. Tap again to drop.`);
         return;
       }
       if (source === 'keyboard') {
@@ -820,7 +825,7 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
       }
       startDrop(col, currentPlayer);
     },
-    [canInteract, confirmMove, currentPlayer, pendingConfirm, selectedCol, startDrop],
+    [board, canInteract, confirmMove, currentPlayer, pendingConfirm, selectedCol, startDrop],
   );
 
   const onKeyDown = useCallback(
@@ -1531,6 +1536,8 @@ function ConnectFourInner({ windowMeta }: { windowMeta?: { isFocused?: boolean }
                   <div
                     className="absolute pointer-events-none"
                     style={ghostDiscStyle}
+                  role="img"
+                  aria-label={`Landing row ${ghostRow + 1}, column ${effectiveCol + 1}`}
                   >
                     {renderToken(currentPlayer, layout.cellSize, true)}
                   </div>

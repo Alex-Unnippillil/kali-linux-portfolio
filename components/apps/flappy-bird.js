@@ -19,7 +19,7 @@ import {
   GAME_HEIGHT,
 } from '../../apps/games/flappy-bird/engine';
 import { createFlappyRenderer } from '../../apps/games/flappy-bird/renderer';
-import { loadBestRun, listGhostOptions, recordRun } from '../../games/flappy-bird/ghost';
+import { loadBestRun, listGhostOptions, recordRun, ghostDeltas } from '../../games/flappy-bird/ghost';
 import {
   STORAGE_KEYS,
   readBoolean,
@@ -92,6 +92,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
   const [bestOverall, setBestOverall] = useState(0);
   const [leaderboard, setLeaderboard] = useState([]);
   const [ghostRun, setGhostRun] = useState(null);
+  const [differences, setDifferences] = useState([]);
   const [milestoneMessage, setMilestoneMessage] = useState(null);
   const renderOptionsRef = useRef(null);
   const replaying = useRef(false);
@@ -282,6 +283,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
 
   const handleGameOver = useCallback(
     (runData) => {
+      setDifferences(settingsRef.current.showGhost ? ghostDeltas(runData.crossings, ghostRun) : []);
       setGameState('gameover');
       if (replaying.current) {
         replaying.current = false;
@@ -295,6 +297,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
           recordRun(gravityName, {
             score: runData.score,
             pos: runData.positions,
+            crossings: runData.crossings,
           });
           updateBestRun(gravityName);
         }
@@ -306,7 +309,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
       });
       announce(`Game over. Final score: ${runData.score}`);
     },
-    [announce, updateBestRun],
+    [announce, ghostRun, updateBestRun],
   );
 
   const startReplay = useCallback(() => {
@@ -916,7 +919,15 @@ const FlappyBird = ({ windowMeta } = {}) => {
                 <span>Best<strong>{bestScore}</strong></span>
                 <span>Overall<strong>{bestOverall}</strong></span>
               </div>
-              {medal && <p><span className={`inline-block mr-2 h-3 w-3 rounded-full bg-gradient-to-br ${medal.color}`} />{medal.label} Medal</p>}
+              {differences.length > 0 && (
+                    <div className="max-h-20 overflow-y-auto text-sm" aria-label="Score compared with ghost" role="group">
+                      <strong>Score vs ghost</strong>
+                      {differences.map((diff, index) => (
+                        <p key={index}>Obstacle {index + 1} · {diff === 0 ? 'Even (0)' : `${diff > 0 ? '+' : ''}${diff}`}</p>
+                      ))}
+                    </div>
+                  )}
+                  {medal && <p><span className={`inline-block mr-2 h-3 w-3 rounded-full bg-gradient-to-br ${medal.color}`} />{medal.label} Medal</p>}
               <button type="button" onClick={enterReady} className={styles.start}>Play Again</button>
               <div className={styles.links}>
                 {lastRunRef.current && <button type="button" title="R" onClick={startReplay}>Replay Last</button>}

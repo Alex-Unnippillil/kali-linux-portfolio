@@ -1,6 +1,6 @@
 import React from 'react';
 
-const BurstChart = ({ minutes = [] }) => {
+const BurstChart = ({ minutes = [], interval = 60000 }) => {
   if (!minutes.length) return null;
   const max = Math.max(...minutes.map((m) => m.count));
   const avg = minutes.reduce((sum, m) => sum + m.count, 0) / minutes.length;
@@ -8,7 +8,7 @@ const BurstChart = ({ minutes = [] }) => {
     <div
       className="h-24 bg-black flex items-end overflow-x-auto px-2"
       role="img"
-      aria-label="Traffic bursts by minute"
+      aria-label="Packets by time interval"
     >
       {minutes.map((m) => {
         const height = (m.count / max) * 100;
@@ -16,10 +16,10 @@ const BurstChart = ({ minutes = [] }) => {
         return (
           <div
             key={m.minute}
-            className={`w-4 mx-1 ${isBurst ? 'bg-red-500' : 'bg-gray-500'}`}
+            className={`w-4 shrink-0 mx-1 ${isBurst ? 'bg-red-500' : 'bg-sky-400'}`}
             style={{ height: `${height}%` }}
-            title={`Minute ${m.minute}: ${m.count} packets`}
-            aria-label={`Minute ${m.minute}: ${m.count} packets${isBurst ? ' burst' : ''}`}
+            title={`${m.minute * interval} ms: ${m.count} packets`}
+            aria-label={`${m.minute * interval} ms: ${m.count} packets${isBurst ? ' burst' : ''}`}
           />
         );
       })}

@@ -17,6 +17,19 @@
 .hex > div > span:first-child { color: #99b9db; }
 .signature { color: var(--accent); background: #19446a; }
 .entry.entry { margin: 7px 0 10px; white-space: pre-wrap; }
+.closePrompt {
+  margin: auto;
+  width: min(460px, calc(100vw - 28px));
+  padding: 20px;
+  border: 1px solid #80d6ff66;
+  border-radius: 15px;
+  color: #f6fbff;
+  background: #0f2137;
+  box-shadow: 0 14px 42px #010a19a3;
+}
+.closePrompt h2 { font-size: 1.18em; font-weight: 650; }
+.closePrompt p { margin: 12px 0; }
+.closePrompt::backdrop { background: #020818ae; }
 .upload.upload {
   position: relative;
   display: inline-flex;

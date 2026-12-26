@@ -212,3 +212,36 @@ test.describe("Source file outage", () => {
     await expect(app.getByRole("alert")).toHaveCount(0);
   });
 });
+
+test.describe("Editor bundle outage", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("Retry editor retains an offline draft and its caret", async ({ page }) => {
+    // Discover the editor bundle on a normal visit, independent of build hashes.
+    // Only interrupt that one request on reload. Leave other scripts to the browser.
+    const engine = page.waitForResponse(async (response) =>
+      response.ok() && response.url().includes("/_next/static/chunks/") &&
+      response.url().endsWith(".js") && (await response.text()).includes("editor.contrib.findController"),
+    );
+    await page.goto("/?app=vscode");
+    const app = page.getByTestId("repository-editor");
+    await expect(app.locator(".monaco-editor")).toBeVisible();
+    await page.route((await engine).url(), (route) => route.abort("failed"), { times: 1 });
+    await page.reload();
+    const retry = app.getByRole("button", { name: "Retry editor" });
+    await expect(retry).toBeVisible();
+    const input = app.getByLabel("Code editor for README.md", { exact: true });
+    await input.fill("first line\nlocal draft");
+    await input.press("ArrowLeft");
+    await retry.click();
+    await expect(app.locator(".monaco-editor")).toBeVisible();
+    await expect(app.getByText("Ln 2, Col 11", { exact: true })).toBeVisible();
+    const typing = app.locator(".monaco-editor textarea.inputarea");
+    await typing.press("Z");
+    const file = page.waitForEvent("download");
+    await app.getByRole("button", { name: "Download current file" }).click();
+    const download = await file;
+    expect(download.suggestedFilename()).toBe("README.md");
+    expect(await readFile((await download.path())!, "utf8")).toBe("first line\nlocal drafZt");
+  });
+});

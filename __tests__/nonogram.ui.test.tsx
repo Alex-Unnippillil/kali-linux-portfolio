@@ -22,6 +22,7 @@ test('keyboard marking, erasing and painting work when focused', () => {
   fireEvent.keyDown(canvas, { key: 'x' });
   fireEvent.keyDown(canvas, { key: 'ArrowLeft' });
   expect(screen.getByText('Row 1, column 1, marked')).toBeInTheDocument();
+  expect(canvas).toHaveAccessibleDescription(/marked.*Row clues [\d, ]+.*Column clues [\d, ]+/);
   fireEvent.keyDown(canvas, { key: 'x' });
   fireEvent.keyDown(canvas, { key: 'ArrowLeft' });
   expect(screen.getByText('Row 1, column 1, empty')).toBeInTheDocument();

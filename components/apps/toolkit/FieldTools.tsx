@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { copyToClipboard } from '../../../utils/clipboard';
 import {
   convertText,
@@ -12,6 +12,7 @@ import {
 } from './fieldData';
 import s from './Toolkit.module.css';
 import f from './FieldTools.module.css';
+import { downloadReport } from './downloadReport';
 
 const header = Uint8Array.from([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 128, 0, 0, 1, 104, 8, 2, 0, 0, 0, 32,
@@ -24,7 +25,7 @@ export function FileSignature() {
   const [message, setMessage] = useState('');
   const request = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
-  const { format, size, matches } = identify(item.bytes, item.name);
+  const { format, size, matches, explanation, pattern, partial } = identify(item.bytes, item.name);
   const load = async (file?: File) => {
     const revision = ++request.current;
     if (!file) {
@@ -98,6 +99,12 @@ export function FileSignature() {
           <h2>Byte preview</h2>
           <span className={s.badge}>{item.bytes.length} bytes</span>
         </div>
+        <div className={s.note}>
+          <strong className={size ? s.good : s.warn}>
+            {size ? 'Recognized prefix' : partial ? 'Uncertain · Incomplete prefix' : 'Uncertain · No match'}
+          </strong>
+          <p>{explanation}</p>
+        </div>
         <div className={f.hex} role="region" aria-label="Hexadecimal bytes and ASCII" tabIndex={0}>
           <div>
             <span>Offset</span>
@@ -111,7 +118,7 @@ export function FileSignature() {
                 <span>{(i * 8).toString(16).toUpperCase().padStart(4, '0')}</span>
                 <span>
                   {row.map((n, j) => (
-                    <span key={j} className={i * 8 + j < size ? f.signature : undefined}>
+                    <span key={j} className={i * 8 + j < size && pattern[(i * 8 + j) * 2] !== '.' ? f.signature : undefined}>
                       {hexByte(n)}{' '}
                     </span>
                   ))}
@@ -122,7 +129,7 @@ export function FileSignature() {
           })}
         </div>
         <p className={s.muted}>
-          Offsets are hexadecimal. {size ? 'The highlighted prefix spans ' + size + ' bytes. ' : ''}Dots stand
+          Offsets are hexadecimal. {size ? 'Fixed markers in the first ' + size + ' bytes are highlighted. ' : ''}Dots stand
           for non-printable bytes.
         </p>
       </section>
@@ -140,7 +147,7 @@ export function TextFormats() {
     try {
       return { ...convertText(input, from, to), error: '' };
     } catch (e) {
-      return { result: '', size: 0, error: (e as Error).message };
+      return { result: '', size: 0, matches: false, inputSize: 0, outputSize: 0, error: (e as Error).message };
     }
   }, [input, from, to]);
   const { result, error, size } = conversion;
@@ -224,7 +231,7 @@ export function TextFormats() {
           <textarea aria-label="Result" rows={7} ref={output} value={result} readOnly spellCheck={false} />
         </label>
         <div className={s.toolbar}>
-          <span className={s.muted}>{size} input bytes</span>
+          {!error && <span className={s.muted}>{conversion.inputSize} input bytes · {conversion.outputSize} output bytes</span>}
           <button
             type="button"
             className={s.primary}
@@ -239,6 +246,9 @@ export function TextFormats() {
             Copy result
           </button>
         </div>
+        {!error && input && <p className={conversion.matches ? s.good : s.warn} aria-live="polite">
+          {conversion.matches ? 'Round trip verified · ' + size + ' original bytes match' : 'Round trip differs'}
+        </p>}
         <p role="status" className={s.muted}>
           {feedback || 'Output stays plain text. No content is opened or run.'}
         </p>
@@ -276,14 +286,7 @@ function saveReport(report: Report, json: boolean) {
         report.name,
         ...report.notes.map((n) => n.time.replace('T', ' ') + ' UTC · ' + n.kind + '\n' + n.text),
       ].join('\n\n');
-  const url = URL.createObjectURL(
-    new Blob([text], { type: json ? 'application/json' : 'text/plain;charset=utf-8' }),
-  );
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = json ? 'case-notes.json' : 'handoff.txt';
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  downloadReport(json ? 'case-notes.json' : 'handoff.txt', text, json ? 'application/json' : 'text/plain');
 }
 
 export function CaseNotes() {
@@ -293,10 +296,33 @@ export function CaseNotes() {
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState<Report | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [closeError, setCloseError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const saved = useRef(sample);
   const input = useRef<HTMLTextAreaElement>(null);
   const importVersion = useRef(0);
   const hasEdits = useRef(false);
-  hasEdits.current = Boolean((report !== sample && (report.notes.length || report.name)) || draft.text);
+  hasEdits.current = report !== saved.current || !!draft.text.trim() || edit !== null;
+  useEffect(() => {
+    function beforeClose(event: Event) {
+      if ((event as CustomEvent<{ id: string }>).detail?.id !== 'case-notes' || !hasEdits.current) return;
+      event.preventDefault();
+      importVersion.current++;
+      setCloseError('');
+      setClosing(true);
+    }
+    window.addEventListener('desktop-before-close', beforeClose);
+    return () => window.removeEventListener('desktop-before-close', beforeClose);
+  }, []);
+  useEffect(() => {
+    const node = dialog.current;
+    if (closing && node && !node.open) {
+      if (node.showModal) node.showModal();
+      else node.setAttribute('open', '');
+      node.querySelector('button')?.focus();
+    }
+  }, [closing]);
   const canAdd = report.notes.length < 100 || edit !== null;
   const ordered = report.notes
     .map((note, index) => ({ note, index }))
@@ -307,6 +333,7 @@ export function CaseNotes() {
     setRemoving(null);
   };
   const replace = (next: Report) => {
+    saved.current = next;
     setReport(next);
     cancel();
     setPending(null);
@@ -339,13 +366,52 @@ export function CaseNotes() {
       input.current?.focus();
       return;
     }
-    saveReport({ name: report.name.trim() || 'Untitled case', notes: ordered.map((n) => n.note) }, json);
+    try {
+      saveReport({ name: report.name.trim() || 'Untitled case', notes: ordered.map((n) => n.note) }, json);
+      if (json) saved.current = report;
+    } catch {
+      setMessage('Download unavailable. Your entries are still open.');
+      return;
+    }
     setMessage(
       json ? 'JSON prepared. Use Open case to continue later.' : 'Handoff prepared with saved entries only.',
     );
   };
+  function confirmClose(keep: boolean) {
+    if (keep) {
+      const notes = [...report.notes];
+      if (draft.text.trim() || edit !== null) {
+        if (!draft.text.trim() || !draft.time || !canAdd) {
+          setCloseError('Return to the case and finish or clear the current entry before saving.');
+          return;
+        }
+        notes[edit ?? notes.length] = { ...draft, text: draft.text.trim() };
+      }
+      notes.sort((a, b) => a.time.localeCompare(b.time));
+      try {
+        saveReport({ name: report.name.trim() || 'Untitled case', notes }, true);
+      } catch {
+        setCloseError('The download could not start. Cancel to keep the case open.');
+        return;
+      }
+    }
+    setClosing(false);
+    window.dispatchEvent(new CustomEvent('desktop-confirm-close', { detail: { id: 'case-notes' } }));
+  }
   return (
     <div className={s.stack}>
+      {closing && <dialog ref={dialog} aria-label="Save changes before closing?" className={f.closePrompt}
+        onCancel={event => { event.preventDefault(); setClosing(false); }}>
+        <h2>Save changes before closing?</h2>
+        <p>Save a JSON copy to reopen this case later. Closing without saving discards your edits.</p>
+        {draft.text.trim() && <p>The current entry will be included in the copy.</p>}
+        {closeError && <p role="alert" className={s.warn}>{closeError}</p>}
+        <div className={s.actions}>
+          <button type="button" onClick={() => setClosing(false)}>Cancel</button>
+          <button type="button" onClick={() => confirmClose(false)}>Discard and close</button>
+          <button type="button" className={s.primary} onClick={() => confirmClose(true)}>Save and close</button>
+        </div>
+      </dialog>}
       <div className={s.toolbar}>
         <div className={s.actions}>
           <button type="button" onClick={() => request({ name: '', notes: [] })}>

@@ -63,7 +63,7 @@ export default function SecurityTools() {
   };
 
   // Global search results
-  const lower = query.toLowerCase();
+  const lower = query.trim().toLowerCase();
   const suricataResults = lower ? suricata.filter(log => JSON.stringify(log).toLowerCase().includes(lower)) : [];
   const zeekResults = lower ? zeek.filter(log => JSON.stringify(log).toLowerCase().includes(lower)) : [];
   const sigmaResults = lower ? sigma.filter(rule => JSON.stringify(rule).toLowerCase().includes(lower)) : [];
@@ -79,12 +79,13 @@ export default function SecurityTools() {
     ? mitreRows.filter((row) => JSON.stringify(row).toLowerCase().includes(lower))
     : [];
   const yaraMatch = lower && sampleText.toLowerCase().includes(lower);
-  const hasResults =
-    suricataResults.length ||
-    zeekResults.length ||
-    sigmaResults.length ||
-    mitreResults.length ||
-    (yaraMatch ? 1 : 0);
+  const groups = [
+    ['Suricata', suricataResults],
+    ['Zeek', zeekResults],
+    ['Sigma', sigmaResults],
+    ['MITRE ATT&CK', mitreResults],
+  ].filter(([, rows]) => rows.length);
+  const total = groups.reduce((sum, [, rows]) => sum + rows.length, yaraMatch ? 1 : 0);
 
   const tabButton = (t) => (
     <button
@@ -147,39 +148,24 @@ export default function SecurityTools() {
             className={lab.field}
             aria-label="Search tools"
           />
-          {query ? (
+          {lower ? (
             <div className="space-y-3 text-xs">
-              {suricataResults.length > 0 && (
-                <div className="mb-2">
-                  <h3 className="text-sm font-bold">Suricata</h3>
-                  <ResultViewer data={suricataResults} defaultTab="parsed" defaultFilter={query} />
-                </div>
-              )}
-              {zeekResults.length > 0 && (
-                <div className="mb-2">
-                  <h3 className="text-sm font-bold">Zeek</h3>
-                  <ResultViewer data={zeekResults} defaultTab="parsed" defaultFilter={query} />
-                </div>
-              )}
-              {sigmaResults.length > 0 && (
-                <div className="mb-2">
-                  <h3 className="text-sm font-bold">Sigma</h3>
-                  <ResultViewer data={sigmaResults} defaultTab="parsed" defaultFilter={query} />
-                </div>
-              )}
-              {mitreResults.length > 0 && (
-                <div className="mb-2">
-                  <h3 className="text-sm font-bold">MITRE ATT&CK</h3>
-                  <ResultViewer data={mitreResults} defaultTab="parsed" defaultFilter={query} />
-                </div>
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status">{total ? total + (total === 1 ? ' match' : ' matches') : 'No results found.'}</p>
+                <button type="button" className={lab.action} onClick={() => setQuery('')}>Clear search</button>
+              </div>
+              {groups.map(([name, rows]) => (
+                <section key={name}>
+                  <h3 className="text-sm font-bold">{name} · {rows.length}</h3>
+                  <ResultViewer data={rows} defaultTab="parsed" />
+                </section>
+              ))}
               {yaraMatch && (
-                <div className="mb-2">
-                  <h3 className="text-sm font-bold">YARA Sample</h3>
+                <section>
+                  <h3 className="text-sm font-bold">YARA Sample · 1</h3>
                   <div>Sample text contains &quot;{query}&quot;</div>
-                </div>
+                </section>
               )}
-              {!hasResults && <div>No results found.</div>}
             </div>
           ) : (
             <>

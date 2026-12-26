@@ -1,5 +1,5 @@
 import lab from '../../Simulation.module.css';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import WarningBanner from '../../../WarningBanner';
 import datasets from './datasets.json';
@@ -49,6 +49,8 @@ export const parseDump = (text) => {
 const MimikatzOffline = () => {
   const [credentials, setCredentials] = useState([]);
   const [error, setError] = useState('');
+  const fileInput = useRef(null);
+  const loadRevision = useRef(0);
   const [selectedDatasetId, setSelectedDatasetId] = useState('');
 
   const datasetShortcutMap = useMemo(() => {
@@ -72,6 +74,8 @@ const MimikatzOffline = () => {
 
   const handleDatasetSelect = useCallback(
     (datasetId) => {
+      loadRevision.current++;
+      if (fileInput.current) fileInput.current.value = '';
       setSelectedDatasetId(datasetId);
       const dataset = datasets.find((entry) => entry.id === datasetId);
       if (!dataset) return;
@@ -109,13 +113,15 @@ const MimikatzOffline = () => {
   const handleFile = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const revision = ++loadRevision.current;
     setSelectedDatasetId('');
     file
       .text()
       .then((text) => {
-        loadDump(text);
+        if (revision === loadRevision.current) loadDump(text);
       })
       .catch(() => {
+        if (revision !== loadRevision.current) return;
         setError('Failed to read file');
         setCredentials([]);
       });
@@ -141,6 +147,13 @@ const MimikatzOffline = () => {
           className="rounded-lg border border-kali-border/60 bg-kali-surface/80 p-4 shadow-inner"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" className={lab.action} onClick={() => {
+              loadRevision.current++;
+              setSelectedDatasetId('');
+              setCredentials([]);
+              setError('');
+              if (fileInput.current) fileInput.current.value = '';
+            }}>Reset lesson</button>
             <h2 id="offline-datasets" className="text-lg font-semibold">
               Packaged datasets
             </h2>
@@ -251,6 +264,7 @@ const MimikatzOffline = () => {
               Upload sanitized dump
             </label>
             <input
+              ref={fileInput}
               id="custom-import-file"
               type="file"
               accept=".txt,.log,application/octet-stream"

@@ -1,5 +1,45 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import ResourceMonitor from '../components/apps/resource_monitor';
+
+it('can inspect paused frame samples by keyboard with identical chart labels and unavailable measures', async () => {
+  const user = userEvent.setup();
+  const frames = new Map<number, FrameRequestCallback>();
+  let sequence = 0;
+  jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    frames.set(++sequence, callback);
+    return sequence;
+  });
+  jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { frames.delete(id); });
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const tick = (time: number) => {
+    const callbacks = Array.from(frames.values());
+    frames.clear();
+    act(() => callbacks.forEach(fn => fn(time)));
+  };
+  try {
+    render(<ResourceMonitor />);
+    const started = performance.now();
+    tick(started + 1200);
+    tick(started + 3200);
+    fireEvent.click(screen.getByText('Pause'));
+    expect(frames.size).toBe(0);
+    screen.getByText('Recent measurements').focus();
+    await user.keyboard('{Enter}');
+    const table = screen.getByRole('table', { name: 'Recent browser measurements' });
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    const displayed = within(rows[1]).getAllByRole('cell').map(cell => cell.textContent);
+    const chartLabels = screen.getAllByRole('figure').map(figure => figure.querySelector('strong')?.textContent);
+    expect(displayed).toEqual(chartLabels);
+    expect(displayed[1]).toBe('Unavailable');
+    expect(displayed[2]).toBe('0.5 FPS');
+    await user.tab();
+    expect(screen.getByRole('region', { name: 'Measurement history' })).toHaveFocus();
+  } finally {
+    jest.restoreAllMocks();
+  }
+});
 
 it('starts without network probes, renders stress particles and stops every frame when paused, minimized or closed', () => {
   let id = 0;

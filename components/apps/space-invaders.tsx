@@ -227,12 +227,13 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   const mapping = rawMapping as Partial<Record<ControlAction, string>>;
   const prefersReducedMotion = usePrefersReducedMotion();
   const gamepadState = useGamepad(isFocused && gamepadEnabled && !paused);
-  const { scores: localScores, addScore } = useLeaderboard('space-invaders', 5);
+  const { scores: localScores, addScore, storageNotice } = useLeaderboard('space-invaders', 5);
   const recorder = useInputRecorder();
   const { record, registerReplay, clear } = recorder;
   const audioCtxRef = useRef<AudioContext | null>(null);
   const hasInteractedRef = useRef(false);
   const overlayTimeout = useRef<number | null>(null);
+  const scoreChecked = useRef(false);
   const pendingScoreRef = useRef<number | null>(null);
   const lastHudRef = useRef({
     stage: 1,
@@ -722,7 +723,12 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   }, [gamepadEnabled, gamepadState, status]);
 
   useEffect(() => {
-    if (status !== 'gameover') return;
+    if (status !== 'gameover') {
+      scoreChecked.current = false;
+      return;
+    }
+    if (scoreChecked.current) return;
+    scoreChecked.current = true;
     const currentScore = stateRef.current.score;
     pendingScoreRef.current = currentScore;
     const lastScore = localScores[localScores.length - 1]?.score ?? -Infinity;
@@ -1051,6 +1057,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
               {status === 'gameover' && (
                 <div className="text-left text-xs text-slate-200 space-y-2">
                   <div className="font-semibold text-slate-100">Local Leaderboard</div>
+                  {storageNotice && <div role="status" className="text-amber-200">{storageNotice}</div>}
                   {localScores.length === 0 ? (
                     <div className="text-slate-400">No scores yet.</div>
                   ) : (

@@ -23,6 +23,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
   const [paused, setPaused] = useState(prefersReducedMotion);
   const [completed, setCompleted] = useState(false);
   const [round, setRound] = useState(0);
+  const [loadError, setLoadError] = useState(false);
   const [coins, setCoins] = useState(0);
   const pausedRef = useRef(false);
   const controls = useRef({
@@ -152,7 +153,8 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
   }, [waiting, setPadMap, isFocused]);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || loadError) return;
+    let disposed = false;
 
     class LevelScene extends Phaser.Scene {
       player!: Phaser.Physics.Matter.Image;
@@ -176,6 +178,11 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
       }
 
       create() {
+        // The level is bundled. Only its player sprite needs a runtime load.
+        if (!this.textures.exists('player')) {
+          if (!disposed) setLoadError(true);
+          return;
+        }
         const data = level;
         this.gameState = new GameState(data.spawn);
 
@@ -339,6 +346,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
       }
 
       update(_time: number, delta: number) {
+        if (!this.player) return;
         if (pausedRef.current || document.hidden) return;
         const stepMs = 1000 / 60;
         this.accumulator += Math.min(100, delta);
@@ -417,12 +425,13 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
     });
     resize?.observe(containerRef.current);
     return () => {
+      disposed = true;
       resize?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', pause);
       game.destroy(true);
     };
-  }, [round]);
+  }, [round, loadError]);
 
   const bind = (key: Action) => {
     const release = () => {
@@ -456,7 +465,14 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
           role="group"
           aria-label="Physics Lab playfield"
         >
-          {(paused || completed) && (
+          {loadError && (
+            <div role="alert" className="absolute inset-0 z-10 grid place-content-center gap-3 bg-slate-950/75 p-4 text-center">
+              <p>The player could not load. Retry to restart this level.</p>
+              <button type="button" className="rounded bg-cyan-300 px-3 py-2 font-bold text-slate-950"
+                onClick={() => { setLoadError(false); containerRef.current?.focus(); }}>Retry</button>
+            </div>
+          )}
+          {!loadError && (paused || completed) && (
             <div className="absolute inset-0 z-10 grid place-content-center bg-slate-950/60 text-center">
               <strong className="text-lg text-cyan-100">{completed ? 'Both coins collected!' : 'Paused'}</strong>
             </div>
@@ -468,7 +484,7 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
               key={action}
               type="button"
               aria-label={action === 'jump' ? label : 'Move ' + action}
-              disabled={paused || completed || !!waiting}
+              disabled={loadError || paused || completed || !!waiting}
               className={action === 'jump'
                 ? 'ml-auto h-12 rounded-lg bg-cyan-300 px-6 font-bold text-slate-950 active:bg-cyan-100 disabled:opacity-50'
                 : 'h-12 w-16 rounded-lg border border-slate-600 bg-slate-800 text-xl active:bg-slate-600 disabled:opacity-50'}
@@ -482,8 +498,8 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
       <aside className={`${arcadeCss.labSettings} w-full grow basis-60 space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-white`}>
         <p role="status">{completed ? 'Level complete!' : 'Collect both coins. Jump over the red barrier.'} {coins}/{level.coins.length}</p>
         <div className="flex gap-3">
-          <button className="rounded bg-slate-700 px-3 py-2" disabled={completed} onClick={() => { setPaused(!paused); containerRef.current?.focus(); }}>{paused ? 'Resume' : 'Pause'}</button>
-          <button className="rounded bg-slate-700 px-3 py-2" onClick={() => { setCompleted(false); setCoins(0); setPaused(false); setRound((n) => n + 1); containerRef.current?.focus(); }}>Restart</button>
+          <button className="rounded bg-slate-700 px-3 py-2" disabled={loadError || completed} onClick={() => { setPaused(!paused); containerRef.current?.focus(); }}>{paused ? 'Resume' : 'Pause'}</button>
+          <button className="rounded bg-slate-700 px-3 py-2" onClick={() => { setLoadError(false); setCompleted(false); setCoins(0); setPaused(false); setRound((n) => n + 1); containerRef.current?.focus(); }}>Restart</button>
           {waiting && <button onClick={() => setWaiting(null)}>Cancel</button>}
         </div>
         {waiting && (

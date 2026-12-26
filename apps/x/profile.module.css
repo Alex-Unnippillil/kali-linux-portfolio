@@ -22,6 +22,27 @@
 .app * {
   box-sizing: border-box;
 }
+.manualCopy {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--x-line);
+  background: #0f1f2c;
+}
+.manualCopy label { flex: 1; min-width: 0; }
+.manualCopy input {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  padding: 9px;
+  background: #02090e;
+  border: 1px solid var(--x-accent);
+  border-radius: 8px;
+  color: var(--x-text);
+  user-select: text;
+}
+.manualCopy button { color: var(--x-accent); min-height: 42px; }
 .app a {
   color: inherit;
   text-decoration: none;
