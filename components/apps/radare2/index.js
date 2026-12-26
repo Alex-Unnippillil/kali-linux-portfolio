@@ -42,6 +42,9 @@ const SUSPICIOUS_HEURISTICS = [
 
 const getLineElementId = (addr) => `asm-${addr.toLowerCase()}`;
 
+// Keep the effect dependency stable while the workspace has no sample.
+const EMPTY_LINES = Object.freeze([]);
+
 const TAB_ITEMS = [
   { id: "overview", label: "Overview" },
   { id: "disassembly", label: "Disassembly" },
@@ -54,7 +57,7 @@ const Radare2 = ({ initialData = {} }) => {
   const {
     file = "demo",
     hex = "",
-    disasm = [],
+    disasm = EMPTY_LINES,
     xrefs = {},
     blocks = [],
   } = initialData;
