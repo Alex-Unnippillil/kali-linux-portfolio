@@ -1,11 +1,12 @@
+import { expectGameReady } from './game-cue';
 import { expect, test } from '@playwright/test';
 
 // The top bar, window chrome and dock leave only 218px for a game here.
 test.use({ hasTouch: true, viewport: { width: 844, height: 390 } });
 
-const withHelp = new Set(['asteroids', 'breakout', 'lane-runner', 'snake', 'space-invaders']);
+const withCues = new Set(['asteroids', 'breakout', 'lane-runner', 'snake', 'space-invaders']);
 const games = [
-  ...withHelp, 'car-racer', 'pong', 'platformer', 'phaser_matter', 'pinball',
+  ...withCues, 'car-racer', 'pong', 'platformer', 'phaser_matter', 'pinball',
 ];
 
 for (const id of games) {
@@ -24,9 +25,8 @@ for (const id of games) {
       await expect(button(name)).toBeInViewport({ ratio: 0.98 });
       await button(name).tap();
     };
-    if (withHelp.has(id)) {
-      await frame.getByRole('dialog', { name: /help/i })
-        .getByRole('button', { name: 'Close', exact: true }).tap();
+    if (withCues.has(id)) {
+      await expectGameReady(frame);
     }
     await expect(canvas).toBeInViewport({ ratio: 0.98 });
     switch (id) {

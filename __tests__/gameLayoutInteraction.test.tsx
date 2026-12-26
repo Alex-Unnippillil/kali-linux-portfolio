@@ -10,6 +10,14 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test('a new player gets an inline cue without a tutorial flag or modal', () => {
+  const { container } = render(<GameLayout gameId="asteroids"><button>Play</button></GameLayout>);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Play' }).closest('[inert]')).toBeNull();
+  expect(container.querySelector('[data-game-cue]')).toHaveTextContent('Space Fire');
+  expect(localStorage.getItem('seen_tutorial_asteroids')).toBeNull();
+});
+
 test('the game suspends while reading Help, changing settings or switching windows', () => {
   const onPauseChange = jest.fn();
   const game = (focused: boolean) =>

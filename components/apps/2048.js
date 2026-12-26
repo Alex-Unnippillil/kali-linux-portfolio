@@ -955,7 +955,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   );
 
   return (
-    <GameLayout gameId="2048" score={frame.score} highScore={highScore} isFocused={isFocused}
+    <GameLayout gameId="2048" controlHint={instructionsCopy} score={frame.score} highScore={highScore} isFocused={isFocused}
       onOverlayChange={setOverlayOpen} recorder={recorder}>
       <div className="tile-shell h-full">
       <GameShell
@@ -1113,7 +1113,6 @@ const Game2048 = ({ windowMeta } = {}) => {
                 </div>
               )}
             </div>
-            <div className="play-tip text-xs text-slate-300 sm:text-sm">{instructionsCopy}</div>
             {touchControls}
           </div>
           {sortedHistory.length > 0 && (
@@ -1176,7 +1175,6 @@ const Game2048 = ({ windowMeta } = {}) => {
             .tile-shell :global([aria-label="Game controls"]:has([aria-expanded="false"]) [aria-label$=" Settings"]) { display: none; }
             .tile-shell :global([aria-label="Game controls"] label) { order: 1; }
             .tile-game { gap: 8px; }
-            .play-tip { color: #c4d9ed; font-size: 13px; }
             .tile-game > .order-1 { flex-basis: 100%; gap: 7px; }
             .tile-board { max-width: clamp(170px,100cqh - 150px,448px); }
             .tile-game :global(.touch-pad) { margin: 0; grid-template-columns: repeat(4,minmax(0,1fr)); max-width: 100%; }
@@ -1192,7 +1190,6 @@ const Game2048 = ({ windowMeta } = {}) => {
           @container tiles (max-width: 559px) and (max-height: 425px) {
             .tile-game { gap: 4px; padding: 4px; }
             .tile-game > .order-1 { gap: 4px; }
-            .play-tip { font-size: 12px; line-height: 15px; }
             .metrics { padding: 4px; }
           }
           @container tiles (min-width: 560px) and (max-height: 335px) {

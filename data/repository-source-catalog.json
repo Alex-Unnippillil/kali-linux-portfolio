@@ -1448,6 +1448,7 @@
     "tests/blackjack.smoke.spec.ts",
     "tests/desktop-effects.spec.ts",
     "tests/desktop-workflows.spec.ts",
+    "tests/game-cue.ts",
     "tests/game-workflows.ts",
     "tests/game2048-settings.spec.ts",
     "tests/helpers/pinball-world-mock.ts",

@@ -1,10 +1,11 @@
+import { expectGameReady } from './game-cue';
 import { test, expect } from '@playwright/test';
 
 test.use({ deviceScaleFactor: 2 });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/apps/tower-defense');
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(page);
 });
 
 test('a delayed display frame advances the wave without repainting each physics step', async ({ page }) => {

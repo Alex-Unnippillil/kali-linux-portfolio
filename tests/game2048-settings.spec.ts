@@ -1,3 +1,4 @@
+import { expectGameReady } from './game-cue';
 import { expect, test } from '@playwright/test';
 
 test.describe('2048 touch controls', () => {
@@ -13,7 +14,7 @@ test.describe('2048 touch controls', () => {
       });
       await page.goto('/?app=2048');
       const game = page.locator('[data-window-state][id="2048"]');
-      await game.getByRole('button', { name: 'Close', exact: true }).tap();
+      await expectGameReady(game);
       const grid = game.getByRole('grid', { name: '2048 board' });
       const pad = game.getByRole('group', { name: 'Move tiles' });
       const undo = game.getByRole('button', { name: 'Undo last move' });
@@ -36,7 +37,7 @@ test('2048 keeps all sixteen cells in view when the window and toolbar change si
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?app=2048');
   const game = page.locator('[data-window-state][id="2048"]');
-  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(game);
   const board = game.getByRole('grid', { name: '2048 board' });
   await expect(board.getByRole('gridcell')).toHaveCount(16);
   for (const size of [
@@ -52,7 +53,7 @@ test('2048 keeps all sixteen cells in view when the window and toolbar change si
 test('2048 transfers real preferences and rejects an invalid file without altering play', async ({ page }) => {
   await page.goto('/?app=2048');
   const game = page.locator('[data-window-state][id="2048"]');
-  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(game);
   const shell = game.locator('.game-shell');
   const press = (name: string) => shell.getByRole('button', { name, exact: true }).click();
   await press('Settings');
@@ -91,7 +92,7 @@ test('2048 celebrations stay inside the board and stop on pause', async ({ page 
   });
   await page.goto('/?app=2048');
   const game = page.locator('[data-window-state][id="2048"]');
-  await game.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(game);
   await expect(game.locator('[data-value="2"]')).toHaveCount(4);
   await page.keyboard.press('ArrowLeft');
   const effect = game.locator('[data-board-celebration]');

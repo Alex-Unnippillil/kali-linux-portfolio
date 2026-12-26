@@ -1,3 +1,4 @@
+import { expectGameReady } from '../game-cue';
 import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -14,8 +15,7 @@ test('Connect Four restores one win, rolls it back and opens a new playable seri
   const win = async () => {
     for (const column of [1, 1, 2, 2, 3, 3, 4]) await drop(column);
   };
-  await app.getByRole('dialog', { name: /help/i })
-    .getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(app);
   await button('Settings').click();
   await button('2 Players').click();
   await button('Best of 3').click();
@@ -48,8 +48,7 @@ test.describe('touch controls', () => {
     await page.goto('/?app=connect-four');
     const app = page.locator('[data-window-state][id="connect-four"]');
     const button = (name: string) => app.getByRole('button', { name, exact: true });
-    await app.getByRole('dialog', { name: /help/i })
-      .getByRole('button', { name: 'Close', exact: true }).tap();
+    await expectGameReady(app);
     await button('Settings').tap();
     await button('2 Players').tap();
     await expect(button('Confirm move')).toHaveAttribute('aria-pressed', 'true');

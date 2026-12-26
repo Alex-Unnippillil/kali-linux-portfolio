@@ -1,3 +1,4 @@
+import { expectGameReady } from '../game-cue';
 import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_DESKTOP_FOLDERS } from '../../data/desktopFolders';
 
@@ -76,9 +77,27 @@ test('arcade filters and keyboard navigation open the selected game', async ({ p
 async function enterGame(page: Page, id: string) {
   await page.goto('/?app=' + id);
   const game = page.locator('[data-window-state][id="' + id + '"] .windowMainScreen');
-  await game.getByRole('dialog', { name: /Help/i }).getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(game);
   return game;
 }
+
+test('Help is opt-in and can be closed by keyboard or button without trapping play', async ({ page }) => {
+  const game = await enterGame(page, 'lane-runner');
+  const help = game.getByRole('dialog', { name: /help/i });
+  const open = game.getByRole('button', { name: 'Help', exact: true });
+  await open.click();
+  await expect(help).toBeVisible();
+  // Play remains mounted to retain the run. Its container must block input.
+  await expect(game.locator('[inert]').getByRole('button', { name: 'Play', exact: true, includeHidden: true })).toHaveCount(1);
+  await expect(help.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expectGameReady(game);
+  await open.click();
+  await help.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(game);
+  await game.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(game.getByText(/Score: [1-9]/)).toBeVisible();
+});
 
 test('Frogger waits for a hop and keeps the theme and difficulty across restarts', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

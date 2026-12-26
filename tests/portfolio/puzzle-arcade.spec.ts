@@ -1,3 +1,4 @@
+import { expectGameReady } from '../game-cue';
 import { expect, test, type Page } from '@playwright/test';
 
 async function launch(page: Page, id: string) {
@@ -33,7 +34,7 @@ test('2048 at double speed continues after merging in every direction', async ({
     ]));
   });
   const app = await launch(page, '2048');
-  await app.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(app);
   await app.getByRole('combobox', { name: /speed/i }).selectOption('2');
   await app.getByRole('button', { name: 'Start autoplay demo' }).click();
   await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('2048-moves')))).toBeGreaterThan(2);

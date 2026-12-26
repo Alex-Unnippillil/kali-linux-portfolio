@@ -1,3 +1,4 @@
+import { expectGameReady } from '../game-cue';
 import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 844, height: 390 } });
@@ -38,20 +39,14 @@ const fields = {
   'candy-crush': '[aria-label="Kali Crush grid"]',
 };
 
-// These titles open help in an effect. The playfield can appear one frame
-// before the dialog, while the app behind it is about to become inert.
-const firstVisitHelp = new Set(['2048', 'memory', 'minesweeper', 'simon']);
+const withCues = new Set(['2048', 'memory', 'minesweeper', 'simon']);
 
 for (const [id, selector] of Object.entries(fields)) {
   test(id + ' fits its playfield in the landscape desktop window', async ({ page }) => {
     await page.goto('/?app=' + id);
     const app = page.locator('[id="' + id + '"][data-window-state] .windowMainScreen');
     if (id === 'hangman') await app.getByRole('button', { name: 'Start', exact: true }).click();
-    if (firstVisitHelp.has(id)) {
-      const help = app.getByRole('dialog', { name: /help/i });
-      await help.getByRole('button', { name: 'Close', exact: true }).click();
-      await expect(help).toHaveCount(0);
-    }
+    if (withCues.has(id)) await expectGameReady(app);
     const board = app.locator(selector).first();
     await expect(board).toBeVisible();
     await expect.poll(() => board.evaluate(node => node.closest('[inert]') === null)).toBe(true);

@@ -9,10 +9,12 @@ import {
   serialize as serializeRng,
   deserialize as deserializeRng,
 } from '../../apps/games/rng';
-import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import useInputMapping from './Games/common/input-remap/useInputMapping';
+import { consumeGameKey, formatGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 
 interface GameLayoutProps {
   gameId?: string;
+  controlHint?: string;
   children: React.ReactNode;
   stage?: number;
   lives?: number;
@@ -126,8 +128,49 @@ function ToolLabel({ name }: { name: keyof typeof icons }) {
   </>;
 }
 
+// Short cues sit beside the game, leaving the full guide and key editor opt-in.
+// Tokens in braces follow the player's current bindings, including live changes.
+const cues: Record<string, string> = {
+  asteroids: '{left}{right} Turn · {thrust} Thrust · {fire} Fire',
+  blackjack: 'Pick a chip · Deal · Aim for 21',
+  breakout: 'Drag to move · Tap or {fire} to launch',
+  checkers: 'Pick a piece, then a highlighted square',
+  'connect-four': 'Choose a column · Connect four',
+  'flappy-bird': 'Tap or press {flap} to fly',
+  frogger: 'Swipe to hop · Ride the logs',
+  gomoku: 'Place stones · Line up five',
+  'lane-runner': 'Swipe or {left}{right} to change lanes',
+  memory: 'Flip two cards to find a pair',
+  minesweeper: 'Tap to reveal · Flag suspected mines',
+  pacman: 'Swipe or use arrows to turn',
+  simon: 'Watch, then tap the same sequence',
+  snake: 'Swipe or use arrows to steer',
+  'space-invaders': '{left}{right} Move · {fire} Fire',
+  tictactoe: 'Tap a square · Get three in a row',
+  'tower-defense': 'Tap grass to build · Tap a tower to upgrade',
+  'word-search': 'Drag from first to last letter',
+};
+
+const arrows: Record<string, string> = {
+  ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', ArrowDown: '↓',
+};
+
+const ControlCue = React.memo(function ControlCue({ id }: { id: string }) {
+  const info = GAME_INSTRUCTIONS[id];
+  const [keys] = useInputMapping(id, info.actions);
+  return (
+    <div className={styles.cue} data-game-cue>
+      {(cues[id] || info.controls).split(/\{(\w+)\}/).map((part, index) => {
+        if (index % 2 === 0) return part;
+        const key = formatGameKey(keys[part]);
+        return <kbd key={part} aria-label={key}>{arrows[key] || key}</kbd>;
+      })}
+    </div>
+  );
+});
+
 const GameLayout: React.FC<GameLayoutProps> = ({
-  gameId = 'unknown', children, stage, lives, score, highScore, highScoreLabel = 'High',
+  gameId = 'unknown', controlHint, children, stage, lives, score, highScore, highScoreLabel = 'High',
   editor, onPauseChange, onOverlayChange, onRestart, pauseHotkeys = [], restartHotkeys = [],
   settingsPanel, isFocused = true, recorder,
 }) => {
@@ -207,19 +250,6 @@ const GameLayout: React.FC<GameLayoutProps> = ({
     const timer = window.setTimeout(() => setNotice(''), 2600);
     return () => window.clearTimeout(timer);
   }, [notice]);
-
-  useEffect(() => {
-    if (!hasHelp || typeof jest !== 'undefined') return;
-    try {
-      const key = `seen_tutorial_${gameId}`;
-      if (!window.localStorage.getItem(key)) {
-        setShowHelp(true);
-        window.localStorage.setItem(key, '1');
-      }
-    } catch {
-      // Help remains accessible from the toolbar if storage is unavailable.
-    }
-  }, [gameId, hasHelp]);
 
   useEffect(() => {
     if (!canPause || !isFocused) return;
@@ -330,6 +360,9 @@ const GameLayout: React.FC<GameLayoutProps> = ({
               <ToolLabel name={replayLabel} />
             </button>
           )}
+          {controlHint
+            ? <div className={styles.cue} data-game-cue>{controlHint}</div>
+            : hasHelp && <ControlCue id={helpId} />}
           <div className={styles.stats}>
             {stage !== undefined && <span>Stage: {stage}</span>}
             {lives !== undefined && <span>Lives: {lives}</span>}

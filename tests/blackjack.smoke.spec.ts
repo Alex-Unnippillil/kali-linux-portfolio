@@ -1,11 +1,11 @@
+import { expectGameReady } from './game-cue';
 import { test, expect } from '@playwright/test';
 
 test('phone training scores the first visible card and clears a pending answer on reset', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?app=blackjack');
   const game = page.locator('#blackjack .windowMainScreen');
-  await game.getByRole('dialog', { name: /blackjack help/i })
-    .getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(game);
   await game.getByText('Show History', { exact: true }).click();
   await expect(game.getByText(/Finish a hand/)).toBeVisible();
   await game.getByText('Practice Count', { exact: true }).click();
@@ -27,8 +27,7 @@ test('phone training scores the first visible card and clears a pending answer o
 
 test('blackjack allows betting and hitting', async ({ page }) => {
   await page.goto('/apps/blackjack');
-  await page.getByRole('dialog', { name: /blackjack help/i })
-    .getByRole('button', { name: 'Close', exact: true }).click();
+  await expectGameReady(page);
   await page.getByLabel('Add 1 chip', { exact: true }).click();
   await expect(page.getByText('Bet: 1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Deal' }).click();

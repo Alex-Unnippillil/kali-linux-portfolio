@@ -1,3 +1,4 @@
+import { expectGameReady } from '../game-cue';
 import { expect, test } from '@playwright/test';
 
 test('a custom word search survives reload, records a drag and starts another puzzle', async ({ page }) => {
@@ -6,8 +7,7 @@ test('a custom word search survives reload, records a drag and starts another pu
   const grid = page.getByRole('grid', { name: 'Word search grid' });
   await expect(grid.getByRole('gridcell')).toHaveCount(144);
   await expect(grid).toBeInViewport({ ratio: 0.99 });
-  const close = page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
-  if (await close.isVisible()) await close.click();
+  await expectGameReady(page);
   const positions = await page.evaluate(() => JSON.parse(localStorage.getItem('game:word_search:save')!).placements[0].positions);
   const cell = ({ row, col }: {row: number; col: number}) => grid.getByRole('gridcell').nth(row * 12 + col);
   await cell(positions[0]).hover();

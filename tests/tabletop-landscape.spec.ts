@@ -1,3 +1,4 @@
+import { expectGameReady } from './game-cue';
 import { expect, test, type Locator } from '@playwright/test';
 
 test.use({ viewport: { width: 844, height: 390 }, contextOptions: { reducedMotion: 'reduce' } });
@@ -23,8 +24,7 @@ for (const [id, help, target] of cases) {
     await page.goto('/?app=' + id);
     const game = page.locator(`#${id}[data-window-state] .windowMainScreen`);
     if (help) {
-      await game.getByRole('dialog', { name: /help/i })
-        .getByRole('button', { name: 'Close', exact: true }).click();
+      await expectGameReady(game);
     }
     if (id === 'tictactoe') await game.getByRole('button', { name: 'X', exact: true }).click();
     await expect(target(game)).toBeInViewport({ ratio: 0.99 });

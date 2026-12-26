@@ -1,11 +1,6 @@
+import { expectGameReady } from './game-cue';
 import { expect, type Locator } from '@playwright/test';
 import { controls, type Workflows } from './workflow-controls';
-
-async function dismissHelp(body: Locator) {
-  // Breakout also has a Close button behind the first-visit dialog.
-  await body.getByRole('dialog', { name: /help/i })
-    .getByRole('button', { name: 'Close', exact: true }).click();
-}
 
 async function checkPause(frame: Locator) {
   const { click, button } = controls(frame);
@@ -18,7 +13,7 @@ async function checkPause(frame: Locator) {
 export const gameWorkflows: Workflows = {
   gomoku: async (frame) => {
     const { body, click, waitText } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Place stone at row 8, column 8');
     await waitText('Black to move');
     await body.locator('select').first().selectOption('local');
@@ -30,7 +25,7 @@ export const gameWorkflows: Workflows = {
   },
   checkers: async (frame) => {
     const { body, label, click, waitText } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     for (const key of ['Enter', 'ArrowUp', 'ArrowRight', 'Enter'])
       await label('Checkers board').press(key);
     await waitText('Moves to draw: 38');
@@ -40,7 +35,7 @@ export const gameWorkflows: Workflows = {
   },
   tictactoe: async (frame) => {
     const { body, label, click, waitText } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('O');
     await label('Row 2, column 2, X').waitFor();
     await click('Row 1, column 1, empty');
@@ -63,7 +58,7 @@ export const gameWorkflows: Workflows = {
   },
   '2048': async (frame) => {
     const { body, page, label, click, waitText } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await page.keyboard.press('ArrowLeft');
     await page.waitForTimeout(600);
     await page.keyboard.press('ArrowRight');
@@ -75,7 +70,7 @@ export const gameWorkflows: Workflows = {
   },
   blackjack: async (frame) => {
     const { body, button, click, waitText } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Add 1 chip');
     await click('Add 5 chip');
     await waitText('Bet: 6');
@@ -148,7 +143,7 @@ export const gameWorkflows: Workflows = {
   },
   'connect-four': async (frame) => {
     const { body } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     const c = body.getByRole('button', { name: /^Column 4/ });
     await c.click();
 
@@ -164,7 +159,7 @@ export const gameWorkflows: Workflows = {
   },
   memory: async (frame) => {
     const { body, page, click } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await body
       .getByLabel(/Row 1, Column 1, (hidden|face down)/i)
       .first()
@@ -178,7 +173,7 @@ export const gameWorkflows: Workflows = {
   },
   simon: async (frame) => {
     const { body, button, click } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Start');
     await expect(button('green pad')).toBeEnabled();
     await click('green pad');
@@ -213,7 +208,7 @@ export const gameWorkflows: Workflows = {
   },
   minesweeper: async (frame) => {
     const { body, page, button, label, click } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await label('Minesweeper grid').press('Enter');
 
     await page.waitForFunction(
@@ -228,7 +223,7 @@ export const gameWorkflows: Workflows = {
   },
   asteroids: async (frame) => {
     const { body, page, click, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Novice');
     await page.waitForTimeout(250);
     await page.keyboard.down('ArrowUp');
@@ -240,7 +235,7 @@ export const gameWorkflows: Workflows = {
   },
   breakout: async (frame) => {
     const { body, page, click, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Default layout');
     await body.locator('canvas').first().click({ timeout: 3500 });
     await key('Space');
@@ -261,7 +256,7 @@ export const gameWorkflows: Workflows = {
   },
   'lane-runner': async (frame) => {
     const { body, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await key('ArrowLeft');
     await key('ArrowUp');
 
@@ -269,7 +264,7 @@ export const gameWorkflows: Workflows = {
   },
   pacman: async (frame) => {
     const { body, page, click, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Start');
     await key('ArrowRight');
     await page.waitForTimeout(400);
@@ -278,7 +273,7 @@ export const gameWorkflows: Workflows = {
   },
   snake: async (frame) => {
     const { body, page, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await key('ArrowUp');
     await page.waitForTimeout(200);
     await key('ArrowRight');
@@ -296,7 +291,7 @@ export const gameWorkflows: Workflows = {
   },
   'space-invaders': async (frame) => {
     const { body, click, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Start');
     await key('Space');
     await key('ArrowRight');
@@ -306,7 +301,7 @@ export const gameWorkflows: Workflows = {
   },
   'flappy-bird': async (frame) => {
     const { body, button, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await body.getByRole('button', { name: /^start$/i }).click({ timeout: 4000 });
     await key('Space');
 
@@ -338,7 +333,7 @@ export const gameWorkflows: Workflows = {
   },
   frogger: async (frame) => {
     const { body, key } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await key('ArrowUp');
     await key('ArrowDown');
 
@@ -353,7 +348,7 @@ export const gameWorkflows: Workflows = {
   },
   'tower-defense': async (frame) => {
     const { body, button, click, waitText } = controls(frame);
-    await dismissHelp(body);
+    await expectGameReady(body);
     await click('Start Waves');
     await expect(button('Start Waves')).toBeDisabled();
     await waitText('Defense Active');
