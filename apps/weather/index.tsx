@@ -442,6 +442,7 @@ export default function WeatherApp() {
   const [manualName, setManualName] = useState('');
   const [manualLat, setManualLat] = useState('');
   const [manualLon, setManualLon] = useState('');
+  const [manualError, setManualError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingCity, setEditingCity] = useState<City | null>(null);
   const [offline, setOffline] = useState(
@@ -452,7 +453,6 @@ export default function WeatherApp() {
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchDebounceRef = useRef<number | null>(null);
-  const lastSearchRef = useRef<string>('');
 
   const isRefreshingAny = useMemo(
     () => Object.keys(loadingIds).length > 0,
@@ -771,47 +771,49 @@ export default function WeatherApp() {
   );
 
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      setSearchStatus('idle');
-      setSearchError(null);
-      lastSearchRef.current = '';
-      if (searchDebounceRef.current !== null) {
-        window.clearTimeout(searchDebounceRef.current);
-        searchDebounceRef.current = null;
-      }
-      return;
-    }
-    if (searchDebounceRef.current !== null) {
-      window.clearTimeout(searchDebounceRef.current);
-    }
+    // Invalidate immediately on edits, including clearing the field. Waiting
+    // for debounce would let a previous query publish outdated suggestions.
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    setSearchResults([]);
+    setSearchStatus('idle');
+    setSearchError(null);
+    if (!searchQuery.trim()) return;
     searchDebounceRef.current = window.setTimeout(() => {
-      if (lastSearchRef.current === searchQuery.trim()) return;
-      lastSearchRef.current = searchQuery.trim();
-      runSearch(searchQuery);
+      void runSearch(searchQuery);
     }, 350);
     return () => {
-      if (searchDebounceRef.current !== null) {
-        window.clearTimeout(searchDebounceRef.current);
-        searchDebounceRef.current = null;
-      }
+      if (searchDebounceRef.current !== null) window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
     };
   }, [searchQuery, runSearch]);
 
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!searchQuery.trim()) return;
-    runSearch(searchQuery, { immediate: true });
+    if (searchDebounceRef.current !== null) window.clearTimeout(searchDebounceRef.current);
+    void runSearch(searchQuery, { immediate: true });
   };
 
-  const handleManualAdd = () => {
-    const latNum = Number.parseFloat(manualLat);
-    const lonNum = Number.parseFloat(manualLon);
-    if (!manualName.trim() || Number.isNaN(latNum) || Number.isNaN(lonNum)) {
+  const handleManualAdd = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const latitude = manualLat.trim();
+    const longitude = manualLon.trim();
+    const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+    const latNum = Number(latitude);
+    const lonNum = Number(longitude);
+    if (!manualName.trim() || !decimal.test(latitude) || !decimal.test(longitude)
+      || Math.abs(latNum) > 90 || Math.abs(lonNum) > 180) {
+      setManualError('Enter a city, latitude from −90 to 90 and longitude from −180 to 180.');
       return;
     }
     const id = `manual:${latNum}:${lonNum}`;
+    if (cities.some(city => city.id === id)) {
+      setManualError('These coordinates are already on your dashboard.');
+      return;
+    }
     addCity({ id, name: manualName.trim(), lat: latNum, lon: lonNum });
+    setManualError('');
     setManualName('');
     setManualLat('');
     setManualLon('');
@@ -915,8 +917,8 @@ export default function WeatherApp() {
   }, [selectedCity, selectedId]);
 
   return (
-    <div className="flex h-full flex-col bg-[color:var(--kali-panel)] text-[color:var(--kali-text)]">
-      <header className="sticky top-0 z-10 space-y-4 border-b border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel)] p-4">
+    <div className="h-full overflow-auto bg-[color:var(--kali-panel)] text-[color:var(--kali-text)]">
+      <header className="space-y-3 border-b border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-lg font-semibold">Weather</div>
@@ -988,7 +990,7 @@ export default function WeatherApp() {
         <form onSubmit={handleSearch} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <input
-              className="flex-1 rounded border border-[color:var(--kali-panel-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_92%,transparent)] px-2 py-1 text-[color:var(--kali-text)] placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_55%,transparent)] focus:outline-none focus:ring-2 focus:ring-kali-control/60"
+              className="min-w-0 flex-1 rounded border border-[color:var(--kali-panel-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_92%,transparent)] px-2 py-1 text-[color:var(--kali-text)] placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_55%,transparent)] focus:outline-none focus:ring-2 focus:ring-kali-control/60"
               placeholder="Search city"
               value={searchQuery}
               aria-label="Search city"
@@ -1012,6 +1014,7 @@ export default function WeatherApp() {
             </button>
             <button
               type="button"
+              aria-expanded={showAdvanced}
               onClick={() => setShowAdvanced((prev) => !prev)}
               className="rounded border border-[color:var(--kali-panel-border)] px-3 py-1 text-sm font-medium text-[color:color-mix(in_srgb,var(--kali-text)_75%,transparent)] transition hover:bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent)]"
             >
@@ -1034,7 +1037,7 @@ export default function WeatherApp() {
             </div>
           )}
           {searchResults.length > 0 && (
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
               {searchResults.map((result) => {
                 const label = formatCityLabel(result);
                 return (
@@ -1070,8 +1073,9 @@ export default function WeatherApp() {
             </div>
           )}
 
-          {showAdvanced && (
-            <div className="rounded border border-[color:var(--kali-panel-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent)] p-3">
+        </form>
+        {showAdvanced && (
+          <form onSubmit={handleManualAdd} className="rounded border border-[color:var(--kali-panel-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_90%,transparent)] p-3">
               <div className="mb-2 text-xs uppercase tracking-wider text-[color:color-mix(in_srgb,var(--kali-text)_60%,transparent)]">
                 Advanced manual entry
               </div>
@@ -1098,21 +1102,21 @@ export default function WeatherApp() {
                   onChange={(e) => setManualLon(e.target.value)}
                 />
                 <button
-                  type="button"
+                  type="submit"
                   className="rounded bg-kali-control px-3 py-1 text-sm font-medium text-black shadow-[0_0_12px_rgba(15,148,210,0.35)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-control/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-panel)] hover:bg-kali-control/90"
-                  onClick={handleManualAdd}
+
                 >
                   Add
                 </button>
               </div>
-            </div>
-          )}
-        </form>
+              {manualError && <p role="alert" className="mt-2 text-sm text-amber-200">{manualError}</p>}
+          </form>
+        )}
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="p-4">
         {cities.length === 0 ? (
-          <div className="flex h-full items-center justify-center rounded border border-dashed border-[color:var(--kali-panel-border)] p-8 text-center text-sm text-[color:color-mix(in_srgb,var(--kali-text)_65%,transparent)]">
+          <div className="flex items-center justify-center rounded-xl border border-dashed border-[color:var(--kali-panel-border)] p-5 text-center text-sm text-[color:color-mix(in_srgb,var(--kali-text)_65%,transparent)]">
             <div className="space-y-3">
               <div>Search for a city above to start building your weather desk.</div>
               {(!allowNetwork || offline) && (
@@ -1130,7 +1134,7 @@ export default function WeatherApp() {
             </div>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
             {cities.map((city, i) => (
               <div
                 key={city.id}

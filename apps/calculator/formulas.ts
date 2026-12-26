@@ -1,5 +1,5 @@
 import usePersistentState from '../../hooks/usePersistentState';
-import { evaluate } from './main';
+import { evaluateValue } from './main';
 
 export interface Formula {
   name: string;
@@ -23,8 +23,8 @@ export function validateFormula(expr: string): boolean {
     return false;
   }
   try {
-    const result = evaluate(expr);
-    return result !== null && result !== 'Error';
+    evaluateValue(expr);
+    return true;
   } catch {
     return false;
   }

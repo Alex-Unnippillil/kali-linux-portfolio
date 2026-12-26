@@ -282,6 +282,7 @@ export default function Calculator() {
         const willShow = section.classList.contains('hidden');
         section.classList.toggle('hidden');
         toggle?.setAttribute('aria-pressed', String(willShow));
+        if (willShow) section.scrollIntoView?.({ block: 'nearest' });
       };
 
       allButtons.forEach((btn) => {
@@ -542,8 +543,8 @@ export default function Calculator() {
   );
 
   return (
-    <div ref={rootRef} className="calculator mx-auto flex w-full max-w-lg flex-col gap-3 rounded-xl border border-[color:color-mix(in_srgb,var(--kali-border)_55%,transparent)] bg-[var(--kali-panel)] p-3 text-[color:var(--kali-text)] shadow-[0_35px_80px_-30px_rgba(15,15,20,0.9)]">
-      <header className="pr-9 flex flex-wrap gap-2 items-center justify-between text-sm text-[color:color-mix(in_srgb,var(--kali-text)_82%,rgba(148,163,184,0.35))]">
+    <div ref={rootRef} className="calculator [overflow-wrap:anywhere] mx-auto flex w-full max-w-lg flex-col gap-3 rounded-xl border border-[color:color-mix(in_srgb,var(--kali-border)_55%,transparent)] bg-[var(--kali-panel)] p-3 text-[color:var(--kali-text)] shadow-[0_35px_80px_-30px_rgba(15,15,20,0.9)]">
+      <header className="flex flex-wrap gap-2 items-center justify-between text-sm text-[color:color-mix(in_srgb,var(--kali-text)_82%,rgba(148,163,184,0.35))]">
         <div className="flex flex-wrap items-center gap-2">
           <ModeSwitcher mode={mode} onChange={(nextMode) => setMode(nextMode)} />
           <div className="flex items-center gap-2 text-[color:color-mix(in_srgb,var(--kali-text)_65%,rgba(148,163,184,0.55))]">
@@ -618,6 +619,11 @@ export default function Calculator() {
           placeholder="0"
           aria-labelledby="calculator-display-label"
         />
+        {statusMessage && (
+          <div className="rounded-lg bg-sky-400/10 px-2 py-1 text-sm text-sky-100 [overflow-wrap:anywhere]" role="status" data-testid="calc-status-message">
+            {statusMessage}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-stretch gap-2">
@@ -760,11 +766,6 @@ export default function Calculator() {
             ))
           )}
         </div>
-        {statusMessage && (
-          <div className="mt-2 text-xs font-semibold uppercase tracking-[0.3em] text-[color:color-mix(in_srgb,var(--kali-text)_75%,rgba(148,163,184,0.35))]" role="status" data-testid="calc-status-message">
-            {statusMessage}
-          </div>
-        )}
       </div>
 
       <div id="scientific" className="scientific hidden grid grid-cols-3 gap-2 rounded-2xl border border-[color:var(--kali-border)] bg-[var(--kali-overlay)] p-4 text-sm uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-text)_88%,rgba(148,163,184,0.2))]" aria-label="scientific functions">
@@ -840,7 +841,7 @@ export default function Calculator() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
         <div className="space-y-4">
           <div id="history" className="history hidden space-y-2 rounded-2xl border border-[color:var(--kali-border)] bg-[var(--kali-overlay)] p-4 text-sm text-[color:color-mix(in_srgb,var(--kali-text)_90%,rgba(148,163,184,0.18))]" aria-live="polite">
             {history.length === 0 && (

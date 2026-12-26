@@ -1,18 +1,12 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { evaluateValue, tokenize } from '../main';
 import { useVariables } from '../state';
 
 export default function MemorySlots() {
   const [vars, setVars] = useVariables();
   const [name, setName] = useState('');
-  const [evaluate, setEvaluate] = useState<null | ((expr: string) => string | null)>(null);
-
-  useEffect(() => {
-    import('../main').then((m) => {
-      const fn = (m as any).evaluate || (m as any).default?.evaluate;
-      if (typeof fn === 'function') setEvaluate(() => fn);
-    });
-  }, []);
+  const [error, setError] = useState('');
 
   const insertAtCursor = (text: string) => {
     const display = document.getElementById('display') as HTMLInputElement | null;
@@ -28,14 +22,19 @@ export default function MemorySlots() {
 
   const handleStore = (n: string) => {
     const display = document.getElementById('display') as HTMLInputElement | null;
-    if (!display || !n) return;
-    let val = display.value;
-    if (evaluate) {
-      const res = evaluate(val);
-      if (res === null || res === 'Error') return;
-      val = res;
+    if (!display) return;
+    try {
+      if (!/^[a-z]+$/i.test(n) || /^(ans|pi|e|mod)$/i.test(n) || tokenize(n)[0]?.type !== 'id') {
+        setError('Use a letter name such as total. Avoid constants and number digits.');
+        return;
+      }
+      const value = String(evaluateValue(display.value, vars));
+      setVars((prev) => ({ ...prev, [n]: value }));
+      setName('');
+      setError('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Enter an expression to store.');
     }
-    setVars((prev) => ({ ...prev, [n]: val }));
   };
 
   const handleInsert = (n: string) => insertAtCursor(n);
@@ -48,32 +47,31 @@ export default function MemorySlots() {
 
   return (
     <div className="memory-slots space-y-3 rounded-2xl border border-white/5 bg-[#15171d] p-4 text-sm text-slate-200 shadow-inner">
+      <h3 className="font-semibold">Saved variables</h3>
       <div className="memory-form flex items-center gap-2">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="var"
+          placeholder="total"
           aria-label="variable name"
-          className="w-20 flex-1 rounded-lg border border-white/10 bg-[#0f1117] px-3 py-2 text-sm font-semibold uppercase tracking-wide text-slate-100 placeholder:text-slate-500 focus:border-[#f97316] focus:outline-none focus:ring-2 focus:ring-[#f97316]"
+          className="w-20 flex-1 rounded-lg border border-white/10 bg-[#0f1117] px-3 py-2 text-sm font-semibold tracking-wide text-slate-100 placeholder:text-slate-500 focus:border-[#f97316] focus:outline-none focus:ring-2 focus:ring-[#f97316]"
         />
         <button
           type="button"
-          onClick={() => {
-            handleStore(name.trim());
-            setName('');
-          }}
+          onClick={() => handleStore(name.trim())}
           className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-200 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316] focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171d]"
         >
           Store
         </button>
       </div>
+      {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
       <div className="memory-list max-h-44 space-y-2 overflow-y-auto pr-1">
         {Object.entries(vars).map(([n, v]) => (
           <div key={n} className="memory-item flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2">
             <button
               type="button"
               onClick={() => handleInsert(n)}
-              className="rounded-lg bg-[#2a2d35] px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[#f97316]"
+              className="min-w-0 truncate rounded-lg bg-sky-400/15 px-2 py-1 text-sm font-semibold text-sky-200"
             >
               {n}
             </button>

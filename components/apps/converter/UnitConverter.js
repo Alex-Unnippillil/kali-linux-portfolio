@@ -47,12 +47,12 @@ const UnitConverter = () => {
   };
 
   return (
-    <div className="bg-gray-700 text-white p-4 rounded flex flex-col gap-2">
-      <h2 className="text-xl mb-2">Unit Converter</h2>
+    <div className="rounded-xl border border-slate-700 bg-slate-900 text-white p-3 flex flex-col gap-2">
+      <h2 className="text-lg font-semibold text-sky-200">Unit Converter</h2>
       <label className="flex flex-col">
         Category
         <select
-          className="min-w-0 w-full bg-white text-black p-1 rounded"
+          className="min-w-0 w-full rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
           value={category}
           onChange={(e) => changePair(e.target.value)}
         >
@@ -68,7 +68,7 @@ const UnitConverter = () => {
           <label className="flex flex-col">
             Value
             <input
-              className="min-w-0 w-full bg-white text-black p-1 rounded"
+              className="min-w-0 w-full rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
               type="number"
               value={leftVal}
               onChange={handleLeftChange}
@@ -78,7 +78,7 @@ const UnitConverter = () => {
           <label className="flex flex-col mt-2">
             From
             <select
-              className="min-w-0 w-full bg-white text-black p-1 rounded"
+              className="min-w-0 w-full rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
               value={fromUnit}
               onChange={(e) => setFromUnit(e.target.value)}
             >
@@ -97,7 +97,7 @@ const UnitConverter = () => {
           <button
             onClick={swapUnits}
             aria-label="Swap units"
-            className="bg-gray-600 px-2 py-1 rounded"
+            className="rounded-lg bg-slate-700 px-3 py-2 font-medium hover:bg-slate-600"
           >
             ⇄
           </button>
@@ -106,7 +106,7 @@ const UnitConverter = () => {
           <label className="flex flex-col">
             Value
             <input
-              className="min-w-0 w-full bg-white text-black p-1 rounded"
+              className="min-w-0 w-full rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
               type="number"
               value={rightVal}
               onChange={handleRightChange}
@@ -116,7 +116,7 @@ const UnitConverter = () => {
           <label className="flex flex-col mt-2">
             To
             <select
-              className="min-w-0 w-full bg-white text-black p-1 rounded"
+              className="min-w-0 w-full rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
               value={toUnit}
               onChange={(e) => changePair(category, fromUnit, e.target.value)}
             >
@@ -159,7 +159,7 @@ const UnitConverter = () => {
         <button
           onClick={addFavorite}
           aria-label="Add favorite"
-          className="bg-gray-600 px-2 py-1 rounded ml-auto"
+          className="rounded-lg bg-slate-700 px-3 py-2 font-medium hover:bg-slate-600 ml-auto"
         >
           ☆
         </button>
@@ -170,7 +170,7 @@ const UnitConverter = () => {
           {error}
         </div>
       )}
-      <div data-testid="unit-result" className="mt-2">
+      <div data-testid="unit-result" className="mt-2 rounded-lg bg-sky-300/10 p-3 text-base font-semibold text-sky-100 empty:hidden [overflow-wrap:anywhere]">
         {leftVal && rightVal && `${format(leftVal, fromUnit)} = ${format(rightVal, toUnit)}`}
       </div>
       <div className="sr-only" aria-live="polite">

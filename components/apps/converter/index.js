@@ -34,7 +34,7 @@ const tabs = [
 
 const Converter = () => {
   const [tab, setTab] = usePersistentState('converter-tab', 'unit');
-  const [search, setSearch] = usePersistentState('converter-tab-search', '');
+  const [search, setSearch] = usePersistentState('converter-tab-search', '', (value) => typeof value === 'string');
   const tabRefs = useRef({});
 
   const visibleTabs = useMemo(() => {
@@ -76,7 +76,7 @@ const Converter = () => {
   };
 
   return (
-    <div className="converter-container h-full w-full p-4 overflow-y-auto bg-ub-cool-grey text-white">
+    <div className="converter-container h-full w-full p-3 overflow-y-auto bg-slate-950 text-white">
       <label className="flex flex-col mb-4 gap-1">
         <span className="text-sm text-gray-300">Find conversion tool</span>
         <input
@@ -93,12 +93,14 @@ const Converter = () => {
           <button
             key={t.id}
             role="tab"
+            id={`converter-tab-${t.id}`}
+            aria-controls={`converter-panel-${t.id}`}
             aria-selected={activeTab?.id === t.id}
             tabIndex={activeTab?.id === t.id ? 0 : -1}
             ref={(node) => {
               tabRefs.current[t.id] = node;
             }}
-            className={`px-3 py-2 rounded transition-colors ${activeTab?.id === t.id ? 'bg-gray-200 text-black' : 'bg-gray-700 hover:bg-gray-600'}`}
+            className={`min-h-10 flex-1 px-3 py-2 rounded-lg font-semibold transition-colors ${activeTab?.id === t.id ? 'bg-sky-300 text-slate-950' : 'bg-gray-700 hover:bg-gray-600'}`}
             onClick={() => setTab(t.id)}
             onKeyDown={(event) => {
               if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
@@ -120,13 +122,19 @@ const Converter = () => {
       {activeTab ? (
         <>
           <p className="mb-3 text-sm text-gray-300">{activeTab.description}</p>
-          {activeTab.component}
         </>
       ) : (
         <div className="rounded border border-gray-600 bg-gray-800 p-3 text-sm text-gray-300">
           No converter tool matched your search.
+          <button type="button" onClick={() => setSearch('')} className="block rounded-lg p-2 font-semibold text-sky-200 hover:bg-white/10">Show all tools</button>
         </div>
       )}
+      {tabs.map(tool => (
+        <div key={tool.id} role="tabpanel" id={`converter-panel-${tool.id}`}
+          aria-labelledby={`converter-tab-${tool.id}`} hidden={tool !== activeTab}>
+          {tool.component}
+        </div>
+      ))}
       <style jsx>{`
         .converter-container {
           container-type: inline-size;

@@ -251,6 +251,7 @@ export default function WeatherWidget() {
   );
   const hydrated = useRef(false);
   const initialCityRef = useRef<string | null>(FALLBACK_SNAPSHOT.cityLabel);
+  const queryVersion = useRef(0);
   const prevAllowNetwork = useRef(allowNetwork);
   const prevOffline = useRef(offline);
   const abortRef = useRef<AbortController | null>(null);
@@ -282,16 +283,18 @@ export default function WeatherWidget() {
       }
     } catch {}
 
+    let hasPin = false;
     try {
       const storedPinned = safeLocalStorage.getItem(STORAGE_KEYS.pinned);
       if (storedPinned) {
+        hasPin = true;
         setPinnedCity(storedPinned);
         initialCityRef.current = storedPinned;
         setCityQuery(storedPinned);
       }
     } catch {}
 
-    if (initialCityRef.current === FALLBACK_SNAPSHOT.cityLabel) {
+    if (!hasPin) {
       try {
         const lastCity = safeLocalStorage.getItem(STORAGE_KEYS.last);
         if (lastCity) {
@@ -324,6 +327,7 @@ export default function WeatherWidget() {
 
   const fetchCity = useCallback(
     async (cityName: string, options: FetchOptions = {}) => {
+      const version = queryVersion.current;
       const trimmed = cityName.trim();
       if (!trimmed) return;
 
@@ -413,7 +417,7 @@ export default function WeatherWidget() {
           });
         }
 
-        if (options.persistQuery !== false) {
+        if (options.persistQuery !== false && queryVersion.current === version) {
           setCityQuery(label);
         }
 
@@ -557,7 +561,7 @@ export default function WeatherWidget() {
   };
 
   const refresh = () => {
-    fetchCity(snapshot.cityLabel, { forceRefresh: true });
+    fetchCity(snapshot.cityLabel, { forceRefresh: true, persistQuery: false });
   };
 
   const unitSymbol = unit === 'metric' ? 'C' : 'F';
@@ -604,7 +608,7 @@ export default function WeatherWidget() {
               autoComplete="off"
               aria-label="Search city"
               value={cityQuery}
-              onChange={(event) => setCityQuery(event.target.value)}
+              onChange={(event) => { queryVersion.current++; setCityQuery(event.target.value); }}
               placeholder="Search city"
             />
           <datalist id="weather-widget-saved">
@@ -628,7 +632,7 @@ export default function WeatherWidget() {
           </select>
         </div>
         <div className="weather-widget__actions">
-          <button type="submit" disabled={status === 'loading'}>
+          <button type="submit" disabled={status === 'loading' || !cityQuery.trim()}>
             Update
           </button>
           <button

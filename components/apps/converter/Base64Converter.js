@@ -31,12 +31,12 @@ const Base64Converter = () => {
   };
 
   return (
-    <div className="bg-gray-700 text-white p-4 rounded flex flex-col gap-2">
-      <h2 className="text-xl mb-2">Base64 Converter</h2>
+    <div className="rounded-xl border border-slate-700 bg-slate-900 text-white p-3 flex flex-col gap-2">
+      <h2 className="text-lg font-semibold text-sky-200">Base64 Converter</h2>
       <label className="flex flex-col">
         Text
         <textarea
-          className="bg-white text-black p-1 rounded"
+          className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
           aria-label="Text"
           value={text}
           onChange={handleTextChange}
@@ -46,7 +46,7 @@ const Base64Converter = () => {
       <label className="flex flex-col">
         Base64
         <textarea
-          className="bg-white text-black p-1 rounded"
+          className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2 text-slate-100"
           aria-label="Base64"
           value={base64}
           onChange={handleBase64Change}

@@ -258,7 +258,9 @@ function evalRPN(rpn, vars = {}) {
   return stack[0];
 }
 
-function evaluate(expression, vars = {}) {
+// Saving a variable or validating a formula must preserve Ans. Keep the
+// value independent of the current display base, including hexadecimal.
+function evaluateValue(expression, vars = {}) {
   let scope = { ...vars };
   if (typeof window !== 'undefined') {
     try {
@@ -272,6 +274,11 @@ function evaluate(expression, vars = {}) {
   if (programmerMode && !Number.isSafeInteger(Number(result))) {
     invalid('Programmer mode requires a safe integer result');
   }
+  return result;
+}
+
+function evaluate(expression, vars = {}) {
+  const result = evaluateValue(expression, vars);
   lastResult = result;
   return formatBase(result);
 }
@@ -310,6 +317,7 @@ module.exports = {
   tokenize,
   toRPN,
   evalRPN,
+  evaluateValue,
   evaluate,
   setPreciseMode,
   setProgrammerMode,
