@@ -1,0 +1,71 @@
+.preview {
+  width: 100%;
+  height: clamp(125px, 18cqw, 185px);
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--field);
+}
+
+.properties div, .runs li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 9px 0;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+}
+
+.properties dt { color: var(--muted); }
+.properties dd { margin: 0 0 0 auto; }
+.runs { list-style: none; margin: 0; padding: 0; }
+.download:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.summary { font-size: .94em; font-variant-numeric: tabular-nums; }
+.records.records :is(th, td) { padding-block: 4px; }
+.records td:nth-child(2) { font-family: ui-monospace, Consolas, monospace; }
+
+.bits {
+  display: grid;
+  grid-template-columns: 1.1fr repeat(3, 1fr);
+  text-align: center;
+  font-size: .93em;
+  align-items: center;
+  gap: 4px;
+}
+.bits > strong { text-align: left; }
+.bits > span { color: var(--muted); }
+.bits > label {
+  min-height: 44px;
+  place-items: center;
+  align-content: center;
+  border-radius: 8px;
+  background: var(--field);
+  cursor: pointer;
+}
+.bits > label:has(:checked) { background: rgb(112 230 251 / 15%); }
+.bits > label:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+
+@container (max-width: 560px) {
+  .records, .records tbody, .records tr { display: block; }
+  .records thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .records tr { border-top: 1px solid var(--line); padding: 8px 0; }
+  .records.records td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: right;
+    border: 0;
+    padding: 2px;
+  }
+  .records td::before {
+    content: attr(data-column);
+    color: var(--muted);
+    font-family: var(--shell-font, system-ui);
+    flex: none;
+  }
+}
+
+@container (max-width: 360px) {
+  .bits { font-size: .83em; }
+}

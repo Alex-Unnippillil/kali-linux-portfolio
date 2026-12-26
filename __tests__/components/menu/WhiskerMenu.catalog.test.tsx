@@ -3,6 +3,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import apps from '../../../apps.config';
 import WhiskerMenu from '../../../components/menu/WhiskerMenu';
 import { categoriesFor, indexLauncher } from '../../../components/menu/launcherCatalog';
+import { copyToClipboard } from '../../../utils/clipboard';
+
+jest.mock('../../../utils/clipboard', () => ({ copyToClipboard: jest.fn() }));
 
 const open = () => fireEvent.click(screen.getByRole('button', { name: 'Applications menu' }));
 const options = () => within(screen.getByTestId('whisker-menu-app-list'));
@@ -119,4 +122,33 @@ it('supports keyboard traversal through categories, results and actions', () => 
   expect(category('Favorites')).toHaveFocus();
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   expect(screen.getByRole('button', { name: 'Applications menu' })).toHaveFocus();
+});
+
+it.each([true, false])('shares just the canonical app ID and supports manual copying (clipboard %s)', async success => {
+  const copy = jest.mocked(copyToClipboard);
+  copy.mockResolvedValueOnce(success);
+  const previous = location.href;
+  history.replaceState({}, '', '/portfolio/?private=test#fragment');
+  try {
+    render(<WhiskerMenu />);
+    open();
+    fireEvent.change(input(), { target: { value: 'mimikatz/offline' } });
+    const row = options().getByRole('button', { name: 'Mimikatz Offline' });
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy app link' }));
+    const url = location.origin + '/portfolio/?app=mimikatz%2Foffline';
+    expect(copy).toHaveBeenCalledWith(url);
+    if (success) {
+      expect(await screen.findByRole('button', { name: 'App link copied' })).toBeVisible();
+    } else {
+      const field = await screen.findByRole('textbox', { name: 'App link' });
+      expect(field).toHaveValue(url);
+      field.focus();
+      expect((field as HTMLInputElement).selectionEnd).toBe(url.length);
+    }
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(row).toHaveFocus();
+  } finally {
+    history.replaceState({}, '', previous);
+  }
 });

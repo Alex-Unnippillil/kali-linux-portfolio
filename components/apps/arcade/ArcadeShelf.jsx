@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import Image from 'next/image';
-import { appCollections, coverFor, filterGames, genres, topicFor } from './catalog';
+import { appCollections, coverFor, filterGames, genres, isToolkit, topicFor } from './catalog';
 import styles from './arcade.module.css';
 
 const folders = {
@@ -47,7 +47,7 @@ function FolderCover({ id, icon, apps }) {
   return (
     <span aria-hidden="true" className={styles.art} data-topic={topic ? String(topic).padStart(2, '0') : undefined}>
       <Image
-        src={topic ? `/themes/Kali/desktop/${topic}.svg` : source || normalizeIcon(icon)}
+        src={isToolkit(id) ? `/themes/Kali/tools/${id}.svg` : topic ? `/themes/Kali/desktop/${topic}.svg` : source || normalizeIcon(icon)}
         width={544}
         height={320}
         alt=""
@@ -69,6 +69,7 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
   const [genre, setGenre] = useState('All');
   const results = filterGames(games, genre, query, collection);
   const folder = folders[folderId];
+  const hasTools = results.some(item => isToolkit(item.id));
   const shortcut = folder?.shortcut && games.find(item => item.id === folder.shortcut);
   const filtering = genre !== 'All' || query.length > 0;
   const input = useRef(null);
@@ -107,7 +108,7 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
             <h2>{title}</h2>
             <div className={styles.details}>
               <span role="status">{results.length} {results.length === 1 ? noun.slice(0, -1) : noun}</span>
-              {folder?.note && <span>{folder.note}</span>}
+              {folder?.note && <span>{hasTools ? (genre === 'Tools' ? 'Local tools' : 'Tools and simulations') : folder.note}</span>}
             </div>
           </div>
         </div>

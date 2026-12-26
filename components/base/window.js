@@ -4,6 +4,8 @@ import React, { Component, useCallback, useEffect, useRef, useState } from 'reac
 import Draggable from 'react-draggable';
 import { isCompactWindowViewport, compactWindowBounds } from '../../utils/compactWindow';
 import Settings from '../apps/settings';
+import { getAppGuide } from '../../data/appGuides';
+import QuickGuide from './QuickGuide';
 import ErrorBoundary from '../core/ErrorBoundary';
 import { logPageView } from '../../utils/analytics';
 import { SnapOverlayContext } from '../desktop/SnapOverlay';
@@ -142,6 +144,7 @@ export class Window extends Component {
     constructor(props) {
         super(props);
         this.id = null;
+        this.guideTrigger = React.createRef();
         const { width: viewportWidth, height: viewportHeight, left: viewportLeft, top: viewportTop } = getViewportMetrics();
         const isPortrait = viewportHeight > viewportWidth;
         const initialTopInset = typeof window !== 'undefined'
@@ -162,6 +165,7 @@ export class Window extends Component {
 
         this.state = {
             cursorType: "cursor-default",
+            guideOpen: false,
             width: Math.max(requestedWidth, minWidth),
             height: Math.max(requestedHeight, minHeight),
             closed: false,
@@ -246,6 +250,10 @@ export class Window extends Component {
     }
 
     componentDidUpdate(prevProps) {
+        if (this.state.guideOpen && (this.props.inactive || this.props.minimized ||
+            (prevProps.isFocused && !this.props.isFocused))) {
+            this.dismissGuide();
+        }
         if (!prevProps.isFocused && this.props.isFocused) {
             this.focusWindow();
         }
@@ -1996,10 +2004,26 @@ export class Window extends Component {
         });
     }
 
+    dismissGuide = () => {
+        this.setState({ guideOpen: false });
+    }
+
+    closeGuide = () => {
+        this.setState({ guideOpen: false }, () => {
+            if (this.props.inactive || this.props.minimized) return;
+            this.guideTrigger.current?.focus({ preventScroll: true });
+        });
+    }
+
+    toggleGuide = () => {
+        if (this.state.guideOpen) this.closeGuide();
+        else this.setState({ guideOpen: true });
+    }
+
     handleTitleBarKeyDown = (e) => {
         const target = e.target;
         if (typeof Element !== 'undefined' && target instanceof Element) {
-            if (target.closest('[data-window-controls]')) {
+            if (target.closest('[data-window-controls], [data-guide-trigger]')) {
                 return;
             }
         }
@@ -2045,6 +2069,14 @@ export class Window extends Component {
     handleKeyDown = (e) => {
         // App content owns Escape, selection, game and editor shortcuts.
         if (this.props.inactive || this.props.minimized || e.defaultPrevented || e.nativeEvent?.isComposing) return;
+        if (e.target?.closest?.('[data-guide-trigger]')) {
+            if (e.key === 'Escape' && this.state.guideOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.closeGuide();
+            }
+            return;
+        }
         const inApp = e.target?.closest?.('.windowMainScreen,input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
         if (inApp || (e.key === 'Escape' && e.target !== e.currentTarget && !e.target?.closest?.('[data-window-titlebar]'))) return;
         if (e.key === 'Escape') {
@@ -2158,6 +2190,9 @@ export class Window extends Component {
 
         const hidden = Boolean(this.props.inactive || this.props.minimized);
         const isFocused = !hidden && this.props.isFocused;
+        const guide = this.props.id && getAppGuide(this.props.id);
+        const guideOpen = Boolean(guide && !hidden && this.state.guideOpen);
+        const guideId = 'quick-guide-' + this.props.id;
         const windowState = this.props.minimized
             ? 'minimized'
             : (this.state.maximized
@@ -2172,7 +2207,7 @@ export class Window extends Component {
                     nodeRef={this.windowRef}
                     axis="both"
                     handle="[data-window-drag-handle]"
-                    cancel={`.${styles.windowControls}, [data-resize-handle]`}
+                    cancel={`.${styles.windowControls}, [data-guide-trigger], [data-resize-handle]`}
                     grid={this.props.snapEnabled ? snapGrid : [1, 1]}
                     scale={1}
                     onStart={this.handleDragStart}
@@ -2242,6 +2277,10 @@ export class Window extends Component {
                         <WindowTopBar
                             icon={this.props.icon}
                             title={this.props.title}
+                            guideTrigger={guide ? this.guideTrigger : null}
+                            onGuide={this.toggleGuide}
+                            guideOpen={guideOpen}
+                            guideId={guideId}
                             onKeyDown={this.handleTitleBarKeyDown}
                             onBlur={this.releaseGrab}
                             grabbed={this.state.grabbed}
@@ -2258,6 +2297,16 @@ export class Window extends Component {
                                 />
                             )}
                         />
+                        {guideOpen && (
+                            <QuickGuide
+                                id={guideId}
+                                title={this.props.title}
+                                guide={guide}
+                                trigger={this.guideTrigger}
+                                onClose={this.closeGuide}
+                                onDismiss={this.dismissGuide}
+                            />
+                        )}
                         <ErrorBoundary windowTitle={this.props.title || this.id}>
                             {(this.id === "settings"
                                 ? <Settings context={this.props.context} />
@@ -2265,7 +2314,7 @@ export class Window extends Component {
                                     addFolder={this.props.id === "terminal" ? this.props.addFolder : null}
                                     openApp={this.props.openApp}
                                     context={this.props.context}
-                                    windowMeta={{ windowId: this.props.id, isFocused, isMinimized: hidden }} />)}
+                                    windowMeta={{ windowId: this.props.id, isFocused: isFocused && !guideOpen, isMinimized: hidden }} />)}
                         </ErrorBoundary>
                     </div>
                 </Draggable >
@@ -2277,7 +2326,11 @@ export class Window extends Component {
 export default Window
 
 // Window's title bar
-export function WindowTopBar({ icon, title, onKeyDown, onBlur, grabbed, onPointerDown, onDoubleClick, controls }) {
+export function WindowTopBar({
+    icon, title, onKeyDown, onBlur, grabbed, onPointerDown, onDoubleClick, controls,
+    guideTrigger, onGuide, guideOpen, guideId,
+}) {
+    const appIcon = icon && <img src={icon} width="16" height="16" alt="" draggable={false} />;
     return (
         <div
             className={`${styles.windowTitlebar} bg-ub-window-title text-white select-none`}
@@ -2292,8 +2345,24 @@ export function WindowTopBar({ icon, title, onKeyDown, onBlur, grabbed, onPointe
             data-window-titlebar=""
             data-window-drag-handle=""
         >
-            <span className={styles.windowTitleBalancer} aria-hidden="true">
-                {icon && <img src={icon} width="16" height="16" alt="" draggable={false} />}
+            <span className={styles.windowTitleBalancer}>
+                {guideTrigger ? (
+                    <button
+                        type="button"
+                        ref={guideTrigger}
+                        className={styles.guideTrigger}
+                        data-guide-trigger=""
+                        title={`Quick guide for ${title}`}
+                        aria-label={`Quick guide for ${title}`}
+                        aria-expanded={guideOpen}
+                        aria-controls={guideOpen ? guideId : undefined}
+                        onClick={onGuide}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                        {appIcon}
+                        <span aria-hidden="true">?</span>
+                    </button>
+                ) : appIcon}
             </span>
             <div className={`${styles.windowTitle} text-sm font-bold`} title={title}>
                 {title}

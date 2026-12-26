@@ -1,3 +1,4 @@
+import { toolkit } from '../../data/toolkit';
 import { expect, test } from '@playwright/test';
 import { desktopLabs } from '../../data/desktopLabs';
 import { DEFAULT_DESKTOP_FOLDERS } from '../../data/desktopFolders';
@@ -38,6 +39,7 @@ for (const folder of DEFAULT_DESKTOP_FOLDERS) {
     )).toBe(folder.items.length);
     const games = folder.id === 'desktop-folder-games';
     const expected = folder.items.map(id => {
+      if (toolkit.some(tool => tool.id === id)) return '/themes/Kali/tools/' + id + '.svg';
       const lab = desktopLabs.find(tool => tool.id === id);
       if (lab) return '/themes/Kali/desktop/' + lab.topic + '.svg';
       return games ? '/games/arcade/' + id + '.webp' : '/apps/collection/' + id.replace('/', '-') + '.webp';

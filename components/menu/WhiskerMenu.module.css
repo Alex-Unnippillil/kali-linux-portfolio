@@ -242,6 +242,25 @@
   box-shadow: 2px 3px 10px rgb(0 0 0 / 45%);
 }
 
+.manualLink {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  max-width: min(252px, 78vw);
+  color: #e1e8f4;
+}
+
+.manualLink input {
+  min-width: 0;
+  width: 100%;
+  padding: 7px;
+  border: 1px solid #609ad6;
+  border-radius: 4px;
+  color: #fff;
+  background: #111923;
+  user-select: text;
+}
+
 .actions button {
   padding: 0 12px;
   min-height: 34px;

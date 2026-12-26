@@ -1,3 +1,4 @@
+import { toolkit } from './data/toolkit';
 import { createDynamicApp, createDisplay } from './utils/createDynamicApp';
 
 import { desktopLabs } from './data/desktopLabs';
@@ -822,19 +823,27 @@ const folderApps = DEFAULT_DESKTOP_FOLDERS.map((folder) => ({
 
 const LabApp = createDynamicApp(() => import('./components/apps/labs'), 'Lab');
 const displayLab = createDisplay(LabApp);
-const labApps = desktopLabs.map(({ id, title, topic, description }) => ({
-  id, title, description,
-  icon: `/themes/Kali/desktop/${topic}.svg`,
-  category: 'labs',
-  tags: ['defensive', 'lab', 'offline'],
-  favourite: false,
-  disabled: false,
-  desktop_shortcut: false,
-  screen: (addFolder, openApp, context, windowMeta) =>
-    displayLab(addFolder, openApp, { ...context, labId: id }, windowMeta),
-  responsiveWidth: { mobile: 96, desktop: 72, preferredPixels: 868 },
-  responsiveHeight: { mobile: 92, desktop: 80, preferredPixels: 600 },
-}));
+const ToolkitApp = createDynamicApp(() => import('./components/apps/toolkit'), 'Tool');
+const displayTool = createDisplay(ToolkitApp);
+const labApps = [...desktopLabs, ...toolkit].map(entry => {
+  const { id, title, topic, description } = entry;
+  const tool = 'aliases' in entry;
+  const display = tool ? displayTool : displayLab;
+  return {
+    id, title, description,
+    icon: tool ? `/themes/Kali/tools/${id}.svg` : `/themes/Kali/desktop/${topic}.svg`,
+    aliases: tool ? [...entry.aliases] : [],
+    category: 'labs',
+    tags: ['defensive', 'lab', 'offline'],
+    favourite: false,
+    disabled: false,
+    desktop_shortcut: false,
+    screen: (addFolder, openApp, context, windowMeta) =>
+      display(addFolder, openApp, { ...context, labId: id }, windowMeta),
+    responsiveWidth: { mobile: 96, desktop: 72, preferredPixels: 868 },
+    responsiveHeight: { mobile: 92, desktop: 80, preferredPixels: 600 },
+  };
+});
 
 const apps = [
   ...folderApps,

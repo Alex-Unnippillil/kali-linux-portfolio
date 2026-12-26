@@ -1,3 +1,4 @@
+import { toolkit } from './toolkit';
 import { desktopLabs } from './desktopLabs';
 
 export const DEFAULT_DESKTOP_FOLDERS = [
@@ -75,6 +76,7 @@ export const DEFAULT_DESKTOP_FOLDERS = [
       'nmap-nse',
       'security-tools',
       ...desktopLabs.map(({ id }) => id),
+      ...toolkit.map(({ id }) => id),
       'ghidra',
       'radare2',
       'autopsy',

@@ -1,3 +1,4 @@
+import { toolkit } from '../data/toolkit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -118,6 +119,14 @@ for (const group of DEFAULT_DESKTOP_FOLDERS.filter(item => item.id !== 'desktop-
     for (const [category, ids] of Object.entries(catalog)) {
       fireEvent.click(screen.getByRole('button', { name: category }));
       for (const id of ids) {
+        if (toolkit.some(tool => tool.id === id)) {
+          const icon = '/themes/Kali/tools/' + id + '.svg';
+          expect(category).toBe('Tools');
+          expect(coverFor(id)).toBeNull();
+          expect(screen.getByTitle(id).querySelector('img')).toHaveAttribute('src', icon);
+          expect(fs.existsSync(path.join('public', icon))).toBe(true);
+          continue;
+        }
         const lab = desktopLabs.find(topic => topic.id === id);
         if (lab) {
           const icon = '/themes/Kali/desktop/' + lab.topic + '.svg';
@@ -138,3 +147,22 @@ for (const group of DEFAULT_DESKTOP_FOLDERS.filter(item => item.id !== 'desktop-
     expect(open).toHaveBeenCalledWith(group.items[0]);
   });
 }
+
+it('finds a tool by alias or instructions within the selected folder filter', () => {
+  const collection = appCollections['desktop-folder-security'];
+  const items = toolkit.map(({ id, title }) => ({ id, title }));
+  for (const query of ['sha256sum', 'reference digest']) {
+    expect(filterGames(items, 'Tools', query, collection).map(item => item.id)).toEqual(['file-integrity']);
+    expect(filterGames(items, 'Practice', query, collection)).toEqual([]);
+  }
+});
+
+it('distinguishes local tools from the security practice activities', () => {
+  render(<ArcadeShelf games={[...desktopLabs, ...toolkit]} title="Security Simulations" folderId="desktop-folder-security" open={jest.fn()} />);
+  expect(screen.getByText('Tools and simulations')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+  expect(screen.getByText('Local tools')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('16 apps');
+  fireEvent.click(screen.getByRole('button', { name: 'Practice' }));
+  expect(screen.getByText('Simulation only')).toBeVisible();
+});

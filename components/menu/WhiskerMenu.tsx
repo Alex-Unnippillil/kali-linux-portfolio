@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { copyToClipboard } from '../../utils/clipboard';
 import { flushSync } from 'react-dom';
 import apps from '../../apps.config';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -130,7 +131,7 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
   const [recent] = useState(readRecentAppIds);
   const [favorites, setFavorites] = useState(readFavorites);
   const [current, setCurrent] = useState(0);
-  const [actions, setActions] = useState<{ app: LauncherEntry; top: number } | null>(null);
+  const [actions, setActions] = useState<{ app: LauncherEntry; top: number; copied?: boolean; manual?: string } | null>(null);
   const actionPanel = useRef<HTMLDivElement>(null);
 
   // Opening creates a fresh snapshot, including folders added at runtime.
@@ -244,6 +245,18 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
     if (!row || !container) return;
     const top = row.getBoundingClientRect().bottom - container.getBoundingClientRect().top;
     setActions({ app, top });
+  };
+
+  const copyLink = async () => {
+    if (!actions) return;
+    // Preserve any deployment prefix, but never share query parameters or fragments.
+    const url = new URL(window.location.origin);
+    url.pathname = window.location.pathname;
+    url.searchParams.set('app', actions.app.id);
+    const copied = await copyToClipboard(url.href);
+    setActions(current => current === actions
+      ? { ...current, copied, manual: copied ? undefined : url.href }
+      : current);
   };
 
   const closeActions = () => {
@@ -428,6 +441,7 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
             role="group" aria-label={`Actions for ${actions.app.title}`}
             onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setActions(null); }}
             onKeyDown={event => {
+              if (event.target instanceof HTMLInputElement) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
               const next = nextIndex(event.key, buttons.indexOf(event.target as HTMLButtonElement), buttons.length);
               if (next !== null) {
@@ -454,6 +468,17 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
               window.dispatchEvent(new CustomEvent('taskbar-command', { detail }));
               close();
             }}>{actions.app.favourite ? 'Unpin from panel' : 'Pin to panel'}</button>
+            {!actions.app.id.startsWith('new-folder-') && (
+              <button type="button" onClick={copyLink} aria-live="polite">
+                {actions.copied ? 'App link copied' : 'Copy app link'}
+              </button>
+            )}
+            {actions.manual && (
+              <label className={styles.manualLink}>
+                Select and copy this link
+                <input aria-label="App link" readOnly value={actions.manual} onFocus={event => event.currentTarget.select()} />
+              </label>
+            )}
           </div>
         )}
       </div>

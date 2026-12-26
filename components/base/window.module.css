@@ -1,4 +1,5 @@
 .windowFrame {
+  --window-titlebar-height: 30px;
   position: relative;
   pointer-events: auto;
   border: 1px solid #15171d;
@@ -117,7 +118,7 @@
   align-items: center;
   padding: 0 5px;
   flex: none;
-  height: 30px;
+  height: var(--window-titlebar-height);
   gap: 4px;
   background: var(--shell-surface);
   font-family: var(--shell-font);
@@ -144,6 +145,41 @@
   min-width: 0;
   height: 100%;
   pointer-events: none;
+}
+
+.guideTrigger {
+  height: 100%;
+  min-width: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding-inline: 0 4px;
+  border-radius: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #c1d3e9;
+}
+
+.guideTrigger span {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 700 11px/1 var(--shell-font);
+}
+
+.guideTrigger:hover,
+.guideTrigger[aria-expanded='true'] {
+  background: #ffffff1c;
+  color: white;
+}
+
+.guideTrigger:focus-visible {
+  outline: 2px solid #8dc5ff;
+  outline-offset: -2px;
 }
 
 .windowTitle {
@@ -213,7 +249,8 @@
 .windowControlButtonClose:active { background: #195cb5; }
 
 @media (pointer: coarse) {
-  .windowTitlebar { height: 40px; }
+  .windowFrame { --window-titlebar-height: 40px; }
+  .guideTrigger { min-width: 44px; }
   .windowControlButton { width: 34px; height: 34px; }
 }
 
@@ -381,6 +418,10 @@
 }
 
 /* A compact window is the same app and chrome, not a second mobile interface. */
-.windowFrameCompact { border-radius: 0; transition: opacity var(--motion-fast) ease; }
-.windowFrameCompact .windowTitlebar { min-height: 44px; height: 44px; cursor: default; }
+.windowFrameCompact {
+  --window-titlebar-height: 44px;
+  border-radius: 0;
+  transition: opacity var(--motion-fast) ease;
+}
+.windowFrameCompact .windowTitlebar { min-height: 44px; cursor: default; }
 .windowFrameCompact .windowControlButton { min-width: 44px; min-height: 44px; }

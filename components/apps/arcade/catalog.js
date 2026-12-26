@@ -1,5 +1,9 @@
+import { getAppGuide } from '../../../data/appGuides';
+import { toolkit } from '../../../data/toolkit';
 import { desktopLabs } from '../../../data/desktopLabs';
 
+const toolIds = new Set(toolkit.map(tool => tool.id));
+export const isToolkit = id => toolIds.has(id);
 const topics = new Map(desktopLabs.map(({ id, topic }) => [id, topic]));
 export const topicFor = id => topics.get(id);
 
@@ -34,6 +38,7 @@ export const appCollections = {
   },
   'desktop-folder-security': {
     Practice: [...topics.keys()],
+    Tools: [...toolIds],
     Network: ['wireshark', 'dsniff', 'ettercap', 'ble-sensor', 'kismet', 'reaver', 'nmap-nse', 'ssh', 'http'],
     Labs: ['metasploit', 'msf-post', 'hydra', 'john', 'hashcat', 'beef', 'mimikatz', 'mimikatz/offline', 'html-rewriter'],
     Reports: ['nessus', 'nikto', 'openvas', 'recon-ng', 'security-tools'],
@@ -49,17 +54,27 @@ const byId = new Map(Object.entries(categories).flatMap(([genre, ids]) =>
 ));
 
 export function coverFor(id) {
-  if (topics.has(id)) return null;
+  if (topics.has(id) || isToolkit(id)) return null;
   if (byId.has(id)) return '/games/arcade/' + id + '.webp';
   if (appIds.has(id)) return '/apps/collection/' + id.replace('/', '-') + '.webp';
   return null;
 }
 
+const aliases = new Map(toolkit.map(tool => [tool.id, tool.aliases]));
 const normalize = value => value.toLowerCase().replace(/[\s_/-]+/g, '');
 export function filterGames(items, genre, query, collection = categories) {
   const search = normalize(query);
-  return items.filter(({ id, title }) =>
-    (genre === 'All' || collection[genre]?.includes(id)) &&
-    (normalize(title || id).includes(search) || normalize(id).includes(search)),
+  const visible = items.filter(({ id }) => genre === 'All' || collection[genre]?.includes(id));
+  if (!search) return visible;
+  const direct = visible.filter(({ id, title }) =>
+    normalize(title || id).includes(search) || normalize(id).includes(search) ||
+    aliases.get(id)?.some(alias => normalize(alias).includes(search)),
   );
+  if (direct.length || search.length < 3) return direct;
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  return visible.filter(({ id }) => {
+    const guide = getAppGuide(id);
+    const text = guide ? (guide.start + ' ' + guide.tip).toLowerCase() : '';
+    return terms.every(term => text.includes(term));
+  });
 }
