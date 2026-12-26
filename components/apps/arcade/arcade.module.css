@@ -106,7 +106,7 @@
 }
 .cover { width: 100%; height: 100%; object-fit: cover; }
 .icon { width: 40%; height: auto; }
-.play {
+.launch, .play {
   position: absolute;
   bottom: 7px;
   right: 7px;
@@ -135,7 +135,12 @@
   overflow-wrap: anywhere;
 }
 .game:is(:hover, :focus-visible) { background: #20384a; border-color: var(--accent); }
-.game:is(:hover, :focus-visible) .play { opacity: 1; }
+.launch::before {
+  content: "↗";
+  font: bold 20px/1 system-ui, sans-serif;
+  color: #daf6ff;
+}
+.game:is(:hover, :focus-visible) :is(.play, .launch) { opacity: 1; }
 .empty {
   display: grid;
   justify-items: center;
@@ -144,7 +149,7 @@
   min-height: 100%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cover, .play, .game { transition: transform .2s ease-out, opacity .15s, background-color .15s; }
+  .cover, .play, .launch, .game { transition: transform .2s ease-out, opacity .15s, background-color .15s; }
   .game:is(:hover, :focus-visible) .cover { transform: scale(1.055); }
   .game:active { transform: scale(.975); }
 }
@@ -190,4 +195,23 @@
   .pane { padding: 24px; }
   .header { padding-block: 16px; }
   .name { padding: 12px 18px; }
+}
+
+.shelf[data-folder="desktop-folder-workspace"] { --accent: #7fcbff; }
+.shelf[data-folder="desktop-folder-utilities"] { --accent: #98ebca; }
+.shelf[data-folder="desktop-folder-security"] { --accent: #c2b2ff; }
+.filter { flex-wrap: wrap; }
+@container arcade (width < 810px) {
+  .shelf:not([data-folder="desktop-folder-games"]) .filter { width: 100%; order: 3; }
+  .shelf:not([data-folder="desktop-folder-games"]) .header { padding: 10px 12px; }
+  .shelf:not([data-folder="desktop-folder-games"]) .search { min-width: 105px; flex: 1; max-width: 230px; }
+}
+@container arcade (width < 480px) {
+  .filter button { padding: 9px 4px; font-size: 13px; }
+}
+@container arcade (width < 355px) {
+  .filter { gap: 1px; }
+  .filter button { padding-inline: 2px; font-size: 12px; }
+  .header h2 { font-size: 15px; }
+  .header h2 svg { display: none; }
 }

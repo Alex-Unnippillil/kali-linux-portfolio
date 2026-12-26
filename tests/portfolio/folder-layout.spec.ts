@@ -35,6 +35,35 @@ for (const folder of DEFAULT_DESKTOP_FOLDERS) {
     await expect.poll(() => shortcuts.locator('img').evaluateAll(images =>
       images.filter(image => image instanceof HTMLImageElement && image.naturalWidth > 0).length,
     )).toBe(folder.items.length);
+    const games = folder.id === 'desktop-folder-games';
+    const expected = folder.items.map(id => games
+      ? '/games/arcade/' + id + '.webp'
+      : '/apps/collection/' + id.replace('/', '-') + '.webp');
+    await expect.poll(() => shortcuts.locator('img').evaluateAll(images => images.map(image =>
+      image instanceof HTMLImageElement && image.naturalWidth === 544 && image.naturalHeight === 320
+        ? new URL(image.currentSrc).pathname : null,
+    ))).toEqual(expect.arrayContaining(expected));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const search = frame.getByRole('searchbox');
+    const categories = frame.getByRole('group', { name: /categories/ }).getByRole('button');
+    const titles = (await shortcuts.allTextContents()).sort();
+    const filtered: string[] = [];
+    for (const category of (await categories.all()).slice(1)) {
+      await expect(category).toBeInViewport({ ratio: 0.99 });
+      await category.click();
+      await expect(category).toHaveAttribute('aria-pressed', 'true');
+      filtered.push(...await shortcuts.allTextContents());
+    }
+    expect(filtered.sort()).toEqual(titles);
+    await search.fill('no-such-shortcut');
+    await expect(shortcuts).toHaveCount(0);
+    await search.press('Escape');
+    await expect(shortcuts).toHaveCount(folder.items.length);
+    await search.fill(titles[0]);
+    await search.press('ArrowDown');
+    await expect(shortcuts.first()).toBeFocused();
+    await expect(shortcuts.first()).toHaveText(titles[0]);
     expect(errors).toEqual([]);
   });
 }

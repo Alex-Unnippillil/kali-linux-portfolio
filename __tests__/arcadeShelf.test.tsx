@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ArcadeShelf from '../components/apps/arcade/ArcadeShelf';
-import { coverFor, filterGames, genres } from '../components/apps/arcade/catalog';
+import { appCollections, coverFor, filterGames, genres } from '../components/apps/arcade/catalog';
 import { DEFAULT_DESKTOP_FOLDERS } from '../data/desktopFolders';
 
 it('has a local cover and category for every game in the desktop folder', () => {
@@ -30,3 +30,26 @@ it('keeps custom shortcuts and shortcuts with failed art playable', () => {
   fireEvent.click(screen.getByTitle('New App'));
   expect(open).toHaveBeenCalledWith('new-app');
 });
+
+for (const group of DEFAULT_DESKTOP_FOLDERS.filter(item => item.id !== 'desktop-folder-games')) {
+  it(group.title + ' has one category and original cover per built-in shortcut', () => {
+    const catalog = appCollections[group.id as keyof typeof appCollections];
+    expect(Object.values(catalog).flat().sort()).toEqual([...group.items].sort());
+    const items = group.items.map(id => ({ id, title: id }));
+    const open = jest.fn();
+    render(<ArcadeShelf games={items} title={group.title} folderId={group.id} open={open} />);
+    const search = screen.getByRole('searchbox');
+    for (const [category, ids] of Object.entries(catalog)) {
+      fireEvent.click(screen.getByRole('button', { name: category }));
+      for (const id of ids) {
+        const cover = '/apps/collection/' + id.replace('/', '-') + '.webp';
+        expect(screen.getByTitle(id).querySelector('img')?.src).toBe(new URL(cover, location.href).href);
+        expect(fs.readFileSync(path.join('public', cover)).toString('ascii', 8, 12)).toBe('WEBP');
+      }
+    }
+    fireEvent.keyDown(search, { key: 'Escape' });
+    fireEvent.change(search, { target: { value: group.items[0] } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(open).toHaveBeenCalledWith(group.items[0]);
+  });
+}
