@@ -1,5 +1,33 @@
 # Performance report
 
+## Arcade measurements
+
+[Games Arcade review](arcade-review.md) covers 35 games. The comparisons below are targeted samples on Windows in local Playwright Chromium. Each comparison used the same instrumentation for both versions. Counts describe work scheduled in a specific scene. The results do not quantify CPU usage, battery life, frame rate or load time for users.
+
+| Scenario | Before | After | What changed |
+| --- | ---: | ---: | --- |
+| Pacman preview, three seconds idle | 181 canvas clears, 24,254 strokes, 22,625 fills | 0 of each | Draw on changes and resume the loop when play starts. Cache connected wall paths. |
+| Hangman round, three seconds idle | 181 canvas clears | 0 | Redraw during a guess, animation or size change. |
+| Candy Crush idle board, three seconds | 23,616 DOM attribute mutations | 0 | Replace 256 constantly active tile effects with static faceted gems and animate interactions. |
+| Tower Defense, 120 repaints at 4/3 device scale | 120 width writes and 120 height writes | 0 of each | Compare the rounded pixel dimensions before resizing the canvas. The buffer remained 533 × 533. |
+| Tower Defense countdown, 20 simulated frames at 100 ms each | 127 clears of the visible map | 20 | Advance the existing 120 Hz physics loop, then draw once per frame. Both runs reached the active first wave. |
+| Car Racer, Firefox with a simulated 1,700 ms worker delay | Blank track for 1,735 ms from canvas observation | Track visible at the first sampled frame | Draw the road before starting the worker and handle initialization failures. |
+
+### Reproduction notes
+
+- Use a 1366 × 768 browser viewport. Instrument the game canvas methods before navigation, then count calls only for the corresponding labelled playfield. For Pacman, enable reduced motion, dismiss help, wait 1.7 seconds, reset counters, and sample for three seconds. Start and steer right to confirm the game resumes. For Hangman, press Start, wait 1.5 seconds and sample for three seconds. Guess E and check for another paint.
+- For Candy Crush, wait 1.8 seconds for the grid and watch attributes in the subtree of the Kali Crush grid with a MutationObserver. Sample to the next animation frame at three seconds. The recorded intervals were 3,007 ms and 3,002 ms. The puzzle comparisons were local development checks. A second run of the production build also recorded zero idle clears for Pacman and Hangman and zero idle tile mutations for Candy Crush. All three games remained interactive.
+- For Tower Defense use a 400 × 400 CSS pixel field and instrument the canvas dimension setters while moving the cursor. At device scales 1 and 2 both versions produced zero extra writes. The regression concerns fractional scaling. For the slow frame test, deliver requestAnimationFrame callbacks in 100 ms increments after starting the wave. Count clearRect calls on the visible map over the next 20 frames after warm-up. The [browser regression](../tests/tower-defense.spec.ts) checks the paint count and wave transition. For Car Racer the worker delay was deliberately injected. This result describes when the preview appears, independent of when the worker is ready.
+- Test simulated rates separately from display hardware. Automated movement checks cover selected fixed steps. Physical 60, 120, 144 and 240 Hz monitors, sustained GPU workloads and touch latency were outside the lab measurements.
+
+### Release costs
+
+The 35 cover files total 564,510 bytes (about 551 KiB). Ten transparent bird and frog frames add 47,628 bytes. The 3D scenes were rendered ahead of time. The launcher displays local WebPs and does not construct 35 WebGL scenes. Totals are file sizes, not network transfers.
+
+Next reported 271 kB first load for the server home page and 270 kB for the static build. Its pages summary reported 314 kB shared across pages. The production service worker leaves the optional 2.88 MB Monaco editor chunk outside its precache limit. Both worker policies passed offline and recovery checks. The site does not guarantee a first-ever offline load of the optional editor. The verification script has no configured bundle budget or Lighthouse audit. No pass is claimed for either.
+
+## Earlier desktop performance work
+
 ## How to interpret these measurements
 
 The baseline is b41125f. Measurements were taken locally on Windows with Node 24.18.0 and Playwright Chromium. These are development and release checks of particular code paths. They do not establish real-user load times, CPU percentages, battery savings or physical-device frame rates. Workload, cache and machine load matter. Repeat both sides under the same conditions before setting budgets.

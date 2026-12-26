@@ -1,14 +1,36 @@
 # Desktop QA progress
 
+## Arcade checkpoint
+
+Start with the [game results](arcade-review.md) and [measurement notes](performance-report.md). All 35 games now have new artwork, gameplay or control refinements and interaction checks. The [inventory](application-audit.md) retains 101 targets in total. The previous code checkpoint below remains as a record of the wider desktop work.
+
+Production, static export and public checks used the final gameplay revision [fc2664d](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/fc2664d). GitHub caught a separate visibility race while opening the screen recorder. [8bed98c](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/8bed98c) renders the initial controls immediately and announces denied permission. All six [CI jobs for the recorder change](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51865989021) passed. The [puzzle dialog fix](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/ec5b79c) and [cover regression](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/6345f76) changed the tests only. All six [CI jobs for the updated tests](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51867147821) passed. Checks used Node 24.18.0, Yarn 4.9.2 and Next.js 15.5.31. Browser suites overlap and should be read separately.
+
+| Surface | Passed | Evidence |
+| --- | ---: | --- |
+| Local release check | 1,558 Jest cases in 337 suites | Immutable install, deduplication, lint on 135 changed files, repository type check, production build and four route checks passed. The existing skips cover 132 tests and one suite. |
+| Production server | 367 Chromium cases | Full Playwright suite including each desktop target’s interaction and window lifecycle. |
+| Static export | 444 Playwright cases, plus 3 cover checks | 148 each in Chromium, Firefox and WebKit. A separate regression in all three browsers matches each decoded image to the registered title and checks maximized layouts at 1366, 1920, 2560 and 3840 pixels. Includes all 35 game workflows, all 35 window lifecycles, the launcher and dedicated game tests. |
+| Direct launch smoke | 441 on Next.js, 441 on static export | 147 paths in each browser. Service worker enabled and blocked scenarios passed for both builds. |
+| Launcher on the static export | 105 Chromium launches | Each of 35 tiles activated by click, Enter and emulated tap. Launch, active window, content, error and close-control checks. |
+| Accessibility | 12 Pa11y scenarios | No reported issues on the configured desktop and catalog checks. Existing rule exclusions apply. This does not establish WCAG compliance for all games. |
+| Live site | 53 Chromium cases | Every game had a desktop workflow. A separate public walkthrough found 101 catalog entries, loaded all 35 covers and exercised search, Lane Runner, 2048 and a mobile Chess launch. It observed 184 successful first-party paths with no page, console or HTTP errors. |
+
+The first two static runs passed 440 of 441 cases. A third run in isolation passed all 441. Firefox reported an exception inside Spotify’s external frame. A separate inspection also saw a provider error page on the local production server after the initial load. The sandbox and the direct playlist behavior from [#10701](https://github.com/Alex-Unnippillil/kali-linux-portfolio/pull/10701) are unchanged. The reconnection tests use a simulated provider. Neither smoke results nor the fixture establish third-party player availability.
+
+The puzzle checks now wait for first-use dialogs to close and verify that input is available. All 42 portrait and landscape puzzle checks passed on their focused rerun. The full arcade suite includes these checks. The subsequent cover test brings the arcade suite to 149 cases per browser.
+
+Retain the [blocked or untested conditions for each title](arcade-review.md#remaining-scope-by-game) when extending these checks. Physical controls, sustained high-refresh sessions, extended campaigns and remote peers still need coverage. The UI checks use browser emulation. These checks required no personal account actions or database configuration changes.
+
 ## Scope and evidence
 
 The baseline is [b41125f](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/b41125f). The [application audit](application-audit.md) lists each of the 101 targets, its source, intended behavior, defects, changes, remaining checks and status, plus 107 file-backed page and API paths or patterns. The [gameplay audit](gameplay-audit.md) isolates all 35 games. The [performance report](performance-report.md) states what was measured and where comparisons remain incomplete.
 
 A green launch check establishes that an application appeared without the startup errors checked by the test. A workflow check exercises a particular interaction. Neither establishes that all secondary controls or long-running sessions work. The inventory records the scope of the checks for each entry. No entry has been promoted to VERIFIED on a load, a snapshot or a single interaction.
 
-## Latest code checkpoint
+## Earlier desktop checkpoint
 
-[6075bd1](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/6075bd1) is the last application change in this review. Its [six CI jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51851976853) passed. The local Next.js server passed all 313 Chromium cases, including 101 individual desktop workflows and 101 window lifecycles. Both the Next.js server and the separate static export passed 441 of 441 launch checks, with 147 paths in each of Chromium, Firefox and WebKit. Pa11y found no issues in the 12 configured scenarios. The Pa11y exclusions and the missing performance budgets still apply.
+[6075bd1](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/6075bd1) was the last application change in the initial desktop review. Its [six CI jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51851976853) passed. The local Next.js server passed all 313 Chromium cases, including 101 individual desktop workflows and 101 window lifecycles. Both the Next.js server and the separate static export passed 441 of 441 launch checks, with 147 paths in each of Chromium, Firefox and WebKit. Pa11y found no issues in the 12 configured scenarios. The Pa11y exclusions and the missing performance budgets still apply.
 
 The public site served the full 6075bd1 revision. Its walkthrough used the catalog, desktop, Calculator, 2048, mobile navigation, local Spotify selection and QR image reading. It recorded 155 successful first-party paths and no page, console or HTTP errors. All 12 selected Chromium cases passed, covering the ten cases listed for ddccd96 and both Hangman round tests. External message delivery, personal accounts and physical devices were outside these checks.
 

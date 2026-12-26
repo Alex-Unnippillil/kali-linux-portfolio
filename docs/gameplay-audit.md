@@ -1,5 +1,13 @@
 # Gameplay audit
 
+## Games Arcade follow-up
+
+Use the [35-game review](arcade-review.md) for the latest repairs, visual evidence, browser results and remaining checks. It supersedes the earlier game-specific rows below. The original tables retain the historical baseline and scope of earlier tests.
+
+The [launcher](../components/apps/arcade/ArcadeShelf.jsx) uses the existing [folder registry](../data/desktopFolders.js). The [catalog](../components/apps/arcade/catalog.js) supplies genres and artwork, with a fallback for any newly registered game. Match results by name or identifier and use the existing window manager to open the selected game. The [Playwright configuration](../playwright.games.config.ts) gathers every registered game, its window lifecycle, the launcher and dedicated gameplay suites.
+
+## Earlier desktop review
+
 This review covers all 35 registered games. The twenty puzzle, card and board workflows and fifteen arcade workflows were exercised in local Chromium windows. Selected games also ran on Firefox and WebKit. Automated time-step comparisons simulate display rates. They do not measure physical displays or frame throughput.
 
 Each title has a separate evidence row. NO DEFECT FOUND applies only to the stated workflow. PARTIALLY FIXED means one or more repairs landed and broader checks remain. No row carries VERIFIED based on startup alone. Desktop and portrait review means a visual check of paired Chromium thumbnails at 1366 × 768 and 390 × 844. Some first visits show the in-game help dialog. Geometry measurements and screenshots do not establish usability of every internal control.
