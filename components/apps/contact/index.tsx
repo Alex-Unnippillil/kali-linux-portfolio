@@ -228,7 +228,7 @@ const ContactApp: React.FC = () => {
   };
 
   return (
-    <div className="h-full min-w-0 overflow-auto bg-slate-950 text-white p-4">
+    <div className="relative h-full min-w-0 overflow-auto bg-slate-950 text-white p-4">
       <div className="mx-auto max-w-xl">
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-3">
         <h1 className="text-xl font-semibold">Contact</h1>

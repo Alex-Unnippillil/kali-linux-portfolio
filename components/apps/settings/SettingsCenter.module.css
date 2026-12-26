@@ -290,6 +290,7 @@
   border-radius: 50%;
 }
 .scroll {
+  position: relative;
   overflow: auto;
   flex: 1;
   min-height: 0;

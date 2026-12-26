@@ -529,7 +529,7 @@ export const SIMULATIONS = Object.fromEntries([
 ]) as Record<string, FirefoxSimulation>;
 
 export const FirefoxSimulationView: React.FC<{ simulation: FirefoxSimulation }> = ({ simulation }) => (
-  <div className="flex h-full flex-col overflow-hidden bg-gray-950 text-gray-100">
+  <div className="min-h-full break-words bg-gray-950 text-gray-100">
     <header className="border-b border-gray-800 px-6 py-5">
       <h1 className="text-2xl font-semibold text-white">{simulation.heading}</h1>
       <p className="mt-2 max-w-3xl text-sm text-gray-300">{simulation.description}</p>
@@ -543,8 +543,8 @@ export const FirefoxSimulationView: React.FC<{ simulation: FirefoxSimulation }> 
         <span aria-hidden="true" className="text-xs">↗</span>
       </a>
     </header>
-    <div className="flex-1 overflow-y-auto px-6 py-6">
-      <div className="grid gap-6 lg:grid-cols-2">
+    <div className="px-6 py-6">
+      <div className="grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
         {simulation.sections.map((section) => (
           <section key={section.title} className="rounded-lg border border-gray-800 bg-gray-900/60 p-5 shadow-inner">
             <h2 className="text-lg font-semibold text-white">{section.title}</h2>

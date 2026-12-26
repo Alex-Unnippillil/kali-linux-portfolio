@@ -296,7 +296,7 @@ export default function QuoteApp() {
   const isFav = current ? favorites.includes(keyOf(current)) : false;
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-start bg-[var(--kali-bg)] text-[var(--color-text)] p-4 overflow-auto">
+    <div className="relative h-full w-full flex flex-col items-center justify-start bg-[var(--kali-bg)] text-[var(--color-text)] p-4 overflow-auto">
       {dailyQuote && (
         <div
           className="mb-4 w-full max-w-2xl [overflow-wrap:anywhere] rounded-lg p-4 text-left shadow-lg backdrop-blur kali-panel"

@@ -83,3 +83,28 @@ for (const [appId, label] of [['x', 'Search loaded posts'], ['youtube', 'Search 
     await expect(query).toBeFocused();
   });
 }
+
+test('Firefox keeps the article and its links reachable in landscape', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const app = await open(page, 'firefox');
+  const link = app.getByRole('link', { name: /Open kali.org\/docs/i });
+  await link.scrollIntoViewIfNeeded();
+  await expect(link).toBeInViewport({ ratio: 0.99 });
+  const last = app.locator('section a').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  await app.getByRole('button', { name: 'Kali NetHunter', exact: true }).click();
+  await expect(app.getByRole('heading', { name: 'Kali NetHunter & Downloads' })).toBeInViewport();
+});
+
+for (const [id, label] of [['contact', 'Attach files'], ['settings', 'App volume'], ['quote', 'Search quotes']]) {
+  test(id + ' confines labels to the scrolling form in landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const app = await open(page, id);
+    const field = app.getByLabel(label, { exact: true }).first();
+    await expect(field).toBeVisible();
+    await field.scrollIntoViewIfNeeded();
+    await expect(field).toBeInViewport();
+    expect(await app.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+  });
+}

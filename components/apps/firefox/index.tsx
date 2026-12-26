@@ -233,9 +233,9 @@ const Firefox: React.FC = () => {
           })}
         </div>
       </nav>
-      <div className="relative flex-1 min-h-0 bg-[var(--kali-bg)]">
+      <div className="relative min-h-64 flex-1 bg-[var(--kali-bg)]">
         {!simulation && (
-          <aside className="pointer-events-auto absolute left-3 top-3 z-10 max-w-sm rounded-lg border border-[color:color-mix(in_srgb,var(--color-primary)_70%,transparent)] bg-[color-mix(in_srgb,var(--kali-bg)_94%,transparent)] p-4 text-xs text-[color:color-mix(in_srgb,var(--kali-text)_92%,var(--kali-bg))] shadow-[0_24px_60px_-24px_var(--kali-blue-glow)] backdrop-blur">
+          <aside className="pointer-events-auto absolute left-3 right-3 top-3 z-10 max-h-[calc(100%-1.5rem)] max-w-sm overflow-auto rounded-lg border border-[color:color-mix(in_srgb,var(--color-primary)_70%,transparent)] bg-[color-mix(in_srgb,var(--kali-bg)_94%,transparent)] p-4 text-xs text-[color:color-mix(in_srgb,var(--kali-text)_92%,var(--kali-bg))] shadow-[0_24px_60px_-24px_var(--kali-blue-glow)] backdrop-blur">
             <h2 className="text-sm font-semibold text-[color:var(--kali-text)]">Sandboxed live preview</h2>
             <p className="mt-2 text-[color:color-mix(in_srgb,var(--kali-text)_88%,var(--kali-bg))]">
               This window loads external sites inside a sandboxed iframe for safety. Some sites may block embedding. Use the
