@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 const suggestions = {
@@ -163,19 +164,21 @@ const NiktoApp = () => {
   };
 
   return (
-    <div className="p-4 bg-gray-900 text-white min-h-screen space-y-4">
-      <h1 className="text-2xl mb-4">Nikto Scanner</h1>
+    <div className={`${lab.lab} ${lab.forms} ${lab.page} space-y-4`}>
+      <p className={lab.caption}>Offline report preview</p>
+      <h1 className={lab.title}>Nikto Scanner</h1>
       <p className="text-sm text-yellow-300 mb-4">
         Build a nikto command without running any scans. Data and reports are
         static and for learning only.
       </p>
-      <form onSubmit={(e) => e.preventDefault()} className="grid gap-4 md:grid-cols-3">
+      <form onSubmit={(e) => e.preventDefault()} className={`${lab.panel} grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4`}>
         <div>
           <label htmlFor="nikto-host" className="block text-sm mb-1">
             Host
           </label>
           <input
             id="nikto-host"
+            aria-label="Host"
             className="w-full p-2 rounded text-black"
             value={host}
             onChange={(e) => setHost(e.target.value)}
@@ -187,6 +190,7 @@ const NiktoApp = () => {
           </label>
           <input
             id="nikto-port"
+            aria-label="Port"
             type="number"
             className="w-full p-2 rounded text-black"
             value={port}
@@ -196,6 +200,7 @@ const NiktoApp = () => {
         <div className="flex items-center mt-2">
           <input
             id="nikto-ssl"
+            aria-label="SSL"
             type="checkbox"
             className="mr-2"
             checked={ssl}
@@ -214,7 +219,7 @@ const NiktoApp = () => {
       </div>
       <div>
         <h2 className="text-lg mb-2">Findings</h2>
-        <table className="w-full text-sm">
+        <table className="w-full table-fixed text-sm">
           <thead>
             <tr className="bg-gray-700">
               <th className="p-2 text-left">Path</th>
@@ -245,7 +250,7 @@ const NiktoApp = () => {
         </table>
       </div>
       {selected && (
-        <div className="fixed top-0 right-0 w-80 h-full bg-gray-800 p-4 overflow-auto shadow-lg">
+        <div className="fixed top-0 right-0 w-80 max-w-full h-full bg-gray-800 p-4 overflow-auto shadow-lg">
           <button
             type="button"
             onClick={() => setSelected(null)}
@@ -269,7 +274,7 @@ const NiktoApp = () => {
       )}
       <div>
         <h2 className="text-lg mb-2">HTML Report Preview</h2>
-        <div className="flex space-x-2 mb-2">
+        <div className="mb-2 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={copyReport}
@@ -304,14 +309,16 @@ const NiktoApp = () => {
         {error && <p className="text-red-500 mb-2">{error}</p>}
         {entries.length > 0 && (
           <div>
-            <div className="flex space-x-2 mb-2">
+            <div className="mb-2 flex flex-wrap gap-2">
               <input
+                aria-label="Filter host"
                 placeholder="Filter host"
                 value={filterHost}
                 onChange={(e) => setFilterHost(e.target.value)}
                 className="p-1 rounded text-black flex-1"
               />
               <input
+                aria-label="Filter path"
                 placeholder="Filter path"
                 value={filterPath}
                 onChange={(e) => setFilterPath(e.target.value)}

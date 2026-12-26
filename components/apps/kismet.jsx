@@ -1,3 +1,4 @@
+import lab from './Simulation.module.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import fixturesCapture from './kismet/sampleCapture.json';
 import fixturesClients from './kismet/sampleClients.json';
@@ -95,7 +96,7 @@ const ChannelChart = ({ data }) => {
   const max = Math.max(1, ...channels.map((c) => data[c]));
   return (
     <div
-      className="flex h-40 items-end space-x-1 text-kali-muted"
+      className="flex h-40 items-end space-x-1 text-[color:var(--kali-text-muted)]"
       aria-label="Channel chart"
     >
       {channels.map((c) => (
@@ -349,17 +350,17 @@ const KismetApp = ({ onNetworkDiscovered }) => {
   );
 
   return (
-    <div className="space-y-6 p-4 text-[color:var(--kali-text)] lg:space-y-8">
+    <div className={`${lab.lab} ${lab.page} space-y-4`}>
       <div
         className="rounded-xl border border-kali-border/70 bg-[color:var(--kali-surface)] p-4 text-sm shadow-kali-panel"
         role="status"
       >
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
-            <p className="text-base font-semibold uppercase tracking-wide text-kali-accent">
+            <p className={lab.caption}>
               Lab Mode {labMode ? 'enabled' : 'off'}
             </p>
-            <p className="text-xs text-kali-muted">
+            <p className="text-xs text-[color:var(--kali-text-muted)]">
               {labMode
                 ? 'All datasets stay local. Upload captures for guided review.'
                 : 'Enable Lab Mode to explore the full simulator. Offline summary remains available.'}
@@ -386,10 +387,10 @@ const KismetApp = ({ onNetworkDiscovered }) => {
 
       {!labMode && (
         <div className="rounded-xl border border-kali-border/70 bg-[color:var(--kali-surface)] p-4 text-xs shadow-kali-panel">
-          <p className="text-sm font-semibold uppercase tracking-wide text-kali-accent">
+          <p className={lab.title}>
             Offline summary
           </p>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-[color:color-mix(in_srgb,var(--kali-text)_82%,transparent)]">
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-200">
             <li>Access points discovered: {fixtureSummary.totalNetworks}</li>
             <li>Total beacon frames observed: {fixtureSummary.totalFrames}</li>
             <li>
@@ -464,7 +465,7 @@ const KismetApp = ({ onNetworkDiscovered }) => {
               />
             </label>
 
-            <div className="text-[10px] uppercase tracking-wide text-kali-muted">
+            <div className="text-[10px] uppercase tracking-wide text-[color:var(--kali-text-muted)]">
               Dataset source: {networkSource === 'fixtures' ? 'Demo fixtures' : 'Upload'}
             </div>
           </div>
@@ -485,7 +486,7 @@ const KismetApp = ({ onNetworkDiscovered }) => {
                 <div className="overflow-hidden rounded-xl border border-kali-border/60 bg-[color:var(--kali-surface)] shadow-kali-panel">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm" aria-label="Networks">
-                      <thead className="bg-kali-dark/80 text-xs uppercase tracking-wide text-kali-muted">
+                      <thead className="bg-kali-dark/80 text-xs uppercase tracking-wide text-[color:var(--kali-text-muted)]">
                         <tr className="text-left">
                           <th className="px-4 py-3">SSID</th>
                           <th className="px-4 py-3">BSSID</th>
@@ -509,7 +510,7 @@ const KismetApp = ({ onNetworkDiscovered }) => {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-kali-border/60 bg-[color:var(--color-surface-muted)] p-4 text-xs text-kali-muted">
+                <div className="rounded-xl border border-kali-border/60 bg-[color:var(--color-surface-muted)] p-4 text-xs text-[color:var(--kali-text-muted)]">
                   No networks match the selected filters.
                 </div>
               )}
@@ -518,7 +519,7 @@ const KismetApp = ({ onNetworkDiscovered }) => {
                 <div className="overflow-hidden rounded-xl border border-kali-border/60 bg-[color:var(--kali-surface)] shadow-kali-panel">
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs" aria-label="Client devices">
-                      <thead className="bg-kali-dark/80 uppercase tracking-wide text-kali-muted">
+                      <thead className="bg-kali-dark/80 uppercase tracking-wide text-[color:var(--kali-text-muted)]">
                         <tr className="text-left">
                           <th className="px-4 py-3">MAC</th>
                           <th className="px-4 py-3">Vendor</th>
@@ -536,7 +537,7 @@ const KismetApp = ({ onNetworkDiscovered }) => {
                                   <li key={`${client.mac}-${idx}`}>
                                     {entry.ssid || '(hidden)'} – {entry.bssid}
                                     {entry.channel != null && (
-                                      <span className="text-kali-muted"> (ch {entry.channel})</span>
+                                      <span className="text-[color:var(--kali-text-muted)]"> (ch {entry.channel})</span>
                                     )}
                                   </li>
                                 ))}

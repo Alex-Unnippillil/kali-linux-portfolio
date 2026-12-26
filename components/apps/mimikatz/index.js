@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useMemo, useState } from "react";
 import SimulationBanner from "../SimulationBanner";
 import SimulationReportExport from "../SimulationReportExport";
@@ -148,7 +149,7 @@ const MimikatzApp = () => {
   };
 
   return (
-    <div className="flex h-full w-full flex-col bg-kali-surface/95 text-kali-text">
+    <div className={`${lab.lab} flex h-full w-full flex-col overflow-auto`}>
       <div className="border-b border-kali-border/60 bg-[var(--kali-panel)] px-3 pt-3">
         <SimulationBanner
           toolName="Mimikatz"
@@ -158,7 +159,7 @@ const MimikatzApp = () => {
         <div
           role="tablist"
           aria-label="Mimikatz modules"
-          className="flex gap-2 rounded-xl border border-kali-border/60 bg-kali-surface/80 p-1 shadow-inner shadow-black/30 backdrop-blur"
+          className="flex flex-wrap gap-2 rounded-xl border border-kali-border/60 bg-kali-surface/80 p-1 shadow-inner shadow-black/30 backdrop-blur"
         >
           {tabs.map((t) => {
             const isActive = active === t.id;
@@ -172,7 +173,7 @@ const MimikatzApp = () => {
                 className={`flex items-center gap-1 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)] ${
                   isActive
                     ? "bg-kali-accent text-kali-inverse shadow-[0_12px_20px_-12px_rgba(15,148,210,0.75)]"
-                    : "text-kali-muted hover:border-kali-border/60 hover:bg-kali-surface/90 hover:text-kali-text"
+                    : "text-[color:var(--kali-text-muted)] hover:border-kali-border/60 hover:bg-kali-surface/90 hover:text-kali-text"
                 }`}
                 onClick={() => setActive(t.id)}
               >
@@ -183,8 +184,8 @@ const MimikatzApp = () => {
           })}
         </div>
       </div>
-      <div className="flex-1 overflow-auto px-3 py-4">
-        <div className="mb-3 flex items-center justify-between text-xs uppercase tracking-wide text-kali-muted">
+      <div className="min-h-48 flex-1 overflow-auto px-3 py-4">
+        <div className="mb-3 flex items-center justify-between text-xs uppercase tracking-wide text-[color:var(--kali-text-muted)]">
           <div className="flex items-center gap-2 font-semibold">
             <input
               type="checkbox"
@@ -233,7 +234,7 @@ const MimikatzApp = () => {
                   {maskSensitive(line, showSensitive)}
                 </span>
                 <button
-                  className="mt-0.5 text-base text-kali-muted transition-colors duration-200 hover:text-kali-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
+                  className="mt-0.5 text-base text-[color:var(--kali-text-muted)] transition-colors duration-200 hover:text-kali-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
                   onClick={() => copyLine(line)}
                   aria-label="Copy line"
                 >

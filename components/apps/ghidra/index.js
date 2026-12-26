@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PseudoDisasmViewer from './PseudoDisasmViewer';
 import FunctionTree from './FunctionTree';
@@ -268,7 +269,7 @@ export default function GhidraApp() {
   );
 
   return (
-    <div className="w-full min-h-full flex flex-col bg-gray-900 text-gray-100">
+    <div className={`${lab.lab} ${lab.forms} flex h-full w-full flex-col overflow-auto text-gray-100 [&>*]:shrink-0`}>
       <div className="flex flex-wrap items-center justify-between gap-2 p-3">
         <span className="text-sm text-sky-200">Offline example · Select a function to inspect its code and references.</span>
         {engineError && <p role="status">{engineError}</p>}
@@ -280,7 +281,7 @@ export default function GhidraApp() {
           {enginePending ? 'Loading…' : 'Use Capstone'}
         </button>
       </div>
-      <div className="p-2 border-t border-gray-700">
+      <div className="border-y border-sky-300/20 bg-slate-800/60 p-3">
         <ImportAnnotate />
       </div>
       <div className="grid auto-rows-[14rem] grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))]">
@@ -408,7 +409,7 @@ export default function GhidraApp() {
           className="w-full h-16 p-1 rounded text-black"
         />
       </div>
-      <div className="grid border-t border-gray-700 grid-cols-1 md:grid-cols-2 md:h-40">
+      <div className={`${lab.columns} border-t border-gray-700`}>
         <div className="overflow-auto p-2 border-b md:border-b-0 md:border-r border-gray-700 min-h-0">
           <input
             type="text"

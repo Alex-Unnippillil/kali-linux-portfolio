@@ -1,4 +1,5 @@
 'use client';
+import lab from '../Simulation.module.css';
 import { useEffect, useRef, useState } from 'react';
 import demo from '../../../plugins/catalog/demo.json';
 
@@ -241,8 +242,8 @@ export default function PluginManager() {
     });
 
   return (
-    <div className="p-4 text-[color:var(--color-text)]">
-      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className={`${lab.lab} ${lab.page}`}>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="mb-1 text-2xl font-semibold">Plugin Catalog</h1>
           <p className="text-sm text-[color:color-mix(in_srgb,var(--color-text)_70%,transparent)]">
@@ -278,7 +279,7 @@ export default function PluginManager() {
         </div>
       </div>
       {message && <p role="status" className="mb-3 text-sm">{message}</p>}
-      <ul className="grid gap-4" aria-live="polite">
+      <ul className={lab.catalog} aria-live="polite">
         {filteredPlugins.map((p) => {
           const isInstalled = installed[p.id] !== undefined;
           return (
@@ -286,7 +287,7 @@ export default function PluginManager() {
               <article
                 className="flex flex-col gap-4 rounded-xl border border-[color:var(--kali-border)] bg-[var(--kali-panel)] p-5 shadow-kali-panel transition hover:border-[color:var(--color-accent)] focus-within:border-[color:var(--color-accent)]"
               >
-                <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <header className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex-1">
                     <h2 className="text-lg font-semibold leading-tight">{p.id}</h2>
                     {p.description && (
@@ -357,6 +358,9 @@ export default function PluginManager() {
         {filteredPlugins.length === 0 && (
           <li className="list-none rounded-xl border border-[color:var(--kali-border)] bg-[var(--kali-panel)] p-6 text-center text-sm text-[color:color-mix(in_srgb,var(--color-text)_60%,transparent)]">
             No plugins match the current filters.
+            <button type="button" className={`${lab.secondary} mt-3 block`} onClick={() => setFilter('all')}>
+              Show all plugins
+            </button>
           </li>
         )}
       </ul>

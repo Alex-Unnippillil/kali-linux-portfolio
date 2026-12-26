@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import PayloadBuilder from '../../../apps/beef/components/PayloadBuilder';
 import GuideOverlay from './GuideOverlay';
@@ -117,7 +118,7 @@ export default function Beef() {
 
           <p className="text-xs text-white/80">{selectedModule?.description}</p>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className={lab.columns}>
             <div className="rounded border border-white/20 bg-black/25 p-2">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/70">
                 Execution Log
@@ -192,15 +193,19 @@ export default function Beef() {
   const current = steps[step];
 
   return (
-    <div className="relative p-4 text-white bg-ub-cool-grey h-full w-full flex flex-col">
+    <div className={`${lab.lab} ${lab.page} relative`}>
       {showGuide && <GuideOverlay onClose={() => setShowGuide(false)} />}
-      <h2 className="text-xl mb-4">{current.title}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <span className={lab.caption}>Local demonstration · {step + 1} / {steps.length}</span>
+        <button type="button" className={lab.secondary} onClick={() => setShowGuide(true)}>Guide</button>
+      </div>
+      <h2 className={lab.title}>{current.title}</h2>
       <p className="mb-4 text-sm">{current.body}</p>
       {current.render && <div className="mb-4">{current.render}</div>}
       <button
         type="button"
         onClick={current.final ? resetLab : next}
-        className="self-start px-3 py-1 bg-ub-primary text-white rounded"
+        className={lab.action}
       >
         {current.action}
       </button>

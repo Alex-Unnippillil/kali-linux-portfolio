@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import HexEditor from "./HexEditor";
 import {
@@ -260,7 +261,7 @@ const Radare2 = ({ initialData = {} }) => {
 
   return (
     <div
-      className="h-full w-full p-6 overflow-auto"
+      className={`${lab.lab} ${lab.page} relative`}
       style={{ backgroundColor: themeTokens.bg, color: themeTokens.text }}
     >
       {showGuide && <GuideOverlay onClose={() => setShowGuide(false)} />}
@@ -293,8 +294,8 @@ const Radare2 = ({ initialData = {} }) => {
 
       <Tabs tabs={TAB_ITEMS} activeTab={activeTab} onChange={setActiveTab} />
 
-      <div className="mt-4 flex flex-col xl:flex-row gap-4 items-start">
-        <section aria-label="Radare2 workspace" className="min-w-0 flex-1 space-y-4">
+      <div className="mt-4 flex flex-wrap gap-4 items-start">
+        <section aria-label="Radare2 workspace" className="min-w-0 flex-[1_1_32rem] space-y-4">
           {activeTab === "overview" && (
             <OverviewPanel
               consoleMessages={consoleMessages}

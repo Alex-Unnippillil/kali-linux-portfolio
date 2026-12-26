@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
+import SimulationGuide from '../SimulationGuide';
 
 const STORAGE_KEY = 'beefHelpDismissed';
 
@@ -14,83 +15,13 @@ const STEPS = [
 ];
 
 export default function GuideOverlay({ onClose }) {
-  const [step, setStep] = useState(0);
-  const [dontShow, setDontShow] = useState(false);
-  const containerRef = useRef(null);
-
-  useEffect(() => {
-    containerRef.current?.focus();
-  }, []);
-
-  const handleClose = () => {
-    if (dontShow) {
-      try {
-        localStorage.setItem(STORAGE_KEY, 'true');
-      } catch {
-        /* ignore storage errors */
-      }
-    }
-    onClose();
-  };
-
-  const prev = () => setStep((s) => Math.max(0, s - 1));
-  const next = () => setStep((s) => Math.min(STEPS.length - 1, s + 1));
-
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape') handleClose();
-    if (e.key === 'ArrowRight') next();
-    if (e.key === 'ArrowLeft') prev();
-  };
-
   return (
-    <div
-      ref={containerRef}
-      className="absolute inset-0 bg-black bg-opacity-75 text-white flex items-center justify-center z-50"
-      role="dialog"
-      aria-modal="true"
-      tabIndex={-1}
-      onKeyDown={onKeyDown}
-    >
-      <div className="max-w-md p-4 bg-gray-800 rounded shadow-lg">
-        <div className="mb-2 text-center font-bold">
-          Demo data, no live scanning
-        </div>
-        <h2 className="text-xl font-bold mb-2">BeEF Workflow</h2>
-        <p className="mb-4">{STEPS[step]}</p>
-        <div className="flex justify-between mb-4">
-          <button
-            type="button"
-            onClick={prev}
-            disabled={step === 0}
-            className="px-3 py-1 bg-gray-700 rounded disabled:opacity-50 focus:outline-none focus:ring"
-          >
-            Prev
-          </button>
-          <span>{step + 1} / {STEPS.length}</span>
-          <button
-            type="button"
-            onClick={next}
-            disabled={step === STEPS.length - 1}
-            className="px-3 py-1 bg-gray-700 rounded disabled:opacity-50 focus:outline-none focus:ring"
-          >
-            Next
-          </button>
-        </div>
-        <label className="flex items-center space-x-2">
-          <input
-            type="checkbox"
-            checked={dontShow}
-            onChange={(e) => setDontShow(e.target.checked)}
-          />
-          <span>Don&apos;t show again</span>
-        </label>
-        <button
-          onClick={handleClose}
-          className="mt-4 px-3 py-1 bg-gray-700 rounded focus:outline-none focus:ring"
-        >
-          Close
-        </button>
-      </div>
-    </div>
+    <SimulationGuide
+      title="BeEF Workflow"
+      notice="Demo data, no live scanning"
+      storageKey={STORAGE_KEY}
+      steps={STEPS}
+      onClose={onClose}
+    />
   );
 }

@@ -1,3 +1,4 @@
+import lab from '../../Simulation.module.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import WarningBanner from '../../../WarningBanner';
@@ -121,15 +122,15 @@ const MimikatzOffline = () => {
   };
 
   return (
-    <div className="h-full w-full flex flex-col bg-ub-cool-grey text-white">
+    <div className={`${lab.lab} flex h-full w-full flex-col overflow-auto`}>
       <WarningBanner>
         Offline simulator. Sanitized datasets only. Keep exports inside the training lab and reset before closing the
         window.
       </WarningBanner>
-      <div className="p-4 flex flex-col gap-6 overflow-y-auto">
+      <div className="flex min-h-48 flex-col gap-4 overflow-y-auto p-4">
         <header className="space-y-2 rounded-lg border border-kali-border/60 bg-kali-surface/80 p-4 shadow-inner">
           <h1 className="text-xl font-semibold">Mimikatz Offline Workbench</h1>
-          <p className="text-sm text-kali-muted">
+          <p className="text-sm text-[color:var(--kali-text-muted)]">
             Explore canned LSASS dumps and tabletop injects without any network calls. Load a packaged scenario below or
             import your own sanitized log to practice credential hunting in a safe lab.
           </p>
@@ -147,10 +148,10 @@ const MimikatzOffline = () => {
               Offline ready
             </span>
           </div>
-          <p className="mt-2 text-xs text-kali-muted">
+          <p className="mt-2 text-xs text-[color:var(--kali-text-muted)]">
             Choose a prebuilt scenario to auto-load sanitized artifacts and follow the guided investigation steps.
           </p>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div className={`${lab.columns} mt-4`}>
             {datasets.map((dataset, index) => {
               const isActive = dataset.id === selectedDatasetId;
               const shortcutKey = String(index + 1);
@@ -170,7 +171,7 @@ const MimikatzOffline = () => {
                   <div className="flex flex-col gap-2">
                     <div>
                       <h3 className="text-base font-semibold">{dataset.title}</h3>
-                      <p className="mt-1 text-kali-muted">{dataset.summary}</p>
+                      <p className="mt-1 text-[color:var(--kali-text-muted)]">{dataset.summary}</p>
                     </div>
                     <p
                       className={`rounded-md border border-l-4 px-3 py-2 text-xs leading-relaxed ${
@@ -182,11 +183,11 @@ const MimikatzOffline = () => {
                     </p>
                   </div>
                   {dataset.artifacts?.length ? (
-                    <dl className="grid gap-2 text-xs text-kali-muted" aria-label="Dataset artifacts">
+                    <dl className="grid gap-2 text-xs text-[color:var(--kali-text-muted)]" aria-label="Dataset artifacts">
                       {dataset.artifacts.map((artifact) => (
                         <div key={`${dataset.id}-${artifact.label}`} className="flex justify-between gap-2">
                           <dt className="font-semibold text-kali-text">{artifact.label}</dt>
-                          <dd className="text-right text-kali-muted">{artifact.value}</dd>
+                          <dd className="text-right text-[color:var(--kali-text-muted)]">{artifact.value}</dd>
                         </div>
                       ))}
                     </dl>
@@ -242,11 +243,11 @@ const MimikatzOffline = () => {
             <h2 id="custom-import" className="text-lg font-semibold">
               Import sanitized dump
             </h2>
-            <p className="text-xs text-kali-muted">
+            <p className="text-xs text-[color:var(--kali-text-muted)]">
               Upload `.txt` or `.log` exports from your own drills to parse usernames and passwords locally. Files never
               leave this browser tab.
             </p>
-            <label htmlFor="custom-import-file" className="text-xs font-semibold uppercase tracking-wide text-kali-muted">
+            <label htmlFor="custom-import-file" className="text-xs font-semibold uppercase tracking-wide text-[color:var(--kali-text-muted)]">
               Upload sanitized dump
             </label>
             <input
@@ -304,7 +305,7 @@ const MimikatzOffline = () => {
               ))}
             </ul>
           ) : (
-            <p className="mt-3 rounded-md border border-dashed border-kali-border/60 bg-kali-surface/80 p-3 text-kali-muted">
+            <p className="mt-3 rounded-md border border-dashed border-kali-border/60 bg-kali-surface/80 p-3 text-[color:var(--kali-text-muted)]">
               No credentials parsed yet.
             </p>
           )}

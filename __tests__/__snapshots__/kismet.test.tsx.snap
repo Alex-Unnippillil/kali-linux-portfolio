@@ -50,26 +50,26 @@ exports[`KismetPage layout renders simulated sections with context banner 1`] = 
         Kismet Live Monitor (Simulated)
       </h1>
       <div
-        class="space-y-6 p-4 text-[color:var(--kali-text)] lg:space-y-8"
+        class="lab page space-y-4"
       >
         <div
           class="rounded-xl border border-kali-border/70 bg-[color:var(--kali-surface)] p-4 text-sm shadow-kali-panel"
           role="status"
         >
           <div
-            class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
+            class="flex flex-wrap items-center justify-between gap-3"
           >
             <div
               class="space-y-1"
             >
               <p
-                class="text-base font-semibold uppercase tracking-wide text-kali-accent"
+                class="caption"
               >
                 Lab Mode 
                 off
               </p>
               <p
-                class="text-xs text-kali-muted"
+                class="text-xs text-[color:var(--kali-text-muted)]"
               >
                 Enable Lab Mode to explore the full simulator. Offline summary remains available.
               </p>
@@ -96,12 +96,12 @@ exports[`KismetPage layout renders simulated sections with context banner 1`] = 
           class="rounded-xl border border-kali-border/70 bg-[color:var(--kali-surface)] p-4 text-xs shadow-kali-panel"
         >
           <p
-            class="text-sm font-semibold uppercase tracking-wide text-kali-accent"
+            class="title"
           >
             Offline summary
           </p>
           <ul
-            class="mt-3 list-disc space-y-1 pl-5 text-[color:color-mix(in_srgb,var(--kali-text)_82%,transparent)]"
+            class="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-200"
           >
             <li>
               Access points discovered: 

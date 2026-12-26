@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useEffect, useRef, useState } from 'react';
 
 // Sample module catalog for demo purposes only
@@ -76,7 +77,7 @@ const TreeNode = ({ name, node, onSelect, depth }) => {
       <li>
         <button
           onClick={() => onSelect(node.module)}
-          className="text-left hover:underline focus:outline-none h-8 flex items-center w-full"
+          className="w-full min-h-9 text-left text-sky-200 hover:underline"
           style={{ paddingLeft: indent }}
         >
           {name}
@@ -88,7 +89,7 @@ const TreeNode = ({ name, node, onSelect, depth }) => {
     <li>
       <details>
         <summary
-          className="cursor-pointer h-8 flex items-center"
+          className="cursor-pointer py-1.5 text-sm"
           style={{ paddingLeft: indent }}
         >
           {name}
@@ -182,14 +183,14 @@ const MsfPostApp = () => {
   };
 
   return (
-    <div className="h-full w-full bg-gray-900 text-white p-4 flex flex-col">
+    <div className={`${lab.lab} ${lab.page}`}>
       <h2 className="text-lg mb-2">Metasploit Post Modules</h2>
       <p className="mb-2 text-xs text-gray-300">Offline lesson. The checklist tracks sample playback automatically.</p>
-      <div className="flex flex-1 overflow-hidden">
-        <div className="w-1/3 overflow-auto border-r border-gray-700 pr-2">
+      <div className={lab.lessons}>
+        <div className={`${lab.panel} overflow-auto`}>
           <Tree data={treeData} onSelect={selectModule} />
         </div>
-        <div className="w-2/3 overflow-auto break-words pl-3 flex flex-col">
+        <div className="flex min-w-0 flex-col">
           {selectedModule ? (
             <div>
               <h3 className="text-md font-semibold mb-1">
@@ -219,13 +220,13 @@ const MsfPostApp = () => {
           ) : (
             <p className="text-gray-400">Select a module to view details.</p>
           )}
-          <pre className="flex-1 bg-black p-2 overflow-auto whitespace-pre-wrap mt-4">
-            {output}
+          <pre className="mt-4 min-h-24 flex-1 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 p-3 text-sm text-slate-300">
+            {output || 'Playback output will appear here.'}
           </pre>
           <button
             disabled={!output}
             onClick={copyAsCode}
-            className="mt-2 px-4 py-2 bg-green-600 rounded self-start"
+            className={`${lab.secondary} mt-2 self-start`}
           >
             Copy as code
           </button>
@@ -235,7 +236,7 @@ const MsfPostApp = () => {
         {liveMessage}
       </div>
       <ul
-        className="mt-4 space-y-2"
+        className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2"
         role="list"
         aria-label="Post-exploitation checklist"
       >

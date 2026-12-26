@@ -78,3 +78,43 @@
   .vault { grid-template-columns: minmax(0, 1fr); }
   .vault nav { max-height: 9rem; overflow-y: auto; border: none; border-bottom: 1px solid var(--lab-line); }
 }
+
+/* Base the reading columns on the window, not the desktop viewport. */
+.columns, .lessons, .builder, .catalog {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(.columns, .lessons, .builder, .catalog) > * { min-width: 0; }
+.catalog { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
+.catalog article { height: 100%; }
+.catalog article > :last-child { margin-top: auto; }
+@container lab (min-width: 36rem) {
+  .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lessons { grid-template-columns: minmax(11rem, 33%) minmax(0, 1fr); }
+}
+@container lab (min-width: 54rem) {
+  .builder { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); }
+}
+@container lab (max-width: 32rem) {
+  .lab :where(header, section, article) { max-width: 100%; }
+  .lab .panel { padding: .8rem; }
+  .lab .action, .lab .secondary { min-height: 2.5rem; }
+}
+.forms :is(select, textarea, input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file])) {
+  border: 1px solid var(--lab-line);
+  border-radius: .45rem;
+  background: var(--color-bg);
+  color: var(--kali-text);
+  padding: .5rem .65rem;
+}
+.forms :is(input, textarea)::placeholder { color: var(--kali-text-subtle); }
+.forms input[type=file]::file-selector-button {
+  border: 1px solid var(--lab-line);
+  border-radius: .45rem;
+  color: var(--kali-text);
+  background: var(--color-muted);
+  padding: .45rem .65rem;
+  margin-inline-end: .5rem;
+  cursor: pointer;
+}

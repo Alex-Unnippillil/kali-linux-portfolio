@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useEffect, useRef, useState } from 'react';
 import MemoryHeatmap from './MemoryHeatmap';
 import PluginBrowser from './PluginBrowser';
@@ -219,7 +220,7 @@ const VolatilityApp = () => {
   ];
 
   return (
-    <div className="flex h-full w-full flex-col gap-4 rounded-2xl border border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_96%,rgba(4,12,20,0.35))] text-white shadow-xl shadow-black/40">
+    <div className={`${lab.lab} flex h-full w-full flex-col gap-4 overflow-auto [&>*]:shrink-0`}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_92%,rgba(4,24,36,0.35))] px-4 py-3">
         <div>
           <h1 className="text-lg font-semibold uppercase tracking-wide text-gray-100">
@@ -251,12 +252,13 @@ const VolatilityApp = () => {
         <MemoryHeatmap data={heatmapData} />
       </div>
       <div className="flex flex-1 flex-col gap-4 px-4 pb-4 text-[color:var(--kali-terminal-text)]">
-        <div className="flex flex-col gap-4 lg:flex-row">
+        <div className={lab.builder}>
           <div className="flex-1 overflow-hidden rounded-xl border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] shadow-[0_20px_40px_rgba(5,12,20,0.45)]">
             <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,rgba(15,148,210,0.16))] px-3 py-2 text-[11px] uppercase tracking-wide text-[color:color-mix(in_srgb,var(--kali-terminal-text)_70%,rgba(148,210,255,0.28))]">
               {tabs.map((tab) => (
                 <button
                   key={tab}
+                  aria-pressed={activeTab === tab}
                   onClick={() => setActiveTab(tab)}
                   className={`rounded-full px-3 py-1 transition ${
                     activeTab === tab
@@ -272,7 +274,7 @@ const VolatilityApp = () => {
               {activeTab === 'pstree' && (
                 <div className="space-y-3">
                   <p className="text-[11px] text-gray-400">{glossary.pstree.description}</p>
-                  <div className="flex flex-col gap-4 xl:flex-row">
+                  <div className={lab.columns}>
                     <ul className="space-y-2 rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] p-3 text-xs">
                       {pstree.map((node) => (
                         <TreeNode key={node.pid} node={node} />

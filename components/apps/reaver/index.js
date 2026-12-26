@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useState } from 'react';
 import data from './data/handshakes.json';
 import SmallArrow from '../../util-components/small_arrow';
@@ -18,12 +19,17 @@ const ReaverStepper = () => {
   return (
     <div
       id="reaver-stepper"
-      className="p-4 h-full overflow-y-auto bg-kali-surface text-kali-text"
+      className={`${lab.lab} ${lab.page}`}
     >
-      <h1 className="text-2xl mb-4">EAPOL Handshake Explorer</h1>
+      <p className={lab.caption}>Offline walkthrough</p>
+      <h1 className={lab.title}>EAPOL Handshake Explorer</h1>
+      <div className="my-4 flex items-center gap-3 text-sm">
+        <progress className="h-2 min-w-0 flex-1" aria-label="Lesson progress" max={messages.length + 1} value={current + 1} />
+        <span aria-live="polite">{current + 1} / {messages.length + 1}</span>
+      </div>
 
       {!isSummary && (
-        <div className="relative h-12 mb-4">
+        <div className="relative mb-4 mt-10 h-10">
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-gray-500" />
           </div>
@@ -36,10 +42,10 @@ const ReaverStepper = () => {
             <SmallArrow angle={direction} />
           </div>
           <span className="absolute left-0 -top-6 text-xs">
-            {messages[current].from}
+            {messages[0].from}
           </span>
           <span className="absolute right-0 -top-6 text-xs">
-            {messages[current].to}
+            {messages[0].to}
           </span>
         </div>
       )}
@@ -73,7 +79,7 @@ const ReaverStepper = () => {
         </div>
       )}
 
-      <div className="mt-4 h-32 overflow-y-auto rounded border border-white/10 bg-kali-dark/90 font-mono text-xs text-kali-terminal shadow-inner">
+      <div className="mt-4 min-h-20 overflow-auto rounded-xl border border-sky-400/20 bg-slate-950 p-3 font-mono text-sm leading-6 text-green-300">
         {logMessages.map((m) => (
           <div key={m.step}>
             [{m.step}] {m.from} ➜ {m.to}
@@ -135,6 +141,10 @@ const ReaverStepper = () => {
           to {
             left: 0;
           }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .arrow-right { animation: none; right: 0; }
+          .arrow-left { animation: none; left: 0; }
         }
         @media print {
           #reaver-stepper {
