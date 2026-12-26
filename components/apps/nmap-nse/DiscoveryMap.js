@@ -48,7 +48,7 @@ const DiscoveryMap = ({ hosts = [] }) => {
       ref={canvasRef}
       width={300}
       height={200}
-      className="w-full border border-gray-500"
+      className="mx-auto block h-auto w-full max-w-[300px] border border-gray-500"
       role="img"
       aria-label="Network topology mini-map"
     />

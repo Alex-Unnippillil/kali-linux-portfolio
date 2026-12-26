@@ -72,3 +72,46 @@ test('the offline lesson tracks progress and restarts at the first step', async 
   await expect(progress).toHaveAttribute('value', '1');
   await expect(app.getByRole('button', { name: 'Previous' })).toBeDisabled();
 });
+
+for (const [id, marker, charts] of [
+  ['msf-post', 'h2', 0],
+  ['hydra', 'canvas', 1],
+  ['hashcat', 'h1', 0],
+  ['dsniff', 'h1', 0],
+  ['ettercap', 'canvas', 2],
+  ['openvas', 'h2', 0],
+  ['nmap-nse', 'canvas', 1],
+  ['ghidra', '[aria-label="Search symbols"]', 0],
+  ['volatility', 'canvas', 1],
+] as const) {
+  test(id + ' keeps the lesson and its charts inside a landscape window', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const app = await openWindow(page, id);
+    const frame = page.locator(`[id="${id}"][data-window-state]`);
+    await expect(app.locator(marker).first()).toBeVisible();
+
+    // Screen reader labels belong to the scrolling lesson, never the outer window.
+    const overflow = () => frame.evaluate(node => Math.max(
+      node.scrollHeight - node.clientHeight,
+      node.scrollWidth - node.clientWidth,
+    ));
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
+    if (charts) {
+      const canvases = app.locator('canvas');
+      await expect(canvases).toHaveCount(charts);
+      for (let i = 0; i < charts; i++) {
+        const chart = canvases.nth(i);
+        await chart.scrollIntoViewIfNeeded();
+        await expect(chart).toBeInViewport({ ratio: 0.98 });
+      }
+    }
+    if (id === 'hashcat' || id === 'nmap-nse') {
+      const preview = id === 'hashcat'
+        ? app.getByText('Sample Output:', { exact: true }).locator('..').locator('pre')
+        : app.locator('pre').first();
+      await expect(preview).toBeVisible();
+      expect(await preview.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
+  });
+}

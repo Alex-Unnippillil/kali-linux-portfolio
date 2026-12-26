@@ -761,7 +761,7 @@ function HashcatApp() {
       </div>
       <div className="mt-4 w-full max-w-md">
         <div className="text-sm">Sample Output:</div>
-        <pre className="bg-black p-2 text-xs overflow-auto">
+        <pre className="bg-black p-2 text-xs whitespace-pre-wrap overflow-auto">
           hashcat (demo) starting
 
           5f4dcc3b5aa765d61d8327deb882cf99:password

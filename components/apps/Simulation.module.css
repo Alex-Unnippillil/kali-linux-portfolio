@@ -3,6 +3,8 @@
   --lab-line: color-mix(in srgb, var(--color-info) 24%, var(--color-muted));
   --lab-ink: color-mix(in srgb, var(--color-info) 55%, var(--kali-text));
   container: lab / inline-size;
+  /* Keep absolute labels and live regions inside each scrolling app. */
+  position: relative;
   min-width: 0;
   color: var(--kali-text);
   background: var(--kali-bg);
@@ -109,6 +111,13 @@
   padding: .5rem .65rem;
 }
 .forms :is(input, textarea)::placeholder { color: var(--kali-text-subtle); }
+/* Preserve the lesson chart's aspect ratio in short and maximized windows. */
+.forms canvas[role="img"] {
+  display: block;
+  height: auto;
+  max-width: min(100%, 30rem);
+  margin-inline: auto;
+}
 .forms input[type=file]::file-selector-button {
   border: 1px solid var(--lab-line);
   border-radius: .45rem;

@@ -229,7 +229,7 @@ const NmapNSEApp = () => {
 
   return (
     <div className={`${lab.lab} grid h-full w-full grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-2 overflow-auto [&>*]:min-w-0`}>
-      <div className="min-h-64 overflow-y-auto bg-kali-surface p-4">
+      <div className="min-h-52 overflow-y-auto bg-kali-surface p-4">
         {/* Nmap Header with Logo */}
         <div className="flex items-center gap-3 mb-4 p-3 rounded-lg bg-gradient-to-r from-purple-900/50 to-purple-700/30 border border-purple-600/30">
           <svg viewBox="0 0 24 24" className="w-8 h-8 text-purple-300" fill="currentColor">
@@ -401,7 +401,7 @@ const NmapNSEApp = () => {
           </div>
         </div>
         <div className="mb-4 flex items-center gap-2">
-          <pre className="flex-1 overflow-auto rounded border border-white/10 bg-kali-dark px-3 py-2 font-mono text-sm text-kali-terminal">
+          <pre className="min-w-0 flex-1 whitespace-pre-wrap overflow-auto rounded border border-white/10 bg-kali-dark px-3 py-2 font-mono text-sm text-kali-terminal">
             {command}
           </pre>
           <button
@@ -413,7 +413,7 @@ const NmapNSEApp = () => {
           </button>
         </div>
       </div>
-      <div className="min-h-64 overflow-y-auto bg-kali-surface-raised p-4">
+      <div className="min-h-52 overflow-y-auto bg-kali-surface-raised p-4">
         {scenarioNote && (
           <div className="mb-4 rounded border border-white/10 bg-kali-surface/80 p-3 text-sm text-white/80">
             <p className="font-semibold text-white">Scenario summary</p>
