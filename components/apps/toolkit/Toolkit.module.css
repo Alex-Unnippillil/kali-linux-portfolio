@@ -62,6 +62,8 @@
   cursor: pointer;
 }
 .check { min-height: 38px; cursor: pointer; }
+.app :is(a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.app summary { cursor: pointer; }
 .app :is(button:disabled, input:disabled, select:disabled) { opacity: .6; cursor: not-allowed; }
 .app :where(button,a) { overflow-wrap: anywhere; }
 .app a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }

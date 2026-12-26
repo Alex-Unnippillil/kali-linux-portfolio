@@ -70,3 +70,30 @@
 @media (pointer: coarse) {
   .heading button { width: 44px; height: 44px; }
 }
+
+.actions, .related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+}
+.body button, .body input {
+  background: #aec8ff10;
+  border: 1px solid #798eae70;
+  border-radius: 6px;
+  color: #f2f7fe;
+  min-height: 36px;
+  font: inherit;
+  font-size: .92em;
+  padding: 6px 10px;
+}
+.body input { width: 100%; user-select: text; }
+.body button:hover { background: #214b77; border-color: #6ba4da; }
+.body :is(button, input):focus-visible { outline: 2px solid #82cdff; outline-offset: 1px; }
+.body [role=status]:not(:empty) { margin-block: 10px; font-size: .9em; color: #aedbfd; }
+.related { border-top: 1px solid #ffffff2b; padding-top: 12px; }
+.related strong { width: 100%; }
+.related span { color: #8fdcff; }
+@media (pointer: coarse) {
+  .body button { min-height: 44px; }
+}

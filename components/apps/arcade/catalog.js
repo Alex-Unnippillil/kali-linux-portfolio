@@ -66,10 +66,16 @@ export function filterGames(items, genre, query, collection = categories) {
   const search = normalize(query);
   const visible = items.filter(({ id }) => genre === 'All' || collection[genre]?.includes(id));
   if (!search) return visible;
+  // Prefer an exact title, ID or alias before partial matches when Enter launches the first row.
+  const exact = visible.filter(({ id, title }) =>
+    normalize(title || id) === search || normalize(id) === search ||
+    aliases.get(id)?.some(alias => normalize(alias) === search),
+  );
   const direct = visible.filter(({ id, title }) =>
     normalize(title || id).includes(search) || normalize(id).includes(search) ||
     aliases.get(id)?.some(alias => normalize(alias).includes(search)),
   );
+  if (exact.length) return [...exact, ...direct.filter(item => !exact.includes(item))];
   if (direct.length || search.length < 3) return direct;
   const terms = query.trim().toLowerCase().split(/\s+/);
   return visible.filter(({ id }) => {

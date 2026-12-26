@@ -162,7 +162,7 @@ it('distinguishes local tools from the security practice activities', () => {
   expect(screen.getByText('Tools and simulations')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
   expect(screen.getByText('Local tools')).toBeVisible();
-  expect(screen.getByRole('status')).toHaveTextContent('16 apps');
+  expect(screen.getByRole('status')).toHaveTextContent(toolkit.length + ' apps');
   fireEvent.click(screen.getByRole('button', { name: 'Practice' }));
   expect(screen.getByText('Simulation only')).toBeVisible();
 });

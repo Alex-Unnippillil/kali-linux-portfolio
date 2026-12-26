@@ -8,27 +8,17 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { readRecentAppIds } from '../../utils/recentStorage';
 import { safeLocalStorage } from '../../utils/safeStorage';
 import {
-  categoriesFor, defaultFavorites, desktopIcon, indexLauncher, isSubgroup,
+  categoriesFor, desktopIcon, indexLauncher, isSubgroup,
   type LauncherEntry,
 } from './launcherCatalog';
+import { linkToApp, readFavorites, storeFavorites } from './launcherActions';
 import styles from './WhiskerMenu.module.css';
 
 const CATEGORY_KEY = 'whisker-menu-category';
-const FAVORITES_KEY = 'launcherFavorites';
 
 function readCategory() {
   const id = safeLocalStorage?.getItem(CATEGORY_KEY);
   return id && categoriesFor(id).some(item => item.id === id) ? id : 'favorites';
-}
-
-function readFavorites(): string[] {
-  try {
-    const list = JSON.parse(safeLocalStorage?.getItem(FAVORITES_KEY) ?? 'null');
-    if (Array.isArray(list)) return list.filter(id => typeof id === 'string');
-  } catch {
-    // Malformed preferences shouldn't make the launcher unusable.
-  }
-  return defaultFavorites;
 }
 
 function nextIndex(key: string, current: number, length: number) {
@@ -223,11 +213,7 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
 
   const saveFavorites = (list: string[]) => {
     setFavorites(list);
-    try {
-      safeLocalStorage?.setItem(FAVORITES_KEY, JSON.stringify(list));
-    } catch {
-      // The current open menu still works without persistence.
-    }
+    storeFavorites(list);
   };
 
   const moveFavorite = (from: number, to: number) => {
@@ -249,13 +235,10 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
 
   const copyLink = async () => {
     if (!actions) return;
-    // Preserve any deployment prefix, but never share query parameters or fragments.
-    const url = new URL(window.location.origin);
-    url.pathname = window.location.pathname;
-    url.searchParams.set('app', actions.app.id);
-    const copied = await copyToClipboard(url.href);
+    const url = linkToApp(actions.app.id);
+    const copied = await copyToClipboard(url);
     setActions(current => current === actions
-      ? { ...current, copied, manual: copied ? undefined : url.href }
+      ? { ...current, copied, manual: copied ? undefined : url }
       : current);
   };
 
@@ -291,7 +274,7 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
   const empty = query.trim() ? 'No applications found'
     : categoryId === 'recent' ? 'No recently used applications'
     : categoryId === 'favorites' ? 'No favorites yet. Open All Applications and choose an app’s actions to add one.'
-    : 'No simulations in this category';
+    : 'No applications in this category';
 
   return (
     <>

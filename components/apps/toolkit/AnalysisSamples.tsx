@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import s from './Toolkit.module.css';
+import CaptureImport, { type Frame } from './CaptureImport';
 import a from './Analysis.module.css';
 
 function Bar({ percent, start = 0, warning = false }: { percent: number; start?: number; warning?: boolean }) {
@@ -139,27 +140,35 @@ const frames: [number, string, number][] = [
 ];
 
 export function CaptureStats() {
+  const [data, setData] = useState<Frame[] | null>(null);
   const [minute, setMinute] = useState('all');
   const [metric, setMetric] = useState<'bytes' | 'packets'>('bytes');
   const [protocol, setProtocol] = useState('');
-  const sample = frames.filter(([time]) => minute === 'all' || time === Number(minute));
+  const sample = data ?? frames.filter(([time]) => minute === 'all' || time === Number(minute));
   const bytes = sample.reduce((sum, frame) => sum + frame[2], 0);
-  const totals = Array.from(new Set(sample.map(([, name]) => name)), name => {
-    const packets = sample.filter(frame => frame[1] === name);
-    return { name, packets: packets.length, bytes: packets.reduce((sum, frame) => sum + frame[2], 0) };
-  }).sort((left, right) => right[metric] - left[metric]);
+  const groups = new Map<string, {name: string; packets: number; bytes: number}>();
+  for (const [, name, length] of sample) {
+    const row = groups.get(name) ?? { name, packets: 0, bytes: 0 };
+    row.packets++;
+    row.bytes += length;
+    groups.set(name, row);
+  }
+  const totals = Array.from(groups.values()).sort((left, right) => right[metric] - left[metric]);
   const selected = totals.find(item => item.name === protocol) ?? totals[0];
   const sizes = sample.filter(frame => frame[1] === selected.name).map(frame => frame[2]);
   return (
     <div className={s.columns}>
       <section className={s.panel}>
-        <div className={s.fields}>
-          <label>Sample minute
+        <CaptureImport active={!!data} onLoad={next => {
+          setData(next); setMinute('all'); setProtocol('');
+        }} />
+        <div className={data ? s.stack : s.fields}>
+          {!data && <label>Sample minute
             <select value={minute} onChange={event => { setMinute(event.target.value); setProtocol(''); }}>
               <option value="all">All three</option>
               {[0, 1, 2].map(value => <option key={value} value={value}>12:0{value} UTC</option>)}
             </select>
-          </label>
+          </label>}
           <label>Rank by
             <select value={metric} onChange={event => setMetric(event.target.value === 'packets' ? 'packets' : 'bytes')}>
               <option value="bytes">Bytes</option><option value="packets">Packets</option>
@@ -180,13 +189,13 @@ export function CaptureStats() {
         </div>
       </section>
       <section className={s.panel}>
-        <p className={s.muted}>Sample total · {sample.length} packets · {bytes} bytes</p>
+        <p className={s.muted}>{data ? 'Import' : 'Sample'} total · {sample.length} packets · {bytes} bytes</p>
         <h2>{selected.name} summary</h2>
         <p className={s.metric}>{selected.bytes} bytes</p>
         <p>{selected.packets} {selected.packets === 1 ? 'packet' : 'packets'} · {(selected.bytes / selected.packets).toFixed(1)} bytes on average</p>
-        <h2>Packet lengths in order</h2>
-        <div className={s.toolbar}>{sizes.map((size, index) => <span className={s.badge} key={index}>{size} B</span>)}</div>
-        <p className={s.muted}>Select a protocol to inspect its share of the sample. Packet count and byte volume can rank differently.</p>
+        <h2>Packet lengths in order{sizes.length > 24 ? ' · first 24' : ''}</h2>
+        <div className={s.toolbar}>{sizes.slice(0, 24).map((size, index) => <span className={s.badge} key={index}>{size} B</span>)}</div>
+        <p className={s.muted}>Select a protocol to inspect its share of the total. Packet count and byte volume can rank differently.</p>
       </section>
     </div>
   );

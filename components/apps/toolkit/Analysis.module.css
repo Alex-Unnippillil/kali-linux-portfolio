@@ -73,3 +73,25 @@
   .capacity { gap: 10px; }
   .counts { grid-template-columns: 1fr; }
 }
+
+.lineErrors {
+  list-style: none;
+  margin: 0;
+  padding: 3px;
+  display: grid;
+  gap: 6px;
+  max-height: 164px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lineErrors button {
+  width: 100%;
+  text-align: left;
+  padding-inline: 10px;
+  font-size: .92em;
+}
+
+@media (pointer: coarse) {
+  .lineErrors button { min-height: 44px; }
+}

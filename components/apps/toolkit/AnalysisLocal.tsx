@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { copyToClipboard } from '../../../utils/clipboard';
 import s from './Toolkit.module.css';
 import a from './Analysis.module.css';
 
-function Copy({ text, label }: { text: string; label: string }) {
+function Copy({ text, label, children }: { text: string; label: string; children?: React.ReactNode }) {
   const [feedback, setFeedback] = useState('');
   useEffect(() => setFeedback(''), [text]);
   return (
@@ -12,6 +12,7 @@ function Copy({ text, label }: { text: string; label: string }) {
         const copied = await copyToClipboard(text);
         setFeedback(copied ? 'Copied' : 'Clipboard unavailable. Select the result to copy manually.');
       }}>{label}</button>
+      {children}
       <span className={s.muted} role="status">{feedback}</span>
     </div>
   );
@@ -19,44 +20,119 @@ function Copy({ text, label }: { text: string; label: string }) {
 
 const example = 'Please send the draft to alex@example.test.\nCall +1 (202) 555-0148 for questions.';
 
-function mask(text: string) {
+type MaskRange = { start: number; end: number; kind: 'email' | 'phone' | 'redacted' };
+
+function mask(text: string, manual: MaskRange[]) {
+  const ranges = [...manual];
   let emails = 0;
   let phones = 0;
-  const preview = text
-    .replace(/[\w.+%-]{1,64}@[\w-]+(?:\.[\w-]+)+/gi, () => {
-      emails++;
-      return '[email]';
-    })
-    .replace(/\+?\(?\d(?:[ \t().-]{0,3}\d){6,14}(?!\d)/g, match => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(match)) return match;
-      phones++;
-      return '[phone]';
-    });
-  return { preview, emails, phones };
+  // Preserve source offsets and avoid detecting phone numbers inside email addresses.
+  const remaining = text.replace(/[\w.+%-]{1,64}@[\w-]+(?:\.[\w-]+)+/gi, (match, start) => {
+    emails++;
+    ranges.push({ start, end: start + match.length, kind: 'email' });
+    return '#'.repeat(match.length);
+  });
+  for (const found of remaining.matchAll(/\+?\(?\d(?:[ \t().-]{0,3}\d){6,14}(?!\d)/g)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(found[0])) continue;
+    phones++;
+    ranges.push({ start: found.index, end: found.index + found[0].length, kind: 'phone' });
+  }
+  // A selection crossing an automatic match must never uncover part of it.
+  const merged: MaskRange[] = [];
+  for (const range of ranges.sort((left, right) => left.start - right.start)) {
+    const previous = merged[merged.length - 1];
+    if (previous && previous.end > range.start) {
+      previous.end = Math.max(previous.end, range.end);
+      previous.kind = 'redacted';
+    } else merged.push({ ...range });
+  }
+  let cursor = 0;
+  const preview = merged.map(({ start, end, kind }) => {
+    const visible = text.slice(cursor, start);
+    cursor = end;
+    return visible + '[' + kind + ']';
+  }).join('') + text.slice(cursor);
+  return { preview, emails, phones, merged };
 }
 
 export function RedactionDesk() {
   const [text, setText] = useState(example);
-  const { preview, emails, phones } = mask(text);
+  const [manual, setManual] = useState<MaskRange[]>([]);
+  const [review, setReview] = useState(-1);
+  const [message, setMessage] = useState('');
+  const source = useRef<HTMLTextAreaElement>(null);
+  const result = useRef<HTMLTextAreaElement>(null);
+  const { preview, emails, phones, merged } = useMemo(() => mask(text, manual), [text, manual]);
+
+  function update(ranges: MaskRange[], value = text) {
+    setReview(-1);
+    setMessage('');
+    setManual(ranges);
+    setText(value);
+  }
+
+  function maskSelection() {
+    const field = source.current;
+    if (!field) return;
+    const { selectionStart: start, selectionEnd: end } = field;
+    if (!text.slice(start, end).trim()) {
+      setMessage('Select a word or phrase in Original text first.');
+      field.focus();
+      return;
+    }
+    if (manual.some(range => range.start <= start && range.end >= end)) {
+      setMessage('This selection is already masked.');
+      return;
+    }
+    update([...manual, { start, end, kind: 'redacted' }]);
+  }
+
+  function reviewNext() {
+    const next = (review + 1) % merged.length;
+    const range = merged[next];
+    source.current?.focus();
+    source.current?.setSelectionRange(range.start, range.end);
+    setReview(next);
+    const kind = range.kind === 'redacted' ? 'manual selection' : range.kind;
+    setMessage('Reviewing ' + kind + ' · ' + (next + 1) + ' of ' + merged.length);
+  }
+
   return (
     <div className={s.columns}>
       <section className={s.panel}>
         <label>Original text
-          <textarea aria-label="Original text" rows={6} value={text} spellCheck={false} autoComplete="off"
-            onChange={event => setText(event.target.value)} placeholder="Paste a message here" />
+          <textarea ref={source} aria-label="Original text" rows={6} value={text} spellCheck={false} autoComplete="off"
+            readOnly={manual.length > 0} onChange={event => update([], event.target.value)} placeholder="Paste a message here" />
         </label>
         <div className={s.actions}>
-          <button type="button" onClick={() => setText('')} disabled={!text}>Clear text</button>
-          <button type="button" onClick={() => setText(example)}>Load sample</button>
+          <button type="button" className={s.primary} onClick={maskSelection} disabled={!text}>Mask selection</button>
+          <button type="button" onClick={reviewNext} disabled={!merged.length}>Review next</button>
+          {manual.length > 0 && <>
+            <button type="button" onClick={() => update(manual.slice(0, -1))}>Undo mask</button>
+            <button type="button" onClick={() => update([])}>Clear masks</button>
+          </>}
         </div>
-        <p className={s.muted}>Text stays in this window. Only the preview can be copied with the button.</p>
+        <p className={s.muted} role="status">{message || (manual.length
+          ? 'Select more text to mask it. Clear manual masks to edit the original.'
+          : 'Select any name or phrase to mask it. Your text stays in this window.')}</p>
+        <div className={s.actions}>
+          <button type="button" onClick={() => update([], '')} disabled={!text}>Clear text</button>
+          <button type="button" onClick={() => update([], example)}>Load sample</button>
+        </div>
       </section>
       <section className={s.panel}>
         <label>Masked preview
-          <textarea aria-label="Masked preview" rows={6} value={preview} readOnly spellCheck={false} placeholder="Enter text to see a preview" />
+          <textarea ref={result} aria-label="Masked preview" rows={6} value={preview} readOnly spellCheck={false} placeholder="Enter text to see a preview" />
         </label>
-        <p className={s.muted} role="status">{emails} email {emails === 1 ? 'address' : 'addresses'} · {phones} phone {phones === 1 ? 'number' : 'numbers'}</p>
-        <Copy text={preview} label="Copy preview" />
+        <p className={s.muted} role="status">
+          {emails} email {emails === 1 ? 'address' : 'addresses'} · {phones} phone {phones === 1 ? 'number' : 'numbers'} · {manual.length} manual
+        </p>
+        <Copy text={preview} label="Copy preview">
+          <button type="button" disabled={!preview.trim()} onClick={() => {
+            result.current?.focus();
+            result.current?.select();
+          }}>Select preview</button>
+        </Copy>
         <p className={s.note}>Review before sharing. Unusual formats may be missed, and other long numbers can match.</p>
       </section>
     </div>
@@ -92,6 +168,48 @@ function schedule(anchor: string, counts: number[]) {
   return [...points].sort(([left], [right]) => right.localeCompare(left));
 }
 
+function CalendarDownload({ anchor, points }: { anchor: string; points: ReturnType<typeof schedule> }) {
+  const [failed, setFailed] = useState(false);
+
+  function download() {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kali Portfolio//Backup Calendar//EN'];
+    for (const [date, rules] of points) {
+      const day = date.replace(/-/g, '');
+      // Date-only events stay on the selected day, even across time zones.
+      lines.push('BEGIN:VEVENT', 'UID:restore-' + day + '@kali-portfolio.local',
+        'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + day, 'DURATION:P1D',
+        'SUMMARY:Restore point - ' + rules.join(' / '), 'TRANSP:TRANSPARENT', 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR', '');
+    let url: string | undefined;
+    try {
+      const calendar = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+      url = URL.createObjectURL(calendar);
+      const link = document.createElement('a');
+      link.download = 'backup-' + anchor + '.ics';
+      link.href = url;
+      link.click();
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      if (url) {
+        const objectURL = url;
+        window.setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+      }
+    }
+  }
+
+  return (
+    <div className={s.actions}>
+      <button type="button" className={s.primary} onClick={download}>Download ICS</button>
+      <span className={s.muted}>One all-day event per date</span>
+      {failed && <p role="alert" className={s.warn}>Calendar download unavailable. Try again in a browser that supports file downloads.</p>}
+    </div>
+  );
+}
+
 export function BackupCalendar() {
   const [anchor, setAnchor] = useState('2026-05-31');
   const [counts, setCounts] = useState(['7', '4', '3']);
@@ -125,6 +243,7 @@ export function BackupCalendar() {
         {points.length > 0 ? (
           <>
             <p className={s.metric} role="status">{points.length} unique {points.length === 1 ? 'date' : 'dates'}</p>
+            <CalendarDownload anchor={anchor} points={points} />
             <ol className={a.schedule} aria-label="Retention dates" tabIndex={0}>
               {points.map(([date, rules]) => (
                 <li key={date} className={a.pair}>
@@ -233,10 +352,123 @@ const valuesFor = (instant: Date) => [
   String(instant.getTime() / 1000), String(instant.getTime()), instant.toISOString(),
 ];
 
+const batchLimit = 500;
+
+function convertBatch(text: string, input: number, output: number, zone: string) {
+  const lines = text.split('\n');
+  const results: string[] = [];
+  const errors: { line: number; start: number; end: number }[] = [];
+  const formatter = output === 3
+    ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'long', timeZone: zone })
+    : undefined;
+  let offset = 0;
+  for (const [index, row] of lines.entries()) {
+    const start = offset;
+    offset += row.length + 1;
+    const value = row.trim();
+    if (!value) continue;
+    if (results.length + errors.length === batchLimit) return null;
+    const instant = parseInstant(value, input);
+    if (!instant) {
+      errors.push({ line: index + 1, start, end: start + row.length });
+    } else {
+      results.push(formatter ? formatter.format(instant) : valuesFor(instant)[output]);
+    }
+  }
+  return { results, errors };
+}
+
+function BatchConverter({ active }: { active: boolean }) {
+  const [text, setText] = useState('');
+  const [input, setInput] = useState(0);
+  const [output, setOutput] = useState(2);
+  const [zone, setZone] = useState('UTC');
+  const source = useRef<HTMLTextAreaElement>(null);
+  const summary = useMemo(() => convertBatch(text, input, output, zone), [text, input, output, zone]);
+  if (!active) return null;
+  const result = summary?.results.join('\n') ?? '';
+  const error = ['Invalid seconds or date range', 'Invalid whole milliseconds or date range',
+    'Invalid date or missing time zone'][input];
+  return (
+    <div className={s.columns}>
+      <section className={s.panel}>
+        <label>Input format
+          <select value={input} onChange={event => setInput(Number(event.target.value))}>
+            {formats.map((name, index) => <option key={name} value={index}>{name}</option>)}
+          </select>
+        </label>
+        <label>Batch timestamps
+          <textarea ref={source} aria-label="Batch timestamps" rows={6} value={text} spellCheck={false} autoComplete="off"
+            aria-invalid={!summary || summary.errors.length > 0}
+            onChange={event => setText(event.target.value)} placeholder="One timestamp per line" />
+        </label>
+        <p className={s.muted}>Up to {batchLimit} nonblank lines. {input === 2
+          ? 'Use a date alone or include Z or an offset with a time.'
+          : input === 0 ? 'Use up to three decimal places.' : 'Use whole milliseconds.'}</p>
+        <div className={s.actions}>
+          <button type="button" disabled={!text} onClick={() => setText('')}>Clear batch</button>
+        </div>
+      </section>
+      <section className={s.panel}>
+        <label>Output format
+          <select value={output} onChange={event => setOutput(Number(event.target.value))}>
+            {[...formats, 'Date and time'].map((name, index) => <option key={name} value={index}>{name}</option>)}
+          </select>
+        </label>
+        {output === 3 && <label>Display time zone
+          <select value={zone} onChange={event => setZone(event.target.value)}>
+            {zones.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>}
+        <label>Batch results
+          <textarea aria-label="Batch results" rows={6} value={result} readOnly spellCheck={false}
+            placeholder="Valid results appear in input order" />
+        </label>
+        {summary ? (
+          <>
+            <p role="status" className={s.muted}>{summary.results.length} converted · {summary.errors.length} invalid</p>
+            {summary.errors.length > 0 && (
+              <div className={s.stack}>
+                <p className={s.warn}>Invalid lines are omitted. Choose a line to edit it.</p>
+                <ol aria-label="Lines to review" className={a.lineErrors}>
+                  {summary.errors.map(({ line, start, end }) => (
+                    <li key={line}>
+                      <button type="button" onClick={() => {
+                        source.current?.focus();
+                        source.current?.setSelectionRange(start, end);
+                      }}>Line {line} · {error}</button>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </>
+        ) : <p role="alert" className={s.warn}>Use {batchLimit} nonblank lines or fewer. Split the batch to convert all rows.</p>}
+        <Copy text={result} label="Copy valid results" />
+      </section>
+    </div>
+  );
+}
+
 export function TimeConverter() {
+  const [batch, setBatch] = useState(false);
+  return (
+    <div className={s.stack}>
+      <div className={s.actions} role="group" aria-label="Conversion mode">
+        <button type="button" aria-pressed={!batch} onClick={() => setBatch(false)}>Single</button>
+        <button type="button" aria-pressed={batch} onClick={() => setBatch(true)}>Batch</button>
+      </div>
+      <SingleConverter active={!batch} />
+      <BatchConverter active={batch} />
+    </div>
+  );
+}
+
+function SingleConverter({ active }: { active: boolean }) {
   const [format, setFormat] = useState(0);
   const [value, setValue] = useState('1704067200');
   const [zone, setZone] = useState('UTC');
+  if (!active) return null;
   const instant = parseInstant(value.trim(), format);
   const values = instant && valuesFor(instant);
   return (

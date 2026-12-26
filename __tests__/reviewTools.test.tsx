@@ -157,3 +157,103 @@ it('requires all active sign-in checks and reports the unmet conditions together
   change('Minimum role', '0');
   expect(screen.getByRole('status')).toHaveTextContent('Allow access');
 });
+
+it('imports nested CycloneDX entries and neutralizes spreadsheet formulas in every CSV column', () => {
+  render(<ReviewTools id="component-ledger" />);
+  click('Import CycloneDX');
+  change('CycloneDX JSON', JSON.stringify({
+    bomFormat: 'CycloneDX', components: [{
+      name: '\t =SUM(1,2)', version: '+12', type: '@app',
+      licenses: [{ license: { id: '-MIT' } }, { license: { name: 'Community "A"' } }],
+      components: [{ name: 'icons', licenses: [{ expression: 'MIT OR ISC' }] }],
+    }],
+  }));
+  click('Import components');
+  expect(screen.getByRole('status')).toHaveTextContent('2 of 2 packages');
+  expect(screen.getByRole('cell', { name: 'icons' })).toBeVisible();
+  change('License', '-MIT');
+  expect(screen.getByRole('status')).toHaveTextContent('1 of 2 packages');
+  const csv = decodeURIComponent(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')!.split(',')[1]);
+  expect(csv).toContain('"\'=SUM(1,2)",\'+12,"\'-MIT / Community ""A""",\'@app');
+  expect(csv).not.toContain('icons');
+  click('Use sample');
+  expect(screen.getByRole('status')).toHaveTextContent('8 of 8 packages');
+});
+
+it('checks document shape, component limits and field types without replacing the last good data', async () => {
+  render(<ReviewTools id="component-ledger" />);
+  click('Import CycloneDX');
+  const file = new File([JSON.stringify({ bomFormat: 'CycloneDX', components: [{ name: 'canvas' }] })], 'input.json');
+  fireEvent.change(screen.getByLabelText('CycloneDX file'), { target: { files: [file] } });
+  expect(await screen.findByText('canvas')).toBeVisible();
+  click('Import CycloneDX');
+  for (const invalid of [
+    { bomFormat: 'SPDX', components: [{ name: 'wrong' }] },
+    { bomFormat: 'CycloneDX', components: [{ name: 12 }] },
+    { bomFormat: 'CycloneDX', components: Array(501).fill({ name: 'large' }) },
+  ]) {
+    change('CycloneDX JSON', JSON.stringify(invalid));
+    click('Import components');
+    expect(screen.getByRole('alert')).toHaveTextContent('unchanged');
+    expect(screen.getByText('canvas')).toBeVisible();
+  }
+  fireEvent.change(screen.getByLabelText('CycloneDX file'), { target: { files: [{ size: 1048577 }] } });
+  expect(screen.getByRole('alert')).toHaveTextContent('1 MiB');
+});
+
+it('summarizes journal lines without exposing original messages, unit names or command fields', () => {
+  render(<ReviewTools id="job-journal" />);
+  click('Import journal');
+  const lines = [
+    { _SYSTEMD_UNIT: 'private-a', PRIORITY: '4', MESSAGE: 'private-message', __REALTIME_TIMESTAMP: '1000000' },
+    { _SYSTEMD_UNIT: 'private-a', PRIORITY: 3, _CMDLINE: 'private-command', __REALTIME_TIMESTAMP: '2000000' },
+    { UNIT: 'private-b', PRIORITY: '6' },
+  ].map(row => JSON.stringify(row)).join('\n');
+  change('Journal JSON lines', lines);
+  click('Summarize events');
+  expect(screen.getByRole('status')).toHaveTextContent('3 events · 1 error · 1 warning');
+  expect(screen.getByText('1970-01-01 00:00:02')).toBeVisible();
+  expect(document.body.textContent).not.toContain('private-');
+  expect(screen.getByText('Unit 02')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Units with errors' }));
+  expect(screen.queryByText('Unit 02')).not.toBeInTheDocument();
+  expect(screen.getByText('Unit 01')).toBeVisible();
+  click('Use sample');
+  expect(screen.getByRole('status')).toHaveTextContent('8 runs');
+});
+
+it('redacts journal parse errors, clears raw text and caps the number of records', async () => {
+  render(<ReviewTools id="job-journal" />);
+  click('Import journal');
+  change('Journal JSON lines', '{"UNIT":"alpha"}\n{"MESSAGE":"private-detail"');
+  click('Summarize events');
+  expect(screen.getByRole('alert')).toHaveTextContent('Line 2');
+  expect(screen.getByLabelText('Journal JSON lines')).toHaveValue('');
+  expect(document.body.textContent).not.toContain('private-detail');
+  change('Journal JSON lines', '{"UNIT":"a","PRIORITY":"9"}');
+  click('Summarize events');
+  expect(screen.getByRole('alert')).toHaveTextContent('priority from 0 to 7');
+  change('Journal JSON lines', '{"UNIT":"a"}\n'.repeat(2001));
+  click('Summarize events');
+  expect(screen.getByRole('alert')).toHaveTextContent('2,000');
+  const file = new File(['{"UNIT":"a","PRIORITY":"3"}'], 'private-name.jsonl');
+  fireEvent.change(screen.getByLabelText('Journal file'), { target: { files: [file] } });
+  expect(await screen.findByText('Unit 01')).toBeVisible();
+  expect(document.body.textContent).not.toContain('private-name');
+});
+
+it('retains the bits when switching between file and directory interpretation', async () => {
+  const user = userEvent.setup();
+  render(<ReviewTools id="mode-inspector" />);
+  expect(screen.getByText('Read contents · Edit contents')).toBeVisible();
+  click('Directory');
+  expect(screen.getByRole('status')).toHaveTextContent('Directory · 640 · drw-r-----');
+  expect(screen.getByText('List names · Write needs traversal')).toBeVisible();
+  const traverse = screen.getByRole('checkbox', { name: 'Owner traverse' });
+  await user.click(traverse.closest('label')!);
+  expect(screen.getByText('List names · Traverse · Change entries')).toBeVisible();
+  expect(screen.getByLabelText('Octal mode')).toHaveValue('740');
+  click('File');
+  expect(screen.getByRole('checkbox', { name: 'Owner execute' })).toBeChecked();
+  expect(screen.getByRole('status')).toHaveTextContent('File · 740 · -rwxr-----');
+});

@@ -2300,6 +2300,7 @@ export class Window extends Component {
                         {guideOpen && (
                             <QuickGuide
                                 id={guideId}
+                                appId={this.props.id}
                                 title={this.props.title}
                                 guide={guide}
                                 trigger={this.guideTrigger}

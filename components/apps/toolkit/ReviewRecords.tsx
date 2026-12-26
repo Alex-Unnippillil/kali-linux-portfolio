@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { csvCell, parseBom, parseJournal, type PackageRow } from './ReviewImports';
+import ReviewImportPanel from './ReviewImportPanel';
 import s from './Toolkit.module.css';
 import c from './ReviewTools.module.css';
 
-const inventory = [
+const sampleInventory: PackageRow[] = [
   ['atlas-layout', '3.1.0', 'MIT', 'Runtime'],
   ['cobalt-icons', '2.2.1', 'CC-BY-4.0', 'Assets'],
   ['folio-index', '1.9.3', 'Apache-2.0', 'Runtime'],
@@ -11,9 +13,7 @@ const inventory = [
   ['ribbon-export', '2.3.1', 'Apache-2.0', 'Build'],
   ['studio-fixtures', '1.0.4', 'MIT', 'Tests'],
   ['tile-view', '3.4.2', 'BSD-3-Clause', 'Runtime'],
-];
-const columns = ['Package', 'Version', 'License', 'Use'];
-const licenses = Array.from(new Set(inventory.map(row => row[2]))).sort();
+].map(([name, version, license, use]) => [name, version, [license], use]);
 
 type Job = [time: string, job: string, seconds: number, exit: number, result: string];
 const jobs: Job[] = [
@@ -52,15 +52,24 @@ function Empty({ clear }: { clear: () => void }) {
 }
 
 export function ComponentLedger() {
+  const [local, setLocal] = useState<PackageRow[] | null>(null);
+  const inventory = local ?? sampleInventory;
+  const licenses = Array.from(new Set(inventory.flatMap(row => row[2]))).sort();
+  const columns = ['Package', 'Version', 'License', local ? 'Type' : 'Use'];
   const [term, setTerm] = useState('');
   const [license, setLicense] = useState('');
   const matches = inventory.filter(row =>
-    (!license || row[2] === license) && row.join(' ').toLowerCase().includes(term.trim().toLowerCase()));
-  const licenseCount = new Set(matches.map(row => row[2])).size;
-  // Only fixed sample fields are exported. Search text never becomes a spreadsheet cell.
-  const csv = [columns, ...matches].map(row => row.join(',')).join('\r\n');
+    (!license || row[2].includes(license)) && row.join(' ').toLowerCase().includes(term.trim().toLowerCase()));
+  const licenseCount = new Set(matches.flatMap(row => row[2])).size;
+  const rows = matches.map(([name, version, ids, type]) => [name, version, ids.join(' / '), type]);
+  const csv = [columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
   return (
     <section className={s.panel}>
+      <ReviewImportPanel imported={Boolean(local)} apply={text => {
+        setLocal(text === null ? null : parseBom(text));
+        setTerm('');
+        setLicense('');
+      }} />
       <div className={s.fields}>
         <label>Find components
           <input aria-label="Find components" type="search" placeholder="Package, version or use"
@@ -74,19 +83,20 @@ export function ComponentLedger() {
         </label>
       </div>
       <div className={s.toolbar + ' ' + c.summary}>
-        <span role="status">{matches.length} of {inventory.length} packages · {licenseCount} {licenseCount === 1 ? 'license' : 'licenses'}</span>
+        <span role="status">{matches.length} of {inventory.length} {inventory.length === 1 ? 'package' : 'packages'} · {licenseCount} {licenseCount === 1 ? 'license' : 'licenses'}</span>
         {matches.length > 0 && (
-          <a className={s.primary + ' ' + c.download} download="sample-components.csv"
+          <a className={s.primary + ' ' + c.download} download={local ? 'components.csv' : 'sample-components.csv'}
             href={'data:text/csv;charset=utf-8,' + encodeURIComponent(csv)}>Export CSV</a>
         )}
       </div>
-      {matches.length > 0 ? <RecordTable headings={columns} rows={matches} /> :
+      {matches.length > 0 ? <RecordTable headings={columns} rows={rows} /> :
         <Empty clear={() => { setTerm(''); setLicense(''); }} />}
     </section>
   );
 }
 
 export function JobJournal() {
+  const [units, setUnits] = useState<ReturnType<typeof parseJournal> | null>(null);
   const [term, setTerm] = useState('');
   const [result, setResult] = useState('');
   const matches = jobs.filter(row => {
@@ -96,6 +106,12 @@ export function JobJournal() {
   const seconds = matches.reduce((sum, row) => sum + row[2], 0);
   return (
     <section className={s.panel}>
+      <ReviewImportPanel journal imported={Boolean(units)} apply={text => {
+        setUnits(text === null ? null : parseJournal(text));
+        setTerm('');
+        setResult('');
+      }} />
+      {units ? <UnitSummary units={units} /> : <>
       <div className={s.fields}>
         <label>Search job history
           <input aria-label="Search job history" type="search" placeholder="Job, start time or result"
@@ -118,8 +134,34 @@ export function JobJournal() {
           time, name, duration(elapsed), <span key="exit" className={exit ? s.warn : s.good}>{exit}</span>,
           <span key="result" className={exit ? s.warn : s.good}>{resultText}</span>,
         ])} /> : <Empty clear={() => { setTerm(''); setResult(''); }} />}
+      </>}
     </section>
   );
+}
+
+function UnitSummary({ units }: { units: ReturnType<typeof parseJournal> }) {
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const filtered = units.filter(unit => !onlyErrors || unit.errors);
+  const counts = filtered.reduce((acc, row) => ({
+    events: acc.events + row.events, errors: acc.errors + row.errors,
+    warnings: acc.warnings + row.warnings, unknown: acc.unknown + row.unknown,
+  }), { events: 0, errors: 0, warnings: 0, unknown: 0 });
+  const quantity = (n: number, unit: string) => n + ' ' + unit + (n === 1 ? '' : 's');
+  return <>
+    <div className={s.toolbar}>
+      <strong role="status">{quantity(counts.events, 'event')} · {quantity(counts.errors, 'error')} · {quantity(counts.warnings, 'warning')}</strong>
+      <label className={s.check}>
+        <input type="checkbox" checked={onlyErrors} aria-label="Units with errors"
+          onChange={e => setOnlyErrors(e.target.checked)} />
+        Units with errors
+      </label>
+    </div>
+    {filtered.length ? <RecordTable headings={['Unit', 'Events', 'Errors', 'Warnings', 'Latest UTC']}
+      rows={filtered.map(row => [row.name, row.events, row.errors, row.warnings,
+        row.latest === null ? 'Unknown' : new Date(row.latest).toISOString().slice(0, 19).replace('T', ' ')])} /> :
+      <p>No units with errors. Clear the filter to see all units.</p>}
+    <p className={s.muted}>Priorities 0–3 count as errors and 4 as a warning. Missing priority · {quantity(counts.unknown, 'event')}.</p>
+  </>;
 }
 
 function inspectSequence(value: string) {

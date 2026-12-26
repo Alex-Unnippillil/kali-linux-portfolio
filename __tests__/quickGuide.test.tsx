@@ -102,3 +102,18 @@ it.each([{ minimized: true }, { inactive: true }, { isFocused: false }])(
     expect(screen.queryByRole('complementary')).toBeNull();
   },
 );
+
+it('updates the menu favorites and launches a companion by ID only', () => {
+  render(<Window {...props} />);
+  localStorage.setItem('launcherFavorites', '[]');
+  fireEvent.click(getTrigger());
+  fireEvent.click(screen.getByText('Add to Favorites'));
+  expect(localStorage.getItem('launcherFavorites')).toBe('["notepad"]');
+  fireEvent.click(screen.getByText('Remove from Favorites'));
+  expect(localStorage.getItem('launcherFavorites')).toBe('[]');
+  const receive = jest.fn();
+  window.addEventListener('open-app', receive, { once: true });
+  fireEvent.click(screen.getByText('Redaction Desk'));
+  expect(receive).toHaveBeenCalledWith(expect.objectContaining({ detail: 'redaction-desk' }));
+  expect(screen.queryByRole('complementary')).toBeNull();
+});

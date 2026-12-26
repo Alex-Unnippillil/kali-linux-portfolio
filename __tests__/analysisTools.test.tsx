@@ -162,3 +162,131 @@ it('converts fractional negative Unix time and ISO offsets, rejects impossible d
   change('Timestamp', '');
   expect(screen.getByRole('alert')).toBeVisible();
 });
+
+it('masks selected phrases without exposing partial matches, then reviews, undoes and copies only the preview', async () => {
+  copy.mockResolvedValue(true);
+  render(<AnalysisTools id="redaction-desk" />);
+  const source = screen.getByLabelText('Original text') as HTMLTextAreaElement;
+  const preview = screen.getByLabelText('Masked preview') as HTMLTextAreaElement;
+  const message = 'Jordan at team@example.test\nCall +1 (202) 555-0148';
+  change('Original text', message);
+  source.setSelectionRange(0, 0);
+  click('Mask selection');
+  expect(screen.getByText(/Select a word or phrase/)).toBeVisible();
+  source.setSelectionRange(0, 6);
+  click('Mask selection');
+  expect(source).toHaveValue(message);
+  expect(source).toHaveAttribute('readonly');
+  expect(preview).toHaveValue('[redacted] at [email]\nCall [phone]');
+  click('Review next');
+  expect(source).toHaveFocus();
+  expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe('Jordan');
+  click('Review next');
+  expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe('team@example.test');
+  source.setSelectionRange(3, 12);
+  click('Mask selection');
+  expect(preview).toHaveValue('[redacted]\nCall [phone]');
+  click('Undo mask');
+  click('Select preview');
+  expect(preview).toHaveFocus();
+  expect(preview.selectionEnd - preview.selectionStart).toBe(preview.value.length);
+  expect(copy).not.toHaveBeenCalled();
+  click('Copy preview');
+  expect(await screen.findByText('Copied')).toBeVisible();
+  expect(copy).toHaveBeenCalledWith('[redacted] at [email]\nCall [phone]');
+  click('Clear masks');
+  expect(source).not.toHaveAttribute('readonly');
+  expect(preview).toHaveValue('Jordan at [email]\nCall [phone]');
+});
+
+it('downloads one transparent all-day calendar event for each unique restore date', async () => {
+  const create = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  const makeUrl = jest.fn((_blob: Blob) => 'blob:calendar-test');
+  const release = jest.fn();
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: makeUrl });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: release });
+  const download = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  try {
+    render(<AnalysisTools id="backup-calendar" />);
+    change('Daily', '2');
+    change('Weekly', '1');
+    change('Monthly', '1');
+    expect(makeUrl).not.toHaveBeenCalled();
+    jest.useFakeTimers();
+    click('Download ICS');
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(download.mock.instances[0]).toHaveAttribute('download', 'backup-2026-05-31.ics');
+    jest.advanceTimersByTime(1000);
+    expect(release).toHaveBeenCalledWith('blob:calendar-test');
+    jest.useRealTimers();
+    const file = makeUrl.mock.calls[0][0];
+    expect(file.type).toContain('text/calendar');
+    const calendar = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(file);
+    });
+    expect(calendar).toMatch(/^BEGIN:VCALENDAR\r\nVERSION:2.0/);
+    expect(calendar.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(calendar.match(/DTSTART;VALUE=DATE:20260531/g)).toHaveLength(1);
+    expect(calendar).toContain('SUMMARY:Restore point - Daily / Weekly / Monthly');
+    expect(calendar).toContain('DTSTART;VALUE=DATE:20260530\r\nDURATION:P1D');
+    expect(calendar).toContain('TRANSP:TRANSPARENT');
+    expect(calendar).toMatch(/END:VCALENDAR\r\n$/);
+    change('Weekly', '53');
+    expect(screen.queryByRole('button', { name: 'Download ICS' })).toBeNull();
+  } finally {
+    jest.useRealTimers();
+    download.mockRestore();
+    if (create) Object.defineProperty(URL, 'createObjectURL', create);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revoke) Object.defineProperty(URL, 'revokeObjectURL', revoke);
+    else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+});
+
+it('preserves input line numbers and order while copying only valid batch conversions', async () => {
+  copy.mockResolvedValue(true);
+  render(<AnalysisTools id="time-converter" />);
+  change('Timestamp', '42');
+  click('Batch');
+  change('Batch timestamps', '0\n\nwrong\n-0.001');
+  expect(screen.getByText('2 converted · 1 invalid')).toBeVisible();
+  const result = '1970-01-01T00:00:00.000Z\n1969-12-31T23:59:59.999Z';
+  expect(screen.getByLabelText('Batch results')).toHaveValue(result);
+  click(/^Line 3/);
+  const input = screen.getByLabelText('Batch timestamps') as HTMLTextAreaElement;
+  expect(input).toHaveFocus();
+  expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('wrong');
+  click('Copy valid results');
+  expect(await screen.findByText('Copied')).toBeVisible();
+  expect(copy).toHaveBeenCalledWith(result);
+  change('Input format', '2');
+  change('Output format', '1');
+  change('Batch timestamps', '1970-01-01T05:30:00+05:30\n2023-02-29\n1970-01-02');
+  expect(button(/^Line 2/)).toHaveTextContent('Invalid date');
+  expect(screen.getByLabelText('Batch results')).toHaveValue('0\n86400000');
+  click('Single');
+  expect(screen.getByLabelText('Timestamp')).toHaveValue('42');
+  click('Batch');
+  expect(screen.getByLabelText('Batch results')).toHaveValue('0\n86400000');
+  change('Output format', '3');
+  change('Display time zone', 'Asia/Kolkata');
+  expect((screen.getByLabelText('Batch results') as HTMLTextAreaElement).value).toMatch(/05:30:00/);
+  click('Clear batch');
+  expect(button('Copy valid results')).toBeDisabled();
+  expect(screen.queryByRole('list', { name: 'Lines to review' })).toBeNull();
+});
+
+it('rejects oversized batches without silently copying a partial result', () => {
+  render(<AnalysisTools id="time-converter" />);
+  click('Batch');
+  change('Batch timestamps', '0\n'.repeat(500));
+  expect(screen.getByText('500 converted · 0 invalid')).toBeVisible();
+  change('Batch timestamps', '0\n'.repeat(501));
+  expect(screen.getByRole('alert')).toHaveTextContent('500 nonblank lines');
+  expect(screen.getByLabelText('Batch results')).toHaveValue('');
+  expect(button('Copy valid results')).toBeDisabled();
+});

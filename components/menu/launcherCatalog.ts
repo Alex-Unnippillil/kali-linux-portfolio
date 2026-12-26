@@ -104,13 +104,13 @@ const subgroups: Category[] = [
   { id: 'folders', label: 'Folders', icon: desktopIcon('files'), matches: app => Boolean(app.isFolder) },
 ];
 
-const toolsByTopic = new Map<number, string>(toolkit.map(tool => [tool.topic, tool.id]));
+const topicByTool = new Map<string, number>(toolkit.map(tool => [tool.id, tool.topic]));
 const numbered = topics.map(([label, matches], i) => ({
   id: `topic-${i + 1}`,
   label: `${String(i + 1).padStart(2, '0')} - ${label}`,
   icon: desktopIcon(String(i + 1)),
   featured: desktopLabs[i].id,
-  matches: (app: LauncherEntry) => app.id === desktopLabs[i].id || app.id === toolsByTopic.get(i + 1) || matches(app),
+  matches: (app: LauncherEntry) => app.id === desktopLabs[i].id || topicByTool.get(app.id) === i + 1 || matches(app),
 }));
 
 const collapsed = [...primary, ...numbered];

@@ -4,30 +4,35 @@ This roadmap consolidates the dynamic app registry and the open task backlog so 
 
 ## Desktop utilities and practice labs
 
-The registry contains 133 entries including four desktop folders. Each numbered menu category includes a practice activity and a companion utility. The **Security Simulations** folder separates them into **Practice** and **Tools**. Search by title, ID or a technical alias such as `sha256sum`, `SBOM` or `chmod`.
+The registry contains 138 entries including four desktop folders. Each numbered menu category includes a practice activity and a companion utility. The **Security Simulations** folder separates them into **Practice** and **Tools**. Search by title, ID or a technical alias such as `sha256sum`, `SBOM` or `chmod`.
 
 Select the icon and question mark in a window title bar to open its quick guide. Escape closes the guide and returns focus to the button. Right-click an application in the launcher or press Shift+F10 and choose **Copy app link**. Links open the registered application with its initial state. They omit file contents, window state and the original URL parameters. User-created folders remain local.
 
 | Menu | Tool | Try it |
 | --- | --- | --- |
 | 01 | Image Privacy | Choose a local JPEG, PNG or WebP up to 12 MiB and 16 MP. Download a fresh single-frame PNG and check visible details. |
-| 02 | Component Ledger | Review the bundled component list by license and export filtered rows to CSV. |
+| 02 | Component Ledger | Import a CycloneDX JSON inventory or filter the sample. Export matching rows as CSV. |
 | 03 | Mail Authentication | Compare example alignment results and change the failure policy. |
-| 04 | Job Journal | Filter the sample run history by status and compare run times. |
+| 04 | Job Journal | Import systemd journal JSON lines for anonymous priority counts or filter the sample job history. |
 | 05 | Schedule Viewer | Preview the next five local runs of a maintenance interval. |
-| 06 | File Permissions | Toggle read access and compare symbolic and octal modes. |
+| 06 | File Permissions | Switch between a file and directory and compare symbolic and octal modes. |
 | 07 | Event Gap Finder | Check a list of numeric record IDs for gaps and duplicates. |
 | 08 | Sign-in Policy | Compare sample device, role and MFA conditions. |
 | 09 | Storage Map | Inspect directory usage within a sample file system. |
 | 10 | Session Review | Identify concurrent sessions in the bundled timeline. |
-| 11 | Capture Statistics | Compare protocol counts with byte totals in the sample. |
+| 11 | Capture Statistics | Compare packet and byte counts in a Wireshark summary CSV. Only Protocol and Length are used. |
 | 12 | DNS Health | Review sample resolver latency and errors by period. |
-| 13 | Redaction Desk | Preview suggested masking and review the result before copying. |
-| 14 | Backup Calendar | Compare daily, weekly and monthly restore points. |
+| 13 | Redaction Desk | Mask selected phrases alongside automatic suggestions. Check each match before copying. |
+| 14 | Backup Calendar | Compare daily, weekly and monthly restore points and download an ICS calendar. |
 | 15 | File Integrity | Select a local file up to 20 MiB and compare its SHA-256 with a reference in a secure browser context. |
-| 16 | Timestamp Converter | Compare ISO dates and Unix timestamps across time zones. |
+| 16 | Timestamp Converter | Compare ISO dates and Unix timestamps across time zones, individually or in batches of 500. |
+| 07 | Log Timeline | Sort and filter ISO log records and export a plain-text UTC handoff. |
+| 11 | Case Notes | Start a new case, add observations and export plain text or reopenable JSON. |
+| 15 | File Signature | Identify known prefixes in the first 256 bytes of a file without opening its contents. |
+| 15 | Checksum Manifest | Compare local files with SHA-256 entries using exact names. |
+| 16 | Text Formats | Convert UTF-8, Base64, URL components and hex bytes. |
 
-Tools operate on bundled data and local inputs. Reset restores each window's initial state. No new service, feature flag or credential is required. The catalog lives in `data/toolkit.ts` and window help lives in `data/appGuides.ts`. The implementation loads through `components/apps/toolkit`. Check the menu, keyboard access, local files and guide interactions with `yarn playwright test -c playwright.portfolio.config.ts toolkit.spec.ts`.
+Tools operate on bundled data and local inputs. Reset restores the tool’s initial state. Case Notes prompts before replacing edits with a new case or sample. Save a JSON copy before closing the window. The guide can launch related utilities without transferring input. No new service, feature flag or credential is required. The catalog lives in `data/toolkit.ts` and window help lives in `data/appGuides.ts`. The implementation loads through `components/apps/toolkit`. Check the menu, keyboard access, local files and guide interactions with `yarn playwright test -c playwright.portfolio.config.ts toolkit.spec.ts`.
 
 ## Readiness Criteria for Every App
 

@@ -131,8 +131,23 @@ const rights = ['Read', 'Write', 'Execute'];
 const symbolicFor = (value: number) => Array.from('rwxrwxrwx', (char, index) =>
   value & (1 << (8 - index)) ? char : '-').join('');
 
+function describeBits(bits: number, directory: boolean) {
+  const actions = [];
+  if (directory) {
+    if (bits & 4) actions.push('List names');
+    if (bits & 1) actions.push('Traverse');
+    if (bits & 2) actions.push(bits & 1 ? 'Change entries' : 'Write needs traversal');
+  } else {
+    if (bits & 4) actions.push('Read contents');
+    if (bits & 2) actions.push('Edit contents');
+    if (bits & 1) actions.push('Execute');
+  }
+  return actions.join(' · ') || 'No permissions';
+}
+
 export function ModeInspector() {
   const [mode, setMode] = useState(0o640);
+  const [directory, setDirectory] = useState(false);
   const [edit, setEdit] = useState<{ field: 'octal' | 'symbolic'; text: string } | null>(null);
   const symbolic = symbolicFor(mode);
   const octal = mode.toString(8).padStart(3, '0');
@@ -152,10 +167,16 @@ export function ModeInspector() {
   return (
     <div className={s.columns}>
       <section className={s.panel + ' ' + s.stack}>
-        <h2>Permission bits</h2>
+        <div className={s.toolbar}>
+          <h2>Permission bits</h2>
+          <div role="group" aria-label="Object type" className={c.presets}>
+            <button type="button" aria-pressed={!directory} onClick={() => setDirectory(false)}>File</button>
+            <button type="button" aria-pressed={directory} onClick={() => setDirectory(true)}>Directory</button>
+          </div>
+        </div>
         <div className={c.bits} role="group" aria-label="Permission bits">
           <span aria-hidden="true" />
-          {rights.map(name => <span key={name}>{name}</span>)}
+          {rights.map(name => <span key={name}>{directory && name === 'Execute' ? 'Traverse' : name}</span>)}
           {owners.map((who, i) => (
             <React.Fragment key={who}>
               <strong>{who}</strong>
@@ -163,7 +184,7 @@ export function ModeInspector() {
                 const mask = 1 << (8 - 3 * i - j);
                 return (
                   <label key={right}>
-                    <input type="checkbox" aria-label={who + ' ' + right.toLowerCase()}
+                    <input type="checkbox" aria-label={who + ' ' + (directory && j === 2 ? 'traverse' : right.toLowerCase())}
                       checked={Boolean(mode & mask)} onChange={() => update(mode ^ mask)} />
                   </label>
                 );
@@ -171,11 +192,14 @@ export function ModeInspector() {
             </React.Fragment>
           ))}
         </div>
-        <div className={s.actions}>
+        <div className={c.presets} role="group" aria-label="Mode presets">
           {[0o600, 0o640, 0o644, 0o750].map(preset =>
             <button type="button" key={preset} aria-pressed={!edit && mode === preset}
               onClick={() => update(preset)}>{preset.toString(8)}</button>)}
         </div>
+        <p className={s.muted}>{directory ?
+          'Read lists names. Execute allows traversal. Adding or removing entries needs both write and traversal.' :
+          'Read opens the contents, write permits changes and execute permits running a suitable file.'}</p>
       </section>
       <section className={s.panel + ' ' + s.stack}>
         <h2>Mode conversion</h2>
@@ -192,10 +216,12 @@ export function ModeInspector() {
         <p role="status" className={edit ? s.warn : s.note}>
           {edit ? (edit.field === 'octal' ? 'Use three digits from 0 to 7.' : 'Use three rwx groups with a dash for each unset bit.') +
             ' The grid shows the last valid mode.' :
-            octal + ' · ' + symbolic + ' · ' + (mode & 0o002 ? 'Others can write to this file.' :
-              mode & 0o020 ? 'The group can write to this file.' : mode & 0o200 ? 'Only the owner can write.' : 'No write bits are set.')}
+            (directory ? 'Directory' : 'File') + ' · ' + octal + ' · ' + (directory ? 'd' : '-') + symbolic}
         </p>
-        <p className={s.muted}>Each digit adds read (4), write (2) and execute (1) for its row of permissions.</p>
+        <dl className={c.rights}>
+          {owners.map((who, i) => <div key={who}><dt>{who}</dt><dd>{describeBits((mode >> (6 - i * 3)) & 7, directory)}</dd></div>)}
+        </dl>
+        <p className={s.muted}>Each row adds read (4), write (2) and execute (1). This preview covers the nine basic bits only.</p>
       </section>
     </div>
   );
