@@ -107,3 +107,16 @@ test('narrow converter tabs keep their labels and respond to Home and End', asyn
   await tabs.last().press('Home');
   await expect(tabs.first()).toBeFocused();
 });
+
+test('the mobile board options keep both targeting labels inside the controls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?app=battleship');
+  const options = page.getByRole('button', { name: /Targeting Heatmap/i });
+  await options.scrollIntoViewIfNeeded();
+  for (const width of [390, 320, 480, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const control of [options, page.getByRole('button', { name: 'Reset Grid', exact: true })]) {
+      await expect.poll(() => control.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  }
+});

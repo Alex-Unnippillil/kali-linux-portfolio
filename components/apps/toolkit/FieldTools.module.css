@@ -41,3 +41,8 @@
 @container (max-width: 910px) {
   .when { grid-template-columns: minmax(0, 1fr); }
 }
+
+@container (max-width: 360px) {
+  .hex { padding-inline: 5px; }
+  .hex > div { grid-template-columns: 6.5ch 23.5ch 8ch; min-width: 38ch; }
+}
