@@ -164,7 +164,8 @@ it('keeps playback available when saving is canceled', async () => {
     await confirmCapture();
     fireEvent.click(await screen.findByTitle('Stop'));
     fireEvent.click(await screen.findByRole('button', { name: /Save as/ }));
-    expect(await screen.findByText(/save canceled/i)).toBeVisible();
+    // The confirmation mounts before the playback panel finishes fading in.
+    await waitFor(() => expect(screen.getByText(/save canceled/i)).toBeVisible());
     expect(screen.getByLabelText('Recorded screen playback')).toHaveAttribute('src', 'blob:recording');
     expect(picker).toHaveBeenCalledTimes(1);
   } finally {
