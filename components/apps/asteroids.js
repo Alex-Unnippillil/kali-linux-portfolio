@@ -2,6 +2,7 @@ import arcadeCss from './compactArcade.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GameLoop from './Games/common/loop/GameLoop';
 import InputRemap from './Games/common/input-remap/InputRemap';
+import useSpriteFrames from './Games/common/useSpriteFrames';
 import useInputMapping, { getMapping } from './Games/common/input-remap/useInputMapping';
 import { shouldHandleGameKey, consumeGameKey } from '../../utils/gameInput';
 import GameLayout from './GameLayout';
@@ -111,7 +112,8 @@ const renderParticles = (ctx, particles, alpha) => {
   ctx.globalAlpha = 1;
 };
 
-const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, reducedMotion }) => {
+const INTERCEPTOR = ['interceptor'];
+const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, reducedMotion, shipImage }) => {
   if (!game) return;
   ctx.clearRect(0, 0, worldW, worldH);
   if (stars?.length) {
@@ -138,32 +140,39 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, reduce
     ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(ship.hitCooldown * 0.2));
   }
 
-  // Twin fins, angled fuselage and a glass canopy.
-  ctx.fillStyle = '#0ea5e9';
-  ctx.strokeStyle = '#a5f3fc';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(9, 0);
-  ctx.lineTo(-11, -10);
-  ctx.lineTo(-8, 0);
-  ctx.lineTo(-11, 10);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#f0f9ff';
-  ctx.beginPath();
-  ctx.moveTo(15, 0);
-  ctx.lineTo(-9, -5);
-  ctx.lineTo(-6, 0);
-  ctx.lineTo(-9, 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#132449';
-  ctx.beginPath();
-  ctx.ellipse(1, 0, 5, 2.3, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#67e8f9';
-  ctx.fillRect(-1, -1.5, 4, 1.5);
+  if (shipImage) {
+    ctx.save();
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(shipImage, -13, -16, 26, 29);
+    ctx.restore();
+  } else {
+    // Twin fins, angled fuselage and a glass canopy.
+    ctx.fillStyle = '#0ea5e9';
+    ctx.strokeStyle = '#a5f3fc';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(-11, -10);
+    ctx.lineTo(-8, 0);
+    ctx.lineTo(-11, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f0f9ff';
+    ctx.beginPath();
+    ctx.moveTo(15, 0);
+    ctx.lineTo(-9, -5);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-9, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#132449';
+    ctx.beginPath();
+    ctx.ellipse(1, 0, 5, 2.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(-1, -1.5, 4, 1.5);
+  }
   if (ship.thrusting) {
     ctx.beginPath();
     ctx.moveTo(-7, 0);
@@ -359,6 +368,7 @@ const Asteroids = ({ windowMeta } = {}) => {
   const [startLevelNum, setStartLevelNum] = useState(1);
   const loopRef = useRef(null);
   const gameRef = useRef(null);
+  const { frames: shipFrames } = useSpriteFrames(INTERCEPTOR);
   const worldRef = useRef({ w: 0, h: 0 });
   const [inventory, setInventory] = useState([]);
   const [highScores, setHighScores] = useState({});
@@ -629,6 +639,7 @@ const Asteroids = ({ windowMeta } = {}) => {
       }
       renderGame(ctx, gameRef.current, alpha, worldRef.current.w, worldRef.current.h, {
         stars: starsRef.current,
+        shipImage: shipFrames.current[0],
         particles: particlesRef.current,
         reducedMotion: reducedMotionRef.current,
       });
@@ -700,6 +711,7 @@ const Asteroids = ({ windowMeta } = {}) => {
     };
   }, [
     dpr,
+    shipFrames,
     restartKey,
     saveReady,
     selectingLevel,

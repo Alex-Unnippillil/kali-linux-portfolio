@@ -8,9 +8,18 @@ import useGameHaptics from '../../hooks/useGameHaptics';
 import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import GameLayout from './GameLayout';
 import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import useSpriteFrames from './Games/common/useSpriteFrames';
 import useGameLoop from './Games/common/useGameLoop';
 import VirtualPad from './Games/common/VirtualPad';
 import useInputMapping from './Games/common/input-remap/useInputMapping';
+
+const GLIDER = ['glider-0', 'glider-1', 'glider-2', 'glider-3', 'glider-4'];
+
+// Banking is cosmetic. The center always stays in the selected collision lane.
+export function bankFrame(direction, seconds, reducedMotion) {
+  if (reducedMotion || seconds >= 0.24) return 2;
+  return 2 + Math.sign(direction) * (seconds < 0.1 ? 2 : 1);
+}
 
 const WIDTH = 300;
 const HEIGHT = 500;
@@ -174,6 +183,8 @@ const LaneRunner = ({ windowMeta } = {}) => {
   // Game refs (avoid rerender per frame)
   const ctxRef = useRef(null);
   const laneRef = useRef(1);
+  const bank = useRef({ lane: 1, direction: 0, at: 0 });
+  const { frames, repaint } = useSpriteFrames(GLIDER);
   const obstaclesRef = useRef([]);
   const pickupsRef = useRef([]);
   const speedsRef = useRef([...BASE_SPEEDS]);
@@ -194,6 +205,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
 
   const resetGame = useCallback((play = false) => {
     laneRef.current = 1;
+    bank.current = { lane: 1, direction: 0, at: 0 };
     obstaclesRef.current = [];
     pickupsRef.current = [];
     speedsRef.current = BASE_SPEEDS.map((s) => s * difficultyCfg.speedMul);
@@ -411,14 +423,27 @@ const LaneRunner = ({ windowMeta } = {}) => {
 
     ctx.save();
     ctx.translate((lane + 0.5) * LANE_WIDTH, PLAYER_Y_TOP);
-    const exhaust = ctx.createLinearGradient(0, 16, 0, 48);
+    const elapsed = elapsedRef.current;
+    if (bank.current.lane !== lane) {
+      bank.current = { lane, direction: lane - bank.current.lane, at: elapsed };
+    }
+    const frame = bankFrame(bank.current.direction, elapsed - bank.current.at, reducedMotion);
+    const model = frames.current[frame] || frames.current[2];
+    const plume = ready || reducedMotion ? 27 : 32 + 5 * Math.sin(elapsed * 29);
+    const exhaust = ctx.createLinearGradient(0, 16, 0, 16 + plume);
     exhaust.addColorStop(0, '#5cffff');
     exhaust.addColorStop(1, '#8b56ff00');
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.scale(side, 1);
       ctx.fillStyle = exhaust;
-      ctx.fillRect(19, 17, 10, 32);
+      ctx.fillRect(19, 17, 10, plume);
+      if (model) {
+        ctx.fillStyle = '#d7ffff';
+        ctx.fillRect(22, 19, 4, plume * .25);
+        ctx.restore();
+        continue;
+      }
       ctx.fillStyle = '#1db5e0';
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -430,15 +455,19 @@ const LaneRunner = ({ windowMeta } = {}) => {
       ctx.fillRect(19, 14, 11, 4);
       ctx.restore();
     }
-    ctx.fillStyle = '#e5ffff';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(12, 21);
-    ctx.lineTo(0, 17);
-    ctx.lineTo(-12, 21);
-    ctx.fill();
-    ctx.fillStyle = '#0e3167';
-    ctx.fillRect(-3, 8, 6, 6);
+    if (model) {
+      ctx.drawImage(model, -42, -23, 84, 69);
+    } else {
+      ctx.fillStyle = '#e5ffff';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(12, 21);
+      ctx.lineTo(0, 17);
+      ctx.lineTo(-12, 21);
+      ctx.fill();
+      ctx.fillStyle = '#0e3167';
+      ctx.fillRect(-3, 8, 6, 6);
+    }
     if (invuln > 0) {
       ctx.strokeStyle = '#a3fffa';
       ctx.lineWidth = 2;
@@ -460,7 +489,12 @@ const LaneRunner = ({ windowMeta } = {}) => {
       ctx.fillStyle = i === lane ? '#82f6ff' : '#d3c6ff';
       ctx.fillText(String(Math.round(speeds[i])), i * LANE_WIDTH + 50, 15);
     }
-  }, [ready, reducedMotion]);
+  }, [frames, ready, reducedMotion]);
+
+  useEffect(() => {
+    repaint.current = draw;
+    return () => { repaint.current = null; };
+  }, [draw, repaint]);
 
   const getAvailableLanes = useCallback((obstacles, minDistance) => {
     const lanes = [];

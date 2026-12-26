@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import LaneRunner from '../components/apps/lane-runner';
+import LaneRunner, { bankFrame } from '../components/apps/lane-runner';
 
 const button = (name) => screen.getByRole('button', { name });
 const advance = (ms) => act(() => jest.advanceTimersByTime(ms));
@@ -107,5 +107,14 @@ test('only deliberate taps and horizontal swipes start the race', () => {
     expect(context.translate).toHaveBeenLastCalledWith(expected, 438);
     expect(screen.getByText(/^Score: [1-9]/)).toBeVisible();
     fireEvent.click(button('Restart'));
+  }
+});
+
+test('the glider banks for a fixed interval on either side and respects reduced motion', () => {
+  for (const rate of [60, 120, 144, 240]) {
+    const times = [0, 0.15, 0.26].map(t => Math.round(t * rate) / rate);
+    expect(times.map(t => bankFrame(-1, t, false))).toEqual([0, 1, 2]);
+    expect(times.map(t => bankFrame(1, t, false))).toEqual([4, 3, 2]);
+    expect(times.map(t => bankFrame(1, t, true))).toEqual([2, 2, 2]);
   }
 });

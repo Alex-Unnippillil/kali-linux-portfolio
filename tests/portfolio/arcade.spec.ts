@@ -187,3 +187,30 @@ for (const id of ['flappy-bird', 'frogger', 'pacman']) {
     })).toBe(true);
   });
 }
+
+test('the glider banks on a turn and the interceptor renders when a round starts', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: [CanvasImageSource, ...number[]]) {
+      const sprite = args[0];
+      if (sprite instanceof HTMLImageElement) {
+        const name = sprite.src.match(/\/(glider-\d|interceptor)\.webp$/)?.[1];
+        if (name && !this.canvas.hasAttribute('data-drew-' + name)) {
+          this.canvas.setAttribute('data-drew-' + name, 'true');
+        }
+      }
+      return Reflect.apply(draw, this, args);
+    };
+  });
+  const runner = await enterGame(page, 'lane-runner');
+  const glider = runner.getByLabel('Lane Runner game canvas');
+  await expect(glider).toHaveAttribute('data-drew-glider-2', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(glider).toHaveAttribute('data-drew-glider-4', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(glider).toHaveAttribute('data-drew-glider-0', 'true');
+  const space = await enterGame(page, 'asteroids');
+  await space.getByRole('button', { name: 'Novice', exact: true }).click();
+  await expect(space.locator('canvas[data-drew-interceptor]')).toBeVisible();
+});

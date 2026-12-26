@@ -715,6 +715,7 @@
     "components/apps/Games/common/useGamepad.ts",
     "components/apps/Games/common/useLeaderboard.ts",
     "components/apps/Games/common/useSaveSlots.ts",
+    "components/apps/Games/common/useSpriteFrames.ts",
     "components/apps/HelpOverlay.tsx",
     "components/apps/Simulation.module.css",
     "components/apps/SimulationBanner.tsx",
