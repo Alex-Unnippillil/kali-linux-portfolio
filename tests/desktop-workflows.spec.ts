@@ -51,10 +51,18 @@ const scenarios: Record<string, (frame: Locator) => Promise<void>> = {
     await expect(frame).toContainText('Overview');
   },
   files: async frame => {
-    const folder = button(frame, 'unsaved');
+    // Use the browser capability, not the rendered folder, to choose the expected mode.
+    const opfs = await frame.page().evaluate(() => typeof navigator.storage?.getDirectory === 'function');
+    await expect(frame.getByText(opfs ? 'Workspace mode' : 'Demo file system', { exact: true })).toBeVisible();
+    const folder = button(frame, opfs ? 'unsaved' : 'Projects');
     await folder.click();
+    if (!opfs) {
+      await button(frame, 'portfolio-overview.md').click();
+      await expect(frame.getByRole('heading', { name: 'Portfolio Highlights' })).toBeVisible();
+    }
     await button(frame, 'Back').click();
     await expect(folder).toBeVisible();
+    await expect(button(frame, 'Back')).toHaveCount(0);
   },
   trash: async frame => {
     await frame.getByLabel('Search trash items').fill('missing.txt');

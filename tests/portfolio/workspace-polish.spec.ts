@@ -93,3 +93,30 @@ test('Files preserves an empty recovery draft and stops navigation if a write is
   await expect(files.getByText(/Save permission denied/)).toBeVisible();
   await expect(editor).toHaveValue('preserve me');
 });
+
+test('Files can enter the OPFS recovery folder and return to root with a simulated storage provider', async ({ page }) => {
+  await page.addInitScript(() => {
+    const recovery = {
+      kind: 'directory',
+      name: 'unsaved',
+      async *values() { yield { kind: 'file', name: 'draft.txt' }; },
+    };
+    const root = {
+      name: '',
+      getDirectoryHandle: async (name: string) => {
+        if (name !== recovery.name) throw new DOMException('No such directory', 'NotFoundError');
+        return recovery;
+      },
+      async *values() { yield recovery; },
+    };
+    Object.defineProperty(navigator, 'storage', { value: { getDirectory: async () => root } });
+  });
+  const files = await open(page, 'files');
+  const button = (name: string) => files.getByRole('button', { name, exact: true });
+  await expect(files.getByText('Workspace mode')).toBeVisible();
+  await button('unsaved').click();
+  await expect(button('draft.txt')).toBeVisible();
+  await button('Back').click();
+  await expect(button('unsaved')).toBeVisible();
+  await expect(button('draft.txt')).toHaveCount(0);
+});
