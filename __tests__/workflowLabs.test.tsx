@@ -65,6 +65,8 @@ it.each(['log-coverage', 'traffic-baseline'])('distinguishes missing readings in
 });
 it('rounds the enrollment goal up', () => {
   open('mfa-coverage');
+  fireEvent.click(screen.getByRole('radio', { name: /Archive/ }));
+  expect(screen.getByText(/0 additional enrollments needed · 3 of 3/)).toBeVisible();
   fireEvent.click(screen.getByRole('radio', { name: /Finance/ }));
   expect(screen.getByText(/1 additional enrollment needed · 23 of 25/)).toBeVisible();
   const target = screen.getByRole('slider', { name: 'Review below' });

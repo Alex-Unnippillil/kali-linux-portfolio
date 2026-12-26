@@ -515,14 +515,31 @@
 .editorFallback {
   position: absolute;
   bottom: 8px;
-  right: 12px;
+  right: 8px;
   z-index: 1;
-  pointer-events: none;
-  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  padding: 4px 5px 4px 10px;
+  border: 1px solid #515151;
   background: #303030;
-  color: #ccc;
+  color: #eee;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 12px;
+}
+.editorFallback + .plainEditor {
+  padding-bottom: 72px;
+}
+.editorFallback button {
+  color: #fff;
+  background: #0869a5;
+  padding: 6px 10px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.editorFallback button:hover {
+  background: #0876ba;
 }
 .plainFind {
   position: absolute;

@@ -34,7 +34,7 @@ const charts: Record<ChartId, Chart> = {
     samples: [
       ['Studio', 19, 20, 'Confirm that the team roster includes recent hires before closing the review.'],
       ['Retail', 24, 30, 'Compare the roster with the onboarding list and plan enrollment support for new staff.'],
-      ['Archive', 15, 15, 'Record full enrollment and schedule the next check when team membership changes.'],
+      ['Archive', 3, 3, 'For small teams, round required enrollment up to the next whole person. Review new members when the roster changes.'],
       ['Finance', 22, 25, 'Check enrollment deadlines for pending invitations and assign an owner for follow-up.'],
       ['Support', 36, 40, 'Check for open enrollment exceptions before signing off the support roster.'],
     ],

@@ -20,7 +20,7 @@ Use `yarn test` for the component and logic checks. For browser checks, run `yar
 ## Remaining verification
 
 - Walk through the launcher, task preview, workspace switch and calendar with NVDA and VoiceOver. Automated keyboard and accessibility checks cannot confirm spoken output.
-- Continue testing device-specific permission recovery and editor fallback with a warm and cold cache. Retain the pinned browser runner until a separate upgrade trial passes.
+- Continue testing device-specific permission recovery and low-storage behavior. The editor retry check simulates a failed bundle and verifies the recovered draft and cursor. Retain the pinned browser runner until a separate upgrade trial passes.
 - Retest custom captures for any new link layer, protocol or filter before adding it to the viewer’s supported list.
 
 The interface follows the supplied reference and the [Wireshark main window guide](https://www.wireshark.org/docs/wsug_html_chunked/ChUseMainWindowSection.html). The [PCAPNG format description](https://www.ietf.org/archive/id/draft-tuexen-opsawg-pcapng-05.html) describes the file blocks used for the reader.

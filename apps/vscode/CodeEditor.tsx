@@ -38,6 +38,7 @@ const CodeEditor = forwardRef<EditorActions, Props>(
     const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
     const [ready, setReady] = useState(false);
     const [plainText, setPlainText] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [find, setFind] = useState<string | null>(null);
     const findInput = useRef<HTMLInputElement>(null);
 
@@ -145,6 +146,25 @@ const CodeEditor = forwardRef<EditorActions, Props>(
             }),
           );
           resize.observe(host.current);
+          const area = fallback.current;
+          const model = editor.getModel();
+          if (area && model && (attempt > 0 || area === document.activeElement)) {
+            const start = model.getPositionAt(area.selectionStart);
+            const end = model.getPositionAt(area.selectionEnd);
+            editor.setSelection({
+              startLineNumber: start.lineNumber,
+              startColumn: start.column,
+              endLineNumber: end.lineNumber,
+              endColumn: end.column,
+            });
+            editor.revealPositionInCenterIfOutsideViewport(end);
+            if (area === document.activeElement) {
+              requestAnimationFrame(() => {
+                if (!cancelled && document.activeElement === document.body) editor.focus();
+              });
+            }
+          }
+          setFind(null);
           setReady(true);
         })
         .catch(() => {
@@ -163,7 +183,7 @@ const CodeEditor = forwardRef<EditorActions, Props>(
         currentPath.current = "";
         ownedViews.clear();
       };
-    }, []);
+    }, [attempt]);
 
     useEffect(() => {
       updateRef.current();
@@ -198,7 +218,17 @@ const CodeEditor = forwardRef<EditorActions, Props>(
           <>
             {plainText && (
               <span className={styles.editorFallback}>
-                Plain-text editor · your source is still available
+                <span role="status">Plain text · Full editor unavailable</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    fallback.current?.focus();
+                    setPlainText(false);
+                    setAttempt((value) => value + 1);
+                  }}
+                >
+                  Retry editor
+                </button>
               </span>
             )}
             <textarea
