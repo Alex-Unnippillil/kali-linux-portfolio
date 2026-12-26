@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { desktopLabs } from '../../data/desktopLabs';
 import { DEFAULT_DESKTOP_FOLDERS } from '../../data/desktopFolders';
 
 const sizes = [
@@ -36,11 +37,15 @@ for (const folder of DEFAULT_DESKTOP_FOLDERS) {
       images.filter(image => image instanceof HTMLImageElement && image.naturalWidth > 0).length,
     )).toBe(folder.items.length);
     const games = folder.id === 'desktop-folder-games';
-    const expected = folder.items.map(id => games
-      ? '/games/arcade/' + id + '.webp'
-      : '/apps/collection/' + id.replace('/', '-') + '.webp');
+    const expected = folder.items.map(id => {
+      const lab = desktopLabs.find(tool => tool.id === id);
+      if (lab) return '/themes/Kali/desktop/' + lab.topic + '.svg';
+      return games ? '/games/arcade/' + id + '.webp' : '/apps/collection/' + id.replace('/', '-') + '.webp';
+    });
     await expect.poll(() => shortcuts.locator('img').evaluateAll(images => images.map(image =>
-      image instanceof HTMLImageElement && image.naturalWidth === 544 && image.naturalHeight === 320
+      image instanceof HTMLImageElement && (image.currentSrc.endsWith('.svg')
+        ? image.naturalWidth > 0 && image.naturalHeight > 0
+        : image.naturalWidth === 544 && image.naturalHeight === 320)
         ? new URL(image.currentSrc).pathname : null,
     ))).toEqual(expect.arrayContaining(expected));
 

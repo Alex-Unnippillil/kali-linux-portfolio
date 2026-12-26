@@ -1,7 +1,37 @@
 import React, { useRef, useState } from 'react';
 import Image from 'next/image';
-import { appCollections, coverFor, filterGames, genres } from './catalog';
+import { appCollections, coverFor, filterGames, genres, topicFor } from './catalog';
 import styles from './arcade.module.css';
+
+const folders = {
+  'desktop-folder-workspace': {
+    symbol: 'M3 4h18v13H3z M8 21h8m-4-4v4M3 8h18M9 8v9',
+    shortcut: 'files',
+  },
+  'desktop-folder-utilities': {
+    symbol: 'M3 7h4m6 0h8M3 17h9m6 0h3M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+    shortcut: 'calculator',
+  },
+  'desktop-folder-security': {
+    symbol: 'M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5z M8.5 12l2.5 2.5 5-5',
+    note: 'Simulation only',
+  },
+  'desktop-folder-games': {
+    symbol: 'M8 5h8c3 0 4.5 2 5.5 7l.5 4c.5 4-2 5-5 2l-2-2H9l-2 2c-3 3-5.5 2-5-2l.5-4C3.5 7 5 5 8 5Z M6 11h4M8 9v4m7-1h.1M18 10h.1',
+    shortcut: 'snake',
+  },
+};
+
+function FolderMark({ symbol }) {
+  return (
+    <span className={styles.mark} aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8">
+        <path d={symbol || 'M2 5h8l2 2h10v13H2z M2 10h20'} />
+      </svg>
+    </span>
+  );
+}
 
 const normalizeIcon = (icon) => {
   if (!icon || typeof icon !== 'string') return '/themes/Yaru/system/folder.png';
@@ -13,10 +43,11 @@ const normalizeIcon = (icon) => {
 function FolderCover({ id, icon, apps }) {
   const [failed, setFailed] = useState(false);
   const source = !failed && coverFor(id);
+  const topic = topicFor(id);
   return (
-    <span className={styles.art}>
+    <span aria-hidden="true" className={styles.art} data-topic={topic ? String(topic).padStart(2, '0') : undefined}>
       <Image
-        src={source || normalizeIcon(icon)}
+        src={topic ? `/themes/Kali/desktop/${topic}.svg` : source || normalizeIcon(icon)}
         width={544}
         height={320}
         alt=""
@@ -37,12 +68,16 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState('All');
   const results = filterGames(games, genre, query, collection);
+  const folder = folders[folderId];
+  const shortcut = folder?.shortcut && games.find(item => item.id === folder.shortcut);
+  const filtering = genre !== 'All' || query.length > 0;
   const input = useRef(null);
   const grid = useRef(null);
   const pane = useRef(null);
   const reset = () => {
     setGenre('All');
     setQuery('');
+    pane.current.scrollTop = 0;
     input.current?.focus();
   };
 
@@ -66,22 +101,16 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
   return (
     <section className={styles.shelf} data-folder={folderId} aria-label={title}>
       <header className={styles.header}>
-        <h2>
-          {!arcade ? (
-            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="7" height="7" rx="2" />
-              <rect x="14" y="3" width="7" height="7" rx="2" />
-              <rect x="3" y="14" width="7" height="7" rx="2" />
-              <rect x="14" y="14" width="7" height="7" rx="2" />
-            </svg>
-          ) : <svg width="26" height="24" viewBox="0 0 26 24" fill="none" aria-hidden="true">
-            <path d="M9 5h8c3 0 5 2 6 7l1 5c.5 3-3 4-5 2l-3-3h-6l-3 3c-2 2-5.5 1-5-2l1-5c1-5 3-7 6-7Z" fill="currentColor" />
-            <path d="M6 11h5m-2.5-2.5v5" stroke="#081627" strokeWidth="1.8" strokeLinecap="round" />
-            <circle cx="16" cy="12" r="1.25" fill="#081627" />
-            <circle cx="19" cy="9.5" r="1.25" fill="#081627" />
-          </svg>}
-          {title}
-        </h2>
+        <div className={styles.identity}>
+          <FolderMark symbol={folder?.symbol} />
+          <div>
+            <h2>{title}</h2>
+            <div className={styles.details}>
+              <span role="status">{results.length} {results.length === 1 ? noun.slice(0, -1) : noun}</span>
+              {folder?.note && <span>{folder.note}</span>}
+            </div>
+          </div>
+        </div>
         {filters && (
           <div className={styles.filter} role="group" aria-label={arcade ? 'Game categories' : 'App categories'}>
             {filters.map(name => (
@@ -91,6 +120,23 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
               </button>
             ))}
           </div>
+        )}
+        {filtering ? (
+          <button type="button" className={styles.action} onClick={reset}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
+              stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M4 12l8-8" />
+            </svg>
+            Clear filters
+          </button>
+        ) : shortcut && (
+          <button type="button" className={styles.action} onClick={() => open(shortcut.id)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
+              stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 12l8-8M4 4h8v8" />
+            </svg>
+            {arcade ? 'Play' : 'Open'} {shortcut.title || shortcut.id}
+          </button>
         )}
         <label className={styles.search}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -117,7 +163,6 @@ export default function ArcadeShelf({ games, title, open, folderId = 'desktop-fo
         </label>
       </header>
       <div ref={pane} className={styles.pane}>
-        <span className="sr-only" role="status">{results.length} {results.length === 1 ? noun.slice(0, -1) : noun}</span>
         {results.length ? (
           <div ref={grid} className={styles.grid}>
             {results.map(({ id, title: name, icon }, i) => (

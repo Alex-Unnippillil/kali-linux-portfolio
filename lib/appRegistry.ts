@@ -10,6 +10,7 @@ type AppEntry = {
   id: string;
   title: string;
   icon?: string;
+  description?: string;
 };
 
 const DEFAULT_KEYBOARD_HINTS = [
@@ -73,7 +74,7 @@ export const buildAppMetadata = (app: AppEntry): AppMetadata => {
     title: app.title,
     icon: app.icon,
     description:
-      override.description ?? `Launch the ${app.title} demo environment.`,
+      override.description ?? app.description ?? `Launch the ${app.title} demo environment.`,
     path: override.path ?? `/?app=${encodeURIComponent(app.id)}`,
     keyboard: override.keyboard ?? DEFAULT_KEYBOARD_HINTS,
   };

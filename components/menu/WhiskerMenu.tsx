@@ -143,7 +143,10 @@ function Dropdown({ trigger, close, launch, onSession, query, setQuery }: Dropdo
     if (query.trim()) return catalog.search(query);
     if (category.id === 'favorites') return favoriteApps;
     if (category.id === 'recent') return catalog.resolve(recent);
-    return category.matches ? catalog.items.filter(category.matches) : catalog.items;
+    if (!category.matches) return catalog.items;
+    const matches = catalog.items.filter(category.matches);
+    if (!category.featured) return matches;
+    return [...catalog.resolve([category.featured]), ...matches.filter(app => app.id !== category.featured)];
   }, [catalog, query, category, recent, favoriteApps]);
   const favoriteIndex = favoriteApps.findIndex(app => app.id === actions?.app.id);
   const showingFavorites = category.id === 'favorites' && !query.trim();

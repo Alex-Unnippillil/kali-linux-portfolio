@@ -1,3 +1,4 @@
+import { desktopLabs } from '../../data/desktopLabs';
 import { buildAppMetadata } from '../../lib/appRegistry';
 
 /** Only the registry fields needed for discovery. Never invoke a screen to index it. */
@@ -53,26 +54,25 @@ const group = (...list: string[]): Filter => app => !app.isFolder && list.includ
 const portfolio = ids('about', 'project-gallery', 'contact', 'x');
 const media = ids('spotify', 'youtube', 'camera', 'screen-recorder', 'x');
 const utilities = ids('calculator', 'converter', 'weather', 'weather-widget');
-const security = group('recon', 'exploitation', 'forensics');
+const security = group('recon', 'exploitation', 'forensics', 'labs');
 const usual = (app: LauncherEntry) => !app.isFolder && !security(app);
 
-// The numbered menu presents the existing simulations by topic. Where the
-// catalog has no matching demo we leave that topic empty.
+// Related tools complement the featured activity for each topic.
 const topics: [string, Filter][] = [
   ['Reconnaissance', group('recon')],
-  ['Resource Development', ids()],
+  ['Resource Development', ids('retention-planner', 'service-budget')],
   ['Initial Access', ids('beef', 'metasploit')],
   ['Execution', ids('metasploit', 'msf-post')],
-  ['Persistence', ids()],
+  ['Persistence', ids('process-review', 'log-coverage')],
   ['Privilege Escalation', ids('msf-post')],
-  ['Defense Evasion', ids()],
+  ['Defense Evasion', ids('startup-audit', 'evidence-log')],
   ['Credential Access', ids('john', 'hydra', 'hashcat', 'reaver', 'mimikatz', 'mimikatz/offline')],
   ['Discovery', ids('nmap-nse', 'kismet', 'recon-ng', 'msf-post', 'ble-sensor')],
-  ['Lateral Movement', ids()],
+  ['Lateral Movement', ids('access-review', 'inventory-diff')],
   ['Collection', ids('wireshark', 'dsniff', 'ettercap', 'kismet', 'evidence-vault')],
   ['Command and Control', ids('beef')],
-  ['Exfiltration', ids()],
-  ['Impact', ids()],
+  ['Exfiltration', ids('traffic-baseline', 'log-coverage')],
+  ['Impact', ids('service-budget', 'retention-planner')],
   ['Forensics', group('forensics')],
   ['Services and Other Tools', ids('security-tools', 'ssh', 'http', 'html-rewriter', 'plugin-manager', 'subnet-calculator')],
 ];
@@ -82,6 +82,7 @@ export type Category = {
   label: string;
   icon: string;
   matches?: Filter;
+  featured?: string;
 };
 
 const primary: Category[] = [
@@ -106,7 +107,8 @@ const numbered = topics.map(([label, matches], i) => ({
   id: `topic-${i + 1}`,
   label: `${String(i + 1).padStart(2, '0')} - ${label}`,
   icon: desktopIcon(String(i + 1)),
-  matches,
+  featured: desktopLabs[i].id,
+  matches: (app: LauncherEntry) => app.id === desktopLabs[i].id || matches(app),
 }));
 
 const collapsed = [...primary, ...numbered];

@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
+import { BootSplash } from '../components/screen/booting_screen';
 import Meta from '../components/SEO/Meta';
 
 // The OS is the homepage. Keep its browser-only runtime off the server, not behind a landing page.
 const Ubuntu = dynamic(() => import('../components/ubuntu'), {
   ssr: false,
-  loading: () => <div role="status" className="flex h-screen items-center justify-center bg-ub-cool-grey text-white">Starting Kali desktop…</div>,
+  loading: BootSplash,
 });
 export default function Home() {
   const router = useRouter();

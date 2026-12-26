@@ -1,3 +1,5 @@
+import { desktopLabs } from './desktopLabs';
+
 export const DEFAULT_DESKTOP_FOLDERS = [
   {
     id: 'desktop-folder-workspace',
@@ -52,7 +54,7 @@ export const DEFAULT_DESKTOP_FOLDERS = [
     id: 'desktop-folder-security',
     title: 'Security Simulations',
     icon: '/themes/Yaru/system/folder.png',
-    description: 'Kali-inspired offensive, wireless, and analysis demos.',
+    description: 'Offline security labs, planning tools and analysis demos.',
     items: [
       'metasploit',
       'msf-post',
@@ -72,6 +74,7 @@ export const DEFAULT_DESKTOP_FOLDERS = [
       'recon-ng',
       'nmap-nse',
       'security-tools',
+      ...desktopLabs.map(({ id }) => id),
       'ghidra',
       'radare2',
       'autopsy',
