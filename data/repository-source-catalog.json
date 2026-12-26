@@ -1380,6 +1380,7 @@
     "pages/video-gallery.tsx",
     "pages/wps-attack.tsx",
     "player/lyrics.ts",
+    "playwright.apps.config.ts",
     "playwright.config.ts",
     "playwright.games.config.ts",
     "playwright.portfolio.config.ts",
