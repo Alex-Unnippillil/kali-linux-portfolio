@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
+// A space may be saved as a key or as the legacy KeyboardEvent.code.
+const comparable = (key) => key === 'Space' ? ' ' : key.toLowerCase();
+
 const presets = new Map();
 const subscribers = new Map();
 const pendingReads = new Map();
@@ -75,7 +78,7 @@ export default function useInputMapping(gameId, defaults = {}) {
   const defaultKeys = JSON.stringify(defaults);
   const mapping = useMemo(() => ({ ...JSON.parse(defaultKeys), ...saved }), [defaultKeys, saved]);
   const setKey = useCallback((action, key) => {
-    const conflict = Object.keys(mapping).find((a) => a !== action && mapping[a] === key);
+    const conflict = Object.keys(mapping).find((a) => a !== action && comparable(mapping[a]) === comparable(key));
     const next = { ...presets.get(gameId), [action]: key };
     if (conflict) next[conflict] = mapping[action];
     publish(gameId, next);

@@ -3,7 +3,7 @@ import Image from "next/image";
 import { coverFor } from "./arcade/catalog";
 import styles from "./GameControls.module.css";
 import InputRemap from "./Games/common/input-remap/InputRemap";
-import { formatGameKey } from "../../utils/gameInput";
+import { formatGameKey, shortGameKey } from "../../utils/gameInput";
 import useInputMapping from "./Games/common/input-remap/useInputMapping";
 
 interface HelpOverlayProps {
@@ -20,7 +20,7 @@ interface Instruction {
 export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   "2048": {
     objective: "Reach the 2048 tile by merging numbers.",
-    controls: "Swipe or use the arrow keys. Equal tiles merge once per turn.",
+    controls: "Swipe or use {left} {up} {down} {right}. Equal tiles merge once per turn.",
     actions: {
       up: "ArrowUp",
       down: "ArrowDown",
@@ -31,7 +31,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   asteroids: {
     objective: "Destroy asteroids without crashing your ship.",
     controls:
-      "Steer with the arrows and fire with Space. On touch, drag on the left to steer and tap the upper right to fire. Use H or tap the lower right to escape.",
+      "Turn with {left} and {right}, thrust with {thrust}, hold {fire} to shoot and press {hyperspace} to warp. On touch, steer on the left and use the action buttons on the right.",
     actions: {
       left: "ArrowLeft",
       right: "ArrowRight",
@@ -63,7 +63,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   breakout: {
     objective: "Clear all bricks with the ball.",
     controls:
-      "Mouse or touch to move the paddle. Arrow keys also work. Space launches the ball and releases magnet catches.",
+      "Drag or press {left} and {right} to move the paddle. Tap or press {fire} to launch the ball and release magnet catches.",
     actions: {
       left: "ArrowLeft",
       right: "ArrowRight",
@@ -77,7 +77,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   "lane-runner": {
     objective: "Dodge obstacles by switching lanes and survive as speed ramps up.",
     controls:
-      "Arrow keys or swipe left/right to change lanes. Space pauses. R restarts after game over. Optional tilt controls can be enabled in Settings.",
+      "Swipe or press {left} and {right} to change lanes. Press {pause} to pause or {restart} to restart. Enable tilt controls in Settings.",
     actions: {
       left: "ArrowLeft",
       right: "ArrowRight",
@@ -101,7 +101,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   frogger: {
     objective: "Cross the road and river, then land on each glowing pad.",
     controls:
-      "Swipe, tap a direction or use the arrow keys to hop. Dodge traffic and ride the logs across the river.",
+      "Swipe, tap a direction or use {left} {up} {down} {right} to hop. Dodge traffic and ride the logs across the river.",
     actions: {
       up: "ArrowUp",
       down: "ArrowDown",
@@ -188,7 +188,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
   "space-invaders": {
     objective: "Defeat the alien waves.",
     controls:
-      "Arrow keys or A/D to move, Space/Enter to fire. P or Escape pauses, R restarts.",
+      "Move with {left} and {right}. Hold {fire} to shoot. Press {pause} to pause and {restart} to restart.",
     actions: {
       left: "ArrowLeft",
       right: "ArrowRight",
@@ -206,7 +206,7 @@ export const GAME_INSTRUCTIONS: Record<string, Instruction> = {
     objective:
       "Fly through the gaps between pipes.",
     controls:
-      "Tap anywhere on the field or press Space to flap. Short, steady taps keep you level. Try practice mode in Settings.",
+      "Tap the field or press {flap} to flap. Press {pause} to pause. Short, steady taps keep you level. Try practice mode in Settings.",
     actions: {
       flap: "Space",
       pause: "Escape",
@@ -282,7 +282,9 @@ const HelpOverlay: React.FC<HelpOverlayProps> = ({ gameId, onClose }) => {
             <p>{info.objective}</p>
           </div>
         </div>
-        <p className={styles.instructions}>{info.controls}</p>
+        <p className={styles.instructions}>
+          {info.controls.replace(/\{(\w+)\}/g, (_, action) => shortGameKey(mapping[action]))}
+        </p>
         <button type="button" ref={closeRef} className={styles.primary} onClick={onClose}>
           Close
         </button>

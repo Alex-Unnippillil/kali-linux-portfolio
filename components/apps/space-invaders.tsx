@@ -12,7 +12,7 @@ import {
 import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { useGameLoop, useGamepad, useLeaderboard, VirtualPad } from './Games/common';
-import { consumeGameKey } from '../../utils/gameInput';
+import { consumeGameKey, shortGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 import {
   GameState,
   InputState,
@@ -58,6 +58,7 @@ const normalizeMappedKey = (key: string) => {
 
 const splitMappedKeys = (value?: string) => {
   if (!value) return [];
+  if (value === '/') return ['/'];
   return value
     .split('/')
     .map((token) => normalizeMappedKey(token))
@@ -98,12 +99,6 @@ const getInvaderColor = (points: number) => {
   if (points >= 30) return '#f472b6';
   if (points >= 20) return '#34d399';
   return '#a3e635';
-};
-
-const isTextInput = (target: EventTarget | null) => {
-  if (!target || !(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
 };
 
 const createSeededRandom = (seed: number) => {
@@ -247,18 +242,19 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   });
 
   const actionKeySets = useMemo(() => {
-    const entries = (Object.keys(DEFAULT_KEY_MAP) as Array<ControlAction>).map(
-      (action) => {
-        const set = new Set<string>();
-        [...splitMappedKeys(DEFAULT_KEY_MAP[action]), ...splitMappedKeys(mapping[action]), ...ACTION_ALIASES[action]].forEach(
-          (key) => {
-            set.add(comparableKey(key));
-          },
-        );
-        return [action, set] as const;
-      },
-    );
-    return Object.fromEntries(entries) as Record<ControlAction, Set<string>>;
+    // A saved binding owns its key. Secondary shortcuts must never steal a
+    // remapped key or dispatch two different actions for the same input.
+    const actions = Object.keys(DEFAULT_KEY_MAP) as ControlAction[];
+    const configured = actions.map(action => [
+      action, new Set(splitMappedKeys(mapping[action] ?? DEFAULT_KEY_MAP[action]).map(comparableKey)),
+    ] as const);
+    const assigned = new Set(configured.flatMap(([, keys]) => [...keys]));
+    for (const [action, keys] of configured) {
+      for (const key of ACTION_ALIASES[action].map(comparableKey)) {
+        if (!assigned.has(key)) keys.add(key);
+      }
+    }
+    return Object.fromEntries(configured) as Record<ControlAction, Set<string>>;
   }, [mapping]);
 
   const matchesAction = useCallback(
@@ -275,16 +271,6 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
       );
     },
     [actionKeySets, matchesAction],
-  );
-
-  const pauseHotkeys = useMemo(
-    () => Array.from(new Set([...splitMappedKeys(mapping.pause), 'p', 'escape'].map((key) => key.toLowerCase()))),
-    [mapping.pause],
-  );
-
-  const restartHotkeys = useMemo(
-    () => Array.from(new Set([...splitMappedKeys(mapping.restart), 'r'].map((key) => key.toLowerCase()))),
-    [mapping.restart],
   );
 
   const resetInput = useCallback(() => {
@@ -839,7 +825,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.defaultPrevented || !isFocused || paused || isTextInput(event.target)) return;
+      if (paused || !shouldHandleGameKey(event, { isFocused })) return;
       const key = event.key;
       if (matchesAction('pause', key) || matchesAction('restart', key)) return;
       const isControl = isGameControlKey(key);
@@ -875,7 +861,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
   const handleKeyUp = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       const key = event.key;
-      if (isGameControlKey(key)) {
+      if (isGameControlKey(key) && shouldHandleGameKey(event, { isFocused })) {
         consumeGameKey(event);
       }
       if (status !== 'playing') return;
@@ -889,7 +875,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
         inputRef.current.fire = false;
       }
     },
-    [isGameControlKey, matchesAction, status],
+    [isFocused, isGameControlKey, matchesAction, status],
   );
 
   const touchHandlers = useMemo(
@@ -992,7 +978,7 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
 
   const overlayLabel =
     status === 'ready'
-      ? touchControls ? 'Move with the arrows · Hold Fire to shoot' : '← → to move · Hold Space or Enter to fire'
+      ? touchControls ? 'Move with the arrows · Hold Fire to shoot' : `${shortGameKey(mapping.left)} ${shortGameKey(mapping.right)} to move · Hold ${shortGameKey(mapping.fire)} to fire`
       : status === 'wave'
         ? 'Wave complete!'
         : status === 'gameover'
@@ -1013,8 +999,8 @@ const SpaceInvaders: React.FC<{ windowMeta?: { isFocused?: boolean } }> = ({ win
       highScoreLabel="Best"
       onPauseChange={setPaused}
       onRestart={startGame}
-      pauseHotkeys={pauseHotkeys}
-      restartHotkeys={restartHotkeys}
+      pauseHotkeys={[...actionKeySets.pause]}
+      restartHotkeys={[...actionKeySets.restart]}
       settingsPanel={settingsPanel}
     >
       <div

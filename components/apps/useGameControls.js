@@ -127,18 +127,19 @@ const useGameControls = (arg, gameId = 'default', options = {}) => {
       Object.assign(stateRef.current.joystick, { active: false, x: 0, y: 0 });
     };
     const handleDown = (e) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
+      if (e.repeat || !shouldHandleGameKey(e, { isFocused })) return;
       const map = getMapping(gameId, defaultMap);
       if (e.key === map.fire) stateRef.current.fire = true;
-      else if (e.key === map.hyperspace) stateRef.current.hyperspace = true;
+      else if (gameId === 'asteroids' && e.key === map.hyperspace) stateRef.current.hyperspace = true;
       else stateRef.current.keys[e.key] = true;
     };
     const handleUp = (e) => {
-      if (!shouldHandleGameKey(e, { isFocused })) return;
+      // A held key can be released over another control. Clear existing state
+      // without consuming the editor's event or creating a new movement.
       const map = getMapping(gameId, defaultMap);
       if (e.key === map.fire) stateRef.current.fire = false;
-      else if (e.key === map.hyperspace) stateRef.current.hyperspace = false;
-      else stateRef.current.keys[e.key] = false;
+      else if (gameId === 'asteroids' && e.key === map.hyperspace) stateRef.current.hyperspace = false;
+      else if (stateRef.current.keys[e.key]) stateRef.current.keys[e.key] = false;
     };
     window.addEventListener('blur', release);
     window.addEventListener('keydown', handleDown);

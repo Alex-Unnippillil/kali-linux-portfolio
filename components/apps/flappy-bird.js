@@ -29,7 +29,7 @@ import {
   readHighScore,
   writeHighScore,
 } from '../../apps/games/flappy-bird/storage';
-import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import { consumeGameKey, shouldHandleGameKey, shortGameKey } from '../../utils/gameInput';
 import { pollTwinStick } from '../../utils/gamepad';
 
 const SETTINGS_DEFAULTS = {
@@ -254,7 +254,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
     setGameState('ready');
     frameAccumulatorRef.current = 0;
     rendererRef.current?.reset(seed, settingsRef.current.reducedMotion);
-    announce('Get ready. Press Space, tap, or click to flap.');
+    announce('Get ready. Tap, click or use the flap key.');
     focusCanvas();
   }, [announce, focusCanvas]);
 
@@ -882,7 +882,7 @@ const FlappyBird = ({ windowMeta } = {}) => {
             {gameState === 'menu' ? (
               <button type="button" className={styles.start} onClick={enterReady}>Start</button>
             ) : <strong>Get Ready</strong>}
-            <span>{isTouch ? 'Tap to flap' : 'Click or press Space to flap'}</span>
+            <span>{isTouch ? 'Tap to flap' : `Click or press ${shortGameKey(mapping.flap)} to flap`}</span>
           </div>
         )}
         {gameState !== 'skins' && gameState !== 'gameover' && (

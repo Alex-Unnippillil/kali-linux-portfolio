@@ -10,7 +10,7 @@ import {
   deserialize as deserializeRng,
 } from '../../apps/games/rng';
 import useInputMapping from './Games/common/input-remap/useInputMapping';
-import { consumeGameKey, formatGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import { consumeGameKey, formatGameKey, shortGameKey, shouldHandleGameKey } from '../../utils/gameInput';
 
 interface GameLayoutProps {
   gameId?: string;
@@ -151,10 +151,6 @@ const cues: Record<string, string> = {
   'word-search': 'Drag from first to last letter',
 };
 
-const arrows: Record<string, string> = {
-  ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', ArrowDown: '↓',
-};
-
 const ControlCue = React.memo(function ControlCue({ id }: { id: string }) {
   const info = GAME_INSTRUCTIONS[id];
   const [keys] = useInputMapping(id, info.actions);
@@ -163,7 +159,7 @@ const ControlCue = React.memo(function ControlCue({ id }: { id: string }) {
       {(cues[id] || info.controls).split(/\{(\w+)\}/).map((part, index) => {
         if (index % 2 === 0) return part;
         const key = formatGameKey(keys[part]);
-        return <kbd key={part} aria-label={key}>{arrows[key] || key}</kbd>;
+        return <kbd key={part} aria-label={key}>{shortGameKey(key)}</kbd>;
       })}
     </div>
   );

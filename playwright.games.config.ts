@@ -19,7 +19,7 @@ export default defineConfig({
     '**/arcade-touch.spec.ts', '**/solitaire-variants.spec.ts',
     '**/tabletop-landscape.spec.ts', '**/portfolio/puzzle-windows.spec.ts',
     '**/portfolio/word-search-page.spec.ts',
-    '**/portfolio/arcade.spec.ts', '**/portfolio/puzzle-arcade.spec.ts',
+    '**/portfolio/arcade.spec.ts', '**/portfolio/arcade-bindings.spec.ts', '**/portfolio/puzzle-arcade.spec.ts',
     '**/blackjack.smoke.spec.ts', '**/game2048-settings.spec.ts',
     '**/phaser-matter.spec.ts', '**/pong.spec.ts', '**/reversi.spec.ts',
     '**/tetris.spec.ts', '**/tower-defense.spec.ts',

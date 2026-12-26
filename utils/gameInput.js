@@ -24,6 +24,13 @@ export const consumeGameKey = (event) => {
 
 export const isTextInputEventTarget = isTextInput;
 
+const keySymbols = { ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', ArrowDown: '↓' };
+
+export const shortGameKey = (key) => {
+  const name = formatGameKey(key);
+  return keySymbols[name] || name;
+};
+
 export const formatGameKey = (key) => {
   if (!key) return '';
   if (key === ' ') return 'Space';

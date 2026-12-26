@@ -15,6 +15,10 @@ const InputRemap: React.FC<Props> = ({ mapping, setKey, actions }) => {
     if (waiting !== action || e.key === 'Tab') return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing || e.key === '?') {
+      setMessage('Choose a game key without Ctrl, Alt or Command. The ? key opens Help.');
+      return;
+    }
     if (e.key !== 'Escape') {
       const conflict = setKey(action, e.key);
       setMessage(conflict ? 'Swapped with ' + conflict : null);
@@ -42,7 +46,7 @@ const InputRemap: React.FC<Props> = ({ mapping, setKey, actions }) => {
           </button>
         </div>
       ))}
-      {message && <div className="text-sm text-yellow-300">{message}</div>}
+      {message && <div role="status" className="text-sm text-yellow-300">{message}</div>}
     </div>
   );
 };

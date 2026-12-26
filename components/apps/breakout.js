@@ -10,9 +10,9 @@ import BreakoutLevels from './breakoutLevels';
 import usePersistedState from '../../hooks/usePersistedState';
 import useGameControls from './useGameControls';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
-import { getMapping } from './Games/common/input-remap/useInputMapping';
+import useInputMapping, { getMapping } from './Games/common/input-remap/useInputMapping';
 import { random, reset as resetRng } from '../../apps/games/rng';
-import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import { consumeGameKey, shouldHandleGameKey, shortGameKey } from '../../utils/gameInput';
 import {
   BREAKOUT_COLS,
   BREAKOUT_PRESETS,
@@ -319,6 +319,8 @@ export default function Breakout({ windowMeta } = {}) {
 
   // Paddle gestures use direct coordinates. The generic right-side touch zone
   // would also fire on a drag before the tap threshold could be evaluated.
+  const [bindings] = useInputMapping('breakout', DEFAULT_MAP);
+  const claimed = Object.values(bindings).map(key => key.toLowerCase());
   const controls = useGameControls(null, 'breakout', {
     isFocused,
     enabled: !paused && !selecting && !showEditor,
@@ -613,10 +615,9 @@ export default function Breakout({ windowMeta } = {}) {
 
   useEffect(() => {
     if (!controls || paused || selecting || showEditor) return;
-    const map = getMapping('breakout', DEFAULT_MAP);
     const handleFire = (e) => {
       if (!shouldHandleGameKey(e, { isFocused })) return;
-      if (e.key === map.fire) {
+      if (e.key === bindings.fire) {
         consumeGameKey(e);
         if (e.repeat) return;
         if (gameOverRef.current) {
@@ -629,7 +630,7 @@ export default function Breakout({ windowMeta } = {}) {
     };
     window.addEventListener('keydown', handleFire);
     return () => window.removeEventListener('keydown', handleFire);
-  }, [controls, handleRestart, isFocused, paused, selecting, showEditor]);
+  }, [bindings.fire, controls, handleRestart, isFocused, paused, selecting, showEditor]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -669,7 +670,7 @@ export default function Breakout({ windowMeta } = {}) {
       ctx.textAlign = 'center';
       ctx.fillText(text, WIDTH / 2, HEIGHT / 2 - 4);
       ctx.font = '12px monospace';
-      ctx.fillText(paused ? 'Resume to play' : 'Tap or Space to restart', WIDTH / 2, HEIGHT / 2 + 16);
+      ctx.fillText(paused ? 'Resume to play' : `Tap or ${shortGameKey(getMapping('breakout', DEFAULT_MAP).fire)} to restart`, WIDTH / 2, HEIGHT / 2 + 16);
       ctx.restore();
     };
 
@@ -682,7 +683,7 @@ export default function Breakout({ windowMeta } = {}) {
       ctx.font = canvas.clientWidth < 320 ? 'bold 15px sans-serif' : 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Tap or Space to launch', WIDTH / 2, HEIGHT - 81);
+      ctx.fillText(`Tap or ${shortGameKey(getMapping('breakout', DEFAULT_MAP).fire)} to launch`, WIDTH / 2, HEIGHT - 81);
       ctx.restore();
     };
 
@@ -939,8 +940,8 @@ export default function Breakout({ windowMeta } = {}) {
       }
 
       const map = getMapping('breakout', DEFAULT_MAP);
-      const moveLeft = controls?.keys?.[map.left] || controls?.keys?.a || controls?.keys?.A || false;
-      const moveRight = controls?.keys?.[map.right] || controls?.keys?.d || controls?.keys?.D || false;
+      const moveLeft = controls.keys[map.left] || (map.right.toLowerCase() !== 'a' && (controls.keys.a || controls.keys.A));
+      const moveRight = controls.keys[map.right] || (map.left.toLowerCase() !== 'd' && (controls.keys.d || controls.keys.D));
       const joystickX = controls?.joystick?.x ?? 0;
       const inputX =
         Math.abs(joystickX) > 0.2
@@ -1133,7 +1134,8 @@ export default function Breakout({ windowMeta } = {}) {
         Choose Level
       </button>
       <div className="text-xs text-slate-400">
-        Use the mouse, drag, arrows, A/D or a gamepad. Tap or press Space to serve.
+        Drag, use {shortGameKey(bindings.left)} and {shortGameKey(bindings.right)}, or use a gamepad.
+        Tap or press {shortGameKey(bindings.fire)} to serve.
       </div>
     </div>
   );
@@ -1183,8 +1185,8 @@ export default function Breakout({ windowMeta } = {}) {
       highScore={highScore}
       onPauseChange={setPaused}
       onRestart={handleRestart}
-      pauseHotkeys={['p', 'Escape']}
-      restartHotkeys={['r']}
+      pauseHotkeys={claimed.includes('p') ? ['Escape'] : ['p', 'Escape']}
+      restartHotkeys={claimed.includes('r') ? [] : ['r']}
       settingsPanel={settingsPanel}
     >
       {selecting && (

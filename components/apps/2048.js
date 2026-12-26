@@ -3,6 +3,8 @@ import usePersistentState from '../../hooks/usePersistentState';
 import useOPFS from '../../hooks/useOPFSJson';
 import GameLayout, { useInputRecorder } from './GameLayout';
 import { findHint, scoreMoves } from '../../apps/games/_2048/ai';
+import { GAME_INSTRUCTIONS } from './HelpOverlay';
+import useInputMapping from './Games/common/input-remap/useInputMapping';
 import useGameControls from './useGameControls';
 import { vibrate } from './Games/common/haptics';
 import {
@@ -14,7 +16,7 @@ import {
 import { useSettings } from '../../hooks/useSettings';
 import GameShell from '../games/GameShell';
 import useIsTouchDevice from '../../hooks/useIsTouchDevice';
-import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import { consumeGameKey, shouldHandleGameKey, shortGameKey } from '../../utils/gameInput';
 
 // Basic 2048 game logic with tile merging mechanics.
 
@@ -257,6 +259,7 @@ const validateBoard = (b) =>
 const Game2048 = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const isTouch = useIsTouchDevice();
+  const [directions] = useInputMapping('2048', GAME_INSTRUCTIONS['2048'].actions);
   const boardRef = useRef(null);
   const celebrationRef = useRef(null);
   const [demoSpeed, setDemoSpeed] = useState(1);
@@ -776,6 +779,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   useEffect(() => {
     const handler = (e) => {
       if (suspended || !shouldHandleGameKey(e, { isFocused })) return;
+      if (Object.values(directions).some(key => key.toLowerCase() === e.key.toLowerCase())) return;
       if (e.key === 'u' || e.key === 'U' || e.key === 'Backspace') {
         consumeGameKey(e);
         undo();
@@ -791,7 +795,7 @@ const Game2048 = ({ windowMeta } = {}) => {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [undo, reset, shareRun, isFocused, suspended]);
+  }, [directions, undo, reset, shareRun, isFocused, suspended]);
 
   const sortedHistory = useMemo(
     () => [...scoreHistory].sort((a, b) => b.score - a.score),
@@ -817,7 +821,11 @@ const Game2048 = ({ windowMeta } = {}) => {
     'relative aspect-square w-full max-w-[clamp(14rem,100cqh_-_1rem,28rem)] overflow-hidden [container-type:inline-size] rounded-3xl border border-white/5 bg-slate-950/80 p-4 shadow-[0_40px_80px_rgba(2,6,23,0.6)] backdrop-blur';
   const instructionsCopy = isTouch
     ? 'Swipe or tap an arrow to merge equal tiles.'
-    : 'Arrows, swipe or gamepad · U to undo · R to reset';
+    : [
+      [directions.left, directions.up, directions.down, directions.right].map(shortGameKey).join(' ') + ' · Swipe or gamepad',
+      !Object.values(directions).some(key => key.toLowerCase() === 'u') && 'U to undo',
+      !Object.values(directions).some(key => key.toLowerCase() === 'r') && 'R to reset',
+    ].filter(Boolean).join(' · ');
 
   const controls = (
     <div className="run-tools">

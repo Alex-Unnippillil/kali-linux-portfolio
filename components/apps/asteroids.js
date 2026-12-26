@@ -4,7 +4,7 @@ import GameLoop from './Games/common/loop/GameLoop';
 import InputRemap from './Games/common/input-remap/InputRemap';
 import useSpriteFrames from './Games/common/useSpriteFrames';
 import useInputMapping, { getMapping } from './Games/common/input-remap/useInputMapping';
-import { shouldHandleGameKey, consumeGameKey } from '../../utils/gameInput';
+import { shouldHandleGameKey, consumeGameKey, shortGameKey } from '../../utils/gameInput';
 import GameLayout from './GameLayout';
 import { createGame, resize as resizeGame, tick } from './asteroids-engine';
 import { POWER_UPS } from './asteroids-utils';
@@ -357,6 +357,8 @@ const Asteroids = ({ windowMeta } = {}) => {
       } else if (event.key === mapping.hyperspace) {
         consumeGameKey(event);
         warpRef.current = true;
+      } else if ([mapping.left, mapping.right, mapping.thrust].includes(event.key)) {
+        consumeGameKey(event);
       } else if (/^[1-9]$/.test(event.key)) {
         consumeGameKey(event);
         inventoryUseRef.current = Number(event.key) - 1;
@@ -832,7 +834,7 @@ const Asteroids = ({ windowMeta } = {}) => {
             </div>
             <p className="text-center text-xs text-cyan-100">
               {isTouch ? 'Drag left to steer and thrust · Hold Fire to shoot' :
-                '← → Turn · ↑ Thrust · Hold Space to fire · H Warp'}
+                `${shortGameKey(mapping.left)} ${shortGameKey(mapping.right)} Turn · ${shortGameKey(mapping.thrust)} Thrust · Hold ${shortGameKey(mapping.fire)} to fire · ${shortGameKey(mapping.hyperspace)} Warp`}
             </p>
             <div className={`${arcadeCss.difficultyCaption} flex justify-between text-xs uppercase tracking-wider text-slate-300`}>
               <span>Difficulty</span><span>Best</span>

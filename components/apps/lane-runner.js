@@ -7,7 +7,7 @@ import usePersistentState from '../../hooks/usePersistentState';
 import useGameHaptics from '../../hooks/useGameHaptics';
 import useIsTouchDevice from '../../hooks/useIsTouchDevice';
 import GameLayout from './GameLayout';
-import { consumeGameKey, shouldHandleGameKey } from '../../utils/gameInput';
+import { consumeGameKey, shouldHandleGameKey, shortGameKey } from '../../utils/gameInput';
 import useSpriteFrames from './Games/common/useSpriteFrames';
 import useGameLoop from './Games/common/useGameLoop';
 import VirtualPad from './Games/common/VirtualPad';
@@ -886,22 +886,13 @@ const LaneRunner = ({ windowMeta } = {}) => {
     return `Speed ${s}`;
   }, [hud.speed]);
 
-  const pauseHotkeys = useMemo(
-    () => Array.from(new Set([mapping.pause, 'space'])).filter(Boolean),
-    [mapping.pause]
-  );
-  const restartHotkeys = useMemo(
-    () => Array.from(new Set([mapping.restart, 'r'])).filter(Boolean),
-    [mapping.restart]
-  );
-
   return (
     <GameLayout
       gameId="lane-runner"
       isFocused={isFocused}
       onPauseChange={setPaused}
-      pauseHotkeys={pauseHotkeys}
-      restartHotkeys={restartHotkeys}
+      pauseHotkeys={[mapping.pause]}
+      restartHotkeys={[mapping.restart]}
       score={hud.score}
       highScore={highScore}
       lives={hud.lives}
@@ -921,7 +912,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
             <div className={styles.intro}>
               <strong className="text-base text-white">Dodge the barriers</strong>
               <p id="lane-runner-start" className="text-sm text-cyan-100">
-                Tap a lane, swipe or use {mapping.left === 'ArrowLeft' ? '←' : mapping.left} {mapping.right === 'ArrowRight' ? '→' : mapping.right} to start
+                Tap a lane, swipe or use {shortGameKey(mapping.left)} {shortGameKey(mapping.right)} to start
               </p>
               <button
                 type="button"
