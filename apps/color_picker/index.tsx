@@ -26,7 +26,7 @@ export default function ColorPicker() {
   return (
     <section className="h-full space-y-3 overflow-auto bg-slate-950 p-4 text-slate-100" aria-label="Color picker">
       <label className="block text-sm font-semibold">Choose a color
-        <input type="color" aria-label="Choose a color" value={color} onChange={(event) => select(event.target.value.toUpperCase())}
+        <input type="color" aria-label="Choose a color" value={color.toLowerCase()} onChange={(event) => select(event.target.value.toUpperCase())}
           className="mt-2 h-28 w-full cursor-pointer rounded-xl border border-slate-600 bg-slate-900 p-1" />
       </label>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => {

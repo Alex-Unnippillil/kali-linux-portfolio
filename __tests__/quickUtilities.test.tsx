@@ -39,6 +39,7 @@ it('accepts shorthand hex, catches invalid digits and restores the last valid sw
   expect(screen.getByRole('alert')).toBeVisible();
   expect(screen.getByLabelText('Choose a color')).toHaveValue('#ff33aa');
   click('Choose #38BDF8');
+  expect(screen.getByLabelText('Choose a color')).toHaveAttribute('value', '#38bdf8');
   expect(screen.getByLabelText('Hex color')).toHaveValue('#38BDF8');
   expect(screen.queryByRole('alert')).toBeNull();
 });

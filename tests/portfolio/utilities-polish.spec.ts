@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { controls } from '../workflow-controls';
+import { utilityWorkflows } from '../utility-workflows';
 
 async function utility(page: Page, id: string) {
   await page.goto('/?app=' + id);
@@ -23,10 +24,12 @@ test('enter a short hex color and recover from an invalid edit on mobile', async
   await label('Hex color').fill('#f3a');
   await label('Hex color').press('Enter');
   await expect(body).toContainText('rgb(255, 51, 170)');
+  await expect(label('Choose a color')).toHaveValue('#ff33aa');
   await label('Hex color').fill('123xyz');
   await click('Apply');
   await expect(body.getByRole('alert')).toBeVisible();
   await click('Choose #38BDF8');
+  await expect(label('Choose a color')).toHaveValue('#38bdf8');
   await expect(label('Hex color')).toHaveValue('#38BDF8');
 });
 
@@ -174,6 +177,25 @@ test('FIGlet blocks stale downloads and handles an invalid width', async ({ page
   await expect(label('ASCII preview')).toBeEmpty();
   await expect(button('Export text file')).toBeDisabled();
 });
+
+for (const recording of [false, true]) {
+  test(`camera controls without a device and ${recording ? 'with' : 'without'} MediaRecorder`, async ({ page }) => {
+    // Exercise both modes on every engine. No real device or permission prompt.
+    await page.addInitScript(enabled => {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
+      Object.defineProperty(window, 'MediaRecorder', {
+        configurable: true,
+        value: enabled ? class {
+          constructor() { throw new Error('Recording must not start without a stream'); }
+        } : undefined,
+      });
+    }, recording);
+    await page.goto('/?app=camera');
+    const frame = page.locator('[data-window-state][id="camera"]');
+    await expect(frame).toBeVisible();
+    await utilityWorkflows.camera(frame);
+  });
+}
 
 test('capture options are usable without granting camera permission', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

@@ -203,12 +203,28 @@ export const utilityWorkflows: Workflows = {
     await expect(label('Generated password')).toHaveValue('');
   },
   camera: async (frame) => {
-    const { body, button, label } = controls(frame);
+    const { body, button, label, page } = controls(frame);
+    const { camera, recording } = await page.evaluate(() => ({
+      camera: typeof navigator.mediaDevices?.getUserMedia === 'function',
+      recording: typeof window.MediaRecorder === 'function',
+    }));
     await label('Effects').selectOption('pixelate');
     await expect(label('Effects')).toHaveValue('pixelate');
-    await button('Video').click();
-    await expect(button('Record')).toBeDisabled();
-    await button('Photo').click();
+    if (recording) {
+      await button('Video').click();
+      await expect(button('Record')).toBeDisabled();
+      await button('Photo').click();
+    } else {
+      await expect(body.getByText('Video mode is unavailable in this browser (MediaRecorder missing).')).toBeVisible();
+      await expect(button('Video')).toHaveCount(0);
+      await expect(button('Record')).toHaveCount(0);
+    }
+    if (!camera) {
+      await expect(body.getByText('Camera access is unavailable in this browser.')).toBeVisible();
+      await expect(button('Start camera')).toBeDisabled();
+    } else {
+      await expect(button('Start camera')).toBeEnabled();
+    }
     await expect(button('Shoot')).toBeDisabled();
     await expect(body.getByText('Camera off')).toBeVisible();
   },
