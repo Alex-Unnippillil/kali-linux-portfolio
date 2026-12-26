@@ -4,6 +4,7 @@ import PluginFeedViewer from './PluginFeedViewer';
 import ScanComparison from './ScanComparison';
 import PluginScoreHeatmap from './PluginScoreHeatmap';
 import FormError from '../../ui/FormError';
+import lab from '../Simulation.module.css';
 import SimulationBanner from '../SimulationBanner';
 
 // helpers for persistent storage of jobs and false positives
@@ -327,15 +328,16 @@ const Nessus = () => {
 
   if (!token) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-kali-surface/95 text-kali-text">
-        <form onSubmit={login} className="w-80 space-y-3 p-4">
-          <SimulationBanner message="Nessus runs in offline demo mode. No scanner login or network requests are performed." />
-          <p className="text-sm text-kali-muted">
+      <div className={`${lab.lab} ${lab.page} ${lab.center}`}>
+        <form onSubmit={login} className={`${lab.panel} space-y-4`}>
+          <SimulationBanner toolName="Nessus" message="Nessus runs in offline demo mode. No scanner login or network requests are performed." />
+          <h2 className={lab.title}>Review a training report</h2>
+          <p className={lab.copy}>
             Start a local demo session, then import a sample report or explore the bundled fixtures.
           </p>
           <button
             type="submit"
-            className="w-full rounded bg-kali-primary py-2 text-kali-inverse transition hover:bg-kali-primary/90"
+            className={`${lab.action} w-full`}
           >
             Start offline demo
           </button>
@@ -346,7 +348,7 @@ const Nessus = () => {
   }
 
   return (
-    <div className="h-full w-full overflow-auto bg-kali-surface/95 p-4 text-kali-text">
+    <div className={`${lab.lab} ${lab.page}`}>
       <div className="flex justify-between items-center mb-4">
         <h2 className="text-xl">Scans</h2>
         <button

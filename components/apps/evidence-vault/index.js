@@ -1,14 +1,16 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
+
+import lab from '../Simulation.module.css';
 
 // Build hierarchical tree from slash-delimited tags
 const buildTagTree = (items) => {
-  const root = {};
+  const root = Object.create(null);
   items.forEach((item) => {
     item.tags.forEach((tag) => {
       const parts = tag.split('/').filter(Boolean);
       let node = root;
       parts.forEach((part, idx) => {
-        node[part] = node[part] || { children: {}, items: [] };
+        node[part] = node[part] || { children: Object.create(null), items: [] };
         if (idx === parts.length - 1) {
           node[part].items.push(item);
         }
@@ -19,15 +21,15 @@ const buildTagTree = (items) => {
   return root;
 };
 
-const TagTree = ({ data, onSelect }) => (
+const TagTree = ({ data, onSelect, selected }) => (
   <ul className="pl-4">
     {Object.entries(data).map(([name, node]) => (
-      <TagTreeNode key={name} name={name} node={node} onSelect={onSelect} />
+      <TagTreeNode key={name} name={name} node={node} onSelect={onSelect} selected={selected} />
     ))}
   </ul>
 );
 
-const TagTreeNode = ({ name, node, onSelect }) => {
+const TagTreeNode = ({ name, node, onSelect, selected }) => {
   const hasChildren = Object.keys(node.children).length > 0;
   return (
     <li className="mb-1">
@@ -36,18 +38,20 @@ const TagTreeNode = ({ name, node, onSelect }) => {
           <summary className="cursor-pointer">{name}</summary>
           {node.items.length > 0 && (
             <button
+              aria-pressed={selected === node}
               onClick={() => onSelect(node)}
               className="ml-2 text-xs text-blue-400 hover:underline"
             >
               View items
             </button>
           )}
-          <TagTree data={node.children} onSelect={onSelect} />
+          <TagTree data={node.children} onSelect={onSelect} selected={selected} />
         </details>
       ) : (
         <button
+          aria-pressed={selected === node}
           onClick={() => onSelect(node)}
-          className="text-left hover:underline focus:outline-none"
+          className="text-left hover:underline"
         >
           {name}
         </button>
@@ -56,110 +60,144 @@ const TagTreeNode = ({ name, node, onSelect }) => {
   );
 };
 
+const normalizeTags = (value) => [...new Set(value.split(',')
+  .map(tag => tag.split('/').map(part => part.trim()).filter(Boolean).join('/'))
+  .filter(Boolean))];
+
 const EvidenceVaultApp = () => {
   const [items, setItems] = useState([]);
   const [selectedNode, setSelectedNode] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [title, setTitle] = useState('');
+  const [error, setError] = useState('');
   const fileInputRef = useRef(null);
-
-  useEffect(() => {
-    // reset selection when items change
-    setSelectedNode(null);
-  }, [items]);
-
-  const addNote = () => {
-    const title = prompt('Note title');
-    if (!title) return;
-    const content = prompt('Note content') || '';
-    const tagInput = prompt('Tags (comma separated, use / for hierarchy)') || '';
-    const tags = tagInput
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-    setItems((prev) => [
-      ...prev,
-      { id: Date.now(), type: 'note', title, content, tags },
-    ]);
-  };
-
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const tagInput = prompt('Tags (comma separated, use / for hierarchy)') || '';
-    const tags = tagInput
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const url = URL.createObjectURL(file);
-    setItems((prev) => [
-      ...prev,
-      { id: Date.now(), type: 'file', name: file.name, url, tags },
-    ]);
-    e.target.value = '';
-  };
-
-  const treeData = buildTagTree(items);
+  const noteButton = useRef(null);
+  const fileButton = useRef(null);
+  const firstField = useRef(null);
+  const returnFocus = useRef(null);
+  const counter = useRef(0);
+  const downloads = useRef(new Set());
+  const treeData = useMemo(() => buildTagTree(items), [items]);
   const displayItems = selectedNode ? selectedNode.items : items;
 
+  useEffect(() => {
+    const urls = downloads.current;
+    return () => urls.forEach(url => URL.revokeObjectURL(url));
+  }, []);
+
+  useEffect(() => {
+    if (draft) firstField.current?.focus();
+    else returnFocus.current?.focus();
+  }, [draft]);
+
+  const closeDraft = () => {
+    setTitle('');
+    setError('');
+    setDraft(null);
+    returnFocus.current = (draft.file ? fileButton : noteButton).current;
+  };
+
+  const save = (event) => {
+    event.preventDefault();
+    if (!draft.file && !title.trim()) return;
+    const fields = new FormData(event.currentTarget);
+    const tags = normalizeTags(fields.get('tags'));
+    const item = { id: ++counter.current, tags };
+    if (draft.file) {
+      try {
+        item.url = URL.createObjectURL(draft.file);
+        downloads.current.add(item.url);
+      } catch {
+        setError('Could not prepare this file for download. Try again or cancel.');
+        return;
+      }
+      item.type = 'file';
+      item.name = draft.file.name;
+    } else {
+      item.type = 'note';
+      item.title = title.trim();
+      item.content = fields.get('content');
+    }
+    setItems(previous => [item, ...previous]);
+    setSelectedNode(null);
+    closeDraft();
+  };
+
   return (
-    <div className="h-full w-full bg-gray-900 text-white p-4 flex">
-      <div className="w-1/3 border-r border-gray-700 pr-2 overflow-auto">
-        <button
-          onClick={() => setSelectedNode(null)}
-          className="text-sm text-blue-400 hover:underline mb-2"
-        >
-          All Items
-        </button>
-        <TagTree data={treeData} onSelect={setSelectedNode} />
-      </div>
-      <div className="flex-1 pl-4 flex flex-col">
-        <div className="mb-2 space-x-2">
-          <button
-            onClick={addNote}
-            className="px-2 py-1 bg-blue-600 rounded"
-          >
-            Add Note
-          </button>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="px-2 py-1 bg-blue-600 rounded"
-          >
-            Add File
-          </button>
+    <div className={`${lab.lab} ${lab.page}`}>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className={lab.caption}>This window only</p>
+          <h2 className={lab.title}>Evidence Vault</h2>
+        </div>
+        <div className={draft ? 'hidden' : 'flex flex-wrap gap-2'}>
+          <button ref={noteButton} onClick={() => setDraft({})} className={lab.action}>Add Note</button>
+          <button ref={fileButton} onClick={() => fileInputRef.current?.click()} className={lab.secondary}>Add File</button>
           <input
             ref={fileInputRef}
             type="file"
-            className="hidden"
-            onChange={handleFileChange}
+            aria-label="Select file"
+            hidden
+            onChange={event => {
+              const file = event.target.files?.[0];
+              if (file) setDraft({ file });
+              event.target.value = '';
+            }}
           />
         </div>
-        <ul className="flex-1 overflow-auto space-y-2">
-          {displayItems.map((item) => (
-            <li key={item.id} className="p-2 bg-gray-800 rounded">
-              {item.type === 'note' ? (
-                <div>
-                  <h4 className="font-semibold">{item.title}</h4>
-                  <p className="text-sm whitespace-pre-wrap">{item.content}</p>
-                </div>
-              ) : (
-                <div>
-                  <h4 className="font-semibold">{item.name}</h4>
-                  <a
-                    href={item.url}
-                    download
-                    className="text-blue-400 underline text-sm"
-                  >
-                    Download
-                  </a>
-                </div>
+      </header>
+      <p className={lab.copy}>Notes and files stay here until you close this window.</p>
+      <div className={lab.vault}>
+        <nav aria-label="Filter by tag">
+          <button onClick={() => setSelectedNode(null)} aria-pressed={!selectedNode}>All Items</button>
+          <TagTree data={treeData} onSelect={setSelectedNode} selected={selectedNode} />
+        </nav>
+        <div className="min-w-0 space-y-3">
+          {draft && (
+            <form onSubmit={save} className={`${lab.panel} space-y-3`}>
+              {draft.file ? <h3 className={lab.title}>{draft.file.name}</h3> : (
+                <>
+                  <label>Note title
+                    <input aria-label="Note title" ref={firstField} required className={lab.field} value={title} onChange={e => setTitle(e.target.value)} />
+                  </label>
+                  <label>Note content
+                    <textarea aria-label="Note content" name="content" rows={4} className={lab.field} />
+                  </label>
+                </>
               )}
-              {item.tags.length > 0 && (
-                <p className="text-xs mt-1 text-gray-400">
-                  Tags: {item.tags.join(', ')}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
+              <label>Tags
+                <input aria-label="Tags" name="tags" className={lab.field} ref={draft.file ? firstField : null} placeholder="Project/Reviews, Notes" />
+              </label>
+              <p className={lab.copy}>Separate tags with commas. Use / for nested tags.</p>
+              {error && <p role="alert">{error}</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={!draft.file && !title.trim()} className={lab.action}>
+                  {draft.file ? 'Save file' : 'Save note'}
+                </button>
+                <button type="button" onClick={closeDraft} className={lab.secondary}>Cancel</button>
+              </div>
+            </form>
+          )}
+          {!draft && items.length === 0 && (
+            <div className={lab.panel}>
+              <h3 className={lab.title}>Start a collection</h3>
+              <p className={lab.copy}>Add a note or choose a file. Use tags to group related items and find them here.</p>
+            </div>
+          )}
+          <ul className="space-y-3">
+            {displayItems.map(item => (
+              <li key={item.id} className={lab.panel}>
+                <h3 className="font-semibold">{item.title || item.name}</h3>
+                {item.type === 'note' ? (
+                  <p className="mt-2 whitespace-pre-wrap text-sm">{item.content}</p>
+                ) : (
+                  <a href={item.url} download={item.name} className="text-sm text-cyan-300 underline">Download</a>
+                )}
+                {item.tags.length > 0 && <p className="mt-2 text-sm text-slate-300">Tags: {item.tags.join(', ')}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   );

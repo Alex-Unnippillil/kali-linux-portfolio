@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import lab from '../Simulation.module.css';
 import SimulationBanner from '../SimulationBanner';
 import SimulationReportExport from '../SimulationReportExport';
 import { recordSimulation } from '../../../utils/simulationLog';
@@ -613,7 +614,7 @@ function Autopsy({ initialArtifacts = null }) {
   }, [artifacts]);
 
   return (
-    <div className="flex h-full w-full flex-col space-y-4 bg-kali-surface p-4 text-kali-text">
+    <div className={`${lab.lab} ${lab.page} space-y-4`}>
       <div
         aria-live="polite"
         className="sr-only"
@@ -623,35 +624,44 @@ function Autopsy({ initialArtifacts = null }) {
         toolName="Autopsy"
         message="Evidence reviews use offline datasets and deterministic timelines for safe demos."
       />
-      <div className="flex space-x-2">
-        <input
-          type="text"
-          value={caseName}
-          onChange={(e) => setCaseName(e.target.value)}
-          aria-label="Case name"
-          placeholder="Case name"
-          className="min-w-0 flex-grow rounded border border-kali-border/60 bg-kali-dark px-2 py-1 text-kali-text focus:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus/80"
-        />
-        <button
-          onClick={createCase}
-          className="rounded border border-kali-accent/80 bg-kali-accent px-3 py-1 font-semibold text-kali-text shadow-sm transition hover:bg-kali-accent/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus"
-        >
-          Create Case
-        </button>
-      </div>
+      <form className={`${lab.panel} space-y-3`} onSubmit={event => {
+        event.preventDefault();
+        createCase();
+      }}>
+        <h2 className={lab.title}>{currentCase ? 'Switch case' : 'Open a case'}</h2>
+        {!currentCase && <p className={lab.copy}>Give the case a name to explore the sample artifacts and timeline.</p>}
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={caseName}
+            onChange={(e) => setCaseName(e.target.value)}
+            aria-label="Case name"
+            placeholder="Case name"
+            className={`${lab.field} min-w-0 flex-[1_1_12rem]`}
+          />
+          <button
+            type="submit"
+            disabled={!caseName.trim()}
+            className={lab.action}
+          >
+            Create Case
+          </button>
+        </div>
+      </form>
       <a
         href="https://sleuthkit.org/autopsy/docs/user-docs/"
         target="_blank"
         rel="noopener noreferrer"
-        className="text-sm font-medium text-kali-accent underline"
+        className="inline-block text-sm font-medium text-sky-300 underline"
       >
         Autopsy documentation
       </a>
       {currentCase && (
         <div className="space-y-2">
           <div className="text-sm">Current case: {currentCase}</div>
-          <div className="flex space-x-2 items-center">
+          <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label="Case plugin"
               value={selectedPlugin}
               onChange={(e) => setSelectedPlugin(e.target.value)}
               className="rounded border border-kali-border/60 bg-kali-dark px-2 py-1 text-kali-text focus:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus/80"

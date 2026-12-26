@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import lab from './Simulation.module.css';
 import FormError from '../ui/FormError';
 import {
   loadProfiles,
@@ -188,7 +189,12 @@ const BleSensor: React.FC = () => {
   };
 
   return (
-    <div className="h-full w-full bg-black p-4 text-white">
+    <div className={`${lab.lab} ${lab.page}`}>
+      <header className="mb-4 space-y-1">
+        <p className={lab.caption}>Bluetooth profiles</p>
+        <h2 className={lab.title}>Sensor inspector</h2>
+        <p className={lab.copy}>Browse a saved profile or choose a device with your browser. Profiles are saved locally.</p>
+      </header>
       {!supported && (
         <p className="mb-4 text-sm text-yellow-400">
           Web Bluetooth is not supported in this browser.
@@ -198,12 +204,13 @@ const BleSensor: React.FC = () => {
       <button
         onClick={handleScan}
         disabled={!supported || busy}
-        className="mb-4 rounded bg-blue-600 px-3 py-1 disabled:opacity-50"
+        className={`${lab.action} mb-4`}
+        aria-busy={busy}
       >
-        Scan for Devices
+        {busy ? 'Waiting for device…' : 'Scan for Devices'}
       </button>
 
-      <div className="mb-4 rounded border border-gray-700 bg-gray-900/70 p-3 text-xs text-gray-200">
+      <div className={`${lab.panel} mb-4 text-sm`}>
         <p>
           <span className="font-semibold text-white">Quick Stats:</span>{' '}
           {filteredServices.length} service
@@ -223,7 +230,7 @@ const BleSensor: React.FC = () => {
           <p className="mb-2 font-bold">Saved Profiles</p>
           <ul className="space-y-1">
             {profiles.map((p) => (
-              <li key={p.deviceId} className="flex items-center space-x-2">
+              <li key={p.deviceId} className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => {
                     setActiveDeviceId(p.deviceId);
@@ -269,12 +276,12 @@ const BleSensor: React.FC = () => {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Filter services/characteristics…"
-          className="w-full max-w-md rounded border border-gray-700 bg-gray-900 px-2 py-1 text-sm text-white placeholder:text-gray-500"
+          className={`${lab.field} max-w-md`}
         />
         <button
           onClick={downloadActiveProfile}
           disabled={!services.length || !activeDeviceId}
-          className="rounded border border-gray-600 px-3 py-1 text-sm text-cyan-200 disabled:opacity-40"
+          className={lab.secondary}
         >
           Export JSON
         </button>
@@ -296,7 +303,7 @@ const BleSensor: React.FC = () => {
       </ul>
 
       {!filteredServices.length && services.length > 0 && (
-        <p className="mt-3 text-sm text-gray-400">
+        <p role="status" className="mt-3 text-sm text-gray-300">
           No services matched your filter.
         </p>
       )}

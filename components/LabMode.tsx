@@ -26,7 +26,7 @@ export default function LabMode({ children }: Props) {
       }
 
       const stored = localStorage.getItem('lab-mode');
-      if (stored === 'true') setEnabled(true);
+      if (storedPersist !== 'false' && stored === 'true') setEnabled(true);
     } catch {
       /* ignore */
     }
@@ -84,7 +84,9 @@ export default function LabMode({ children }: Props) {
   const clearState = () => {
     setEnabled(false);
     setAutoEnable(false);
+    setPersistChoice(true);
     try {
+      localStorage.removeItem('lab-mode:persist');
       localStorage.removeItem('lab-mode');
       localStorage.removeItem('lab-mode:auto');
     } catch {
@@ -93,27 +95,27 @@ export default function LabMode({ children }: Props) {
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col overflow-auto bg-slate-950 text-slate-100">
       <div
-        className="bg-ub-yellow p-2 text-xs text-black"
+        className="shrink-0 border-b border-sky-300/25 bg-sky-400/10 p-3 text-sm text-sky-100"
         aria-label="training banner"
       >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="leading-snug">
             {enabled
               ? 'Lab Mode on: actions stay simulated.'
               : 'Lab Mode off: enable for guided practice.'}
           </span>
-          <div className="flex flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={toggle}
-              className="w-full rounded bg-ub-green px-2 py-1 text-xs font-semibold text-black sm:w-auto"
+              className="rounded-lg bg-sky-300 px-4 py-2 font-semibold text-slate-950 hover:bg-sky-200"
               type="button"
             >
               {enabled ? 'Disable' : 'Enable'}
             </button>
-            <details className="w-full rounded border border-black/20 bg-white/60 p-2 text-left text-[11px] text-black sm:w-auto">
-              <summary className="cursor-pointer font-semibold text-xs text-black">
+            <details className="rounded-lg border border-sky-200/25 bg-slate-900 p-2 text-left text-sm text-white">
+              <summary className="cursor-pointer font-semibold text-sky-100">
                 Advanced options
               </summary>
               <div className="mt-2 space-y-2">
@@ -138,7 +140,7 @@ export default function LabMode({ children }: Props) {
                 <button
                   type="button"
                   onClick={clearState}
-                  className="w-full rounded bg-black/10 px-2 py-1 text-left text-xs font-semibold text-black hover:bg-black/20"
+                  className="w-full rounded bg-slate-700 px-3 py-2 text-left text-sm font-semibold text-white hover:bg-slate-600"
                 >
                   Reset saved state
                 </button>
@@ -148,7 +150,7 @@ export default function LabMode({ children }: Props) {
         </div>
       </div>
       {enabled && (
-        <div className="mt-2 flex-1 overflow-hidden">
+        <div className="mt-2 min-h-48 flex-1 overflow-hidden">
           <div className="h-full overflow-y-auto overflow-x-hidden">{children}</div>
         </div>
       )}

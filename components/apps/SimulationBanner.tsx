@@ -13,21 +13,21 @@ const SimulationBanner: React.FC<SimulationBannerProps> = ({
 }) => {
   return (
     <div
-      className={`mb-3 flex items-start gap-3 rounded-md border border-[color:color-mix(in_srgb,var(--color-accent)_55%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,var(--kali-overlay)_12%)] px-3 py-2 text-sm text-[color:var(--color-text)] shadow-[0_8px_24px_rgba(0,0,0,0.28)] ${className}`}
+      className={`mb-3 flex shrink-0 items-start gap-2.5 rounded-xl border border-[color:color-mix(in_srgb,var(--color-accent)_55%,transparent)] bg-[color:color-mix(in_srgb,var(--kali-panel)_88%,var(--kali-overlay)_12%)] px-3 py-2 text-sm text-[color:var(--color-text)] shadow-[0_8px_24px_rgba(0,0,0,0.28)] ${className}`}
       role="status"
       aria-live="polite"
     >
       <span
         aria-hidden
-        className="mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[color:color-mix(in_srgb,var(--color-accent)_30%,transparent)] text-base font-bold text-kali-accent shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-accent)_75%,transparent)]"
+        className="mt-0.5 inline-flex shrink-0 items-center justify-center rounded-md bg-sky-300/10 px-2 py-1 text-xs font-bold tracking-wide text-sky-200 ring-1 ring-inset ring-sky-300/30"
       >
         SIM
       </span>
-      <div className="leading-snug">
-        <p className="font-semibold uppercase tracking-wide text-[color:var(--color-muted)]">
+      <div className="min-w-0 leading-snug">
+        <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
           {toolName} Simulation
         </p>
-        <p className="text-[color:var(--color-text)]">{message}</p>
+        <p className="mt-0.5 text-[color:var(--kali-text-muted)]">{message}</p>
       </div>
     </div>
   );

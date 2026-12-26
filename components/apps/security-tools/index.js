@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import lab from '../Simulation.module.css';
 import LabMode from '../../LabMode';
 import CommandBuilder from '../../CommandBuilder';
 import FixturesLoader from '../../FixturesLoader';
@@ -90,7 +91,7 @@ export default function SecurityTools() {
       key={t.id}
       aria-pressed={active === t.id}
       onClick={() => setActive(t.id)}
-      className={`px-2 py-1 text-xs ${active === t.id ? 'bg-ub-yellow text-black' : 'bg-ub-cool-grey text-white'} mr-1 mb-2`}
+      className={`px-2 py-1 text-xs ${active === t.id ? 'bg-sky-300 text-slate-950 rounded-lg' : 'bg-slate-800 text-slate-100 rounded-lg'} mr-1 mb-2`}
     >
       {t.label}
     </button>
@@ -98,47 +99,52 @@ export default function SecurityTools() {
 
   if (!authorized) {
     return (
-      <div className="w-full h-full bg-ub-dark text-white p-4 flex flex-col items-center justify-center text-center">
-        <p className="mb-4 text-sm">
-          Security tools are for lab use only. Review{' '}
-          <a
-            href="https://csrc.nist.gov/publications/detail/sp/800-115/final"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline"
+      <div className={`${lab.lab} ${lab.page} ${lab.center}`}>
+        <section className={`${lab.panel} space-y-4`}>
+          <p className={lab.caption}>Offline samples</p>
+          <h2 className={lab.title}>Security lab</h2>
+          <p className={lab.copy}>Browse sample alerts, search training logs and compare reports in your browser.</p>
+          <p className={lab.copy}>
+            Security tools are for lab use only. Review{' '}
+            <a
+              href="https://csrc.nist.gov/publications/detail/sp/800-115/final"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+            >
+              NIST SP 800-115
+            </a>{' '}
+            and{' '}
+            <a
+              href="https://owasp.org/www-project-web-security-testing-guide/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+            >
+              OWASP Testing Guide
+            </a>{' '}
+            before proceeding.
+          </p>
+          <button
+            onClick={acceptLab}
+            className={`${lab.action} w-full`}
           >
-            NIST SP 800-115
-          </a>{' '}
-          and{' '}
-          <a
-            href="https://owasp.org/www-project-web-security-testing-guide/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline"
-          >
-            OWASP Testing Guide
-          </a>{' '}
-          before proceeding.
-        </p>
-        <button
-          onClick={acceptLab}
-          className="px-2 py-1 bg-ub-green text-black text-xs rounded"
-        >
-          Enter Lab
-        </button>
+            Enter Lab
+          </button>
+        </section>
       </div>
     );
   }
 
   return (
     <LabMode>
-      <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-ub-dark p-2 text-white lg:flex-row">
+      <div className={`${lab.lab} flex h-full w-full flex-col gap-3 overflow-auto p-3 text-white lg:flex-row`}>
         <div className="flex-1 min-w-0 min-h-0 space-y-2 overflow-auto pr-0 lg:pr-3">
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="Search all tools"
-            className="w-full rounded border border-black/20 bg-white p-1 text-xs text-black"
+            className={lab.field}
             aria-label="Search tools"
           />
           {query ? (
@@ -226,7 +232,7 @@ export default function SecurityTools() {
                     className="h-24 w-full p-1 text-black"
                     aria-label="Sample file contents"
                   />
-                  <button onClick={runYara} className="mt-2 bg-ub-green px-2 py-1 text-xs text-black">Scan</button>
+                  <button onClick={runYara} className={`${lab.action} mt-2`}>Scan</button>
                   {yaraResult && <div role="status" className="mt-2 text-xs">{yaraResult}</div>}
                 </div>
               )}

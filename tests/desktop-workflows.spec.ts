@@ -92,15 +92,14 @@ const scenarios: Record<string, (frame: Locator) => Promise<void>> = {
     await expect(frame).toContainText('1 / 8');
   },
   'evidence-vault': async frame => {
-    const dialogHandler = async (dialog: import('@playwright/test').Dialog) =>
-      dialog.accept(dialog.message().includes('title') ? 'Lab note' : 'Local only');
-    frame.page().on('dialog', dialogHandler);
-    try {
-      await button(frame, 'Add Note').click();
-      await expect(frame).toContainText('Lab note');
-    } finally {
-      frame.page().off('dialog', dialogHandler);
-    }
+    await button(frame, 'Add Note').click();
+    await frame.getByLabel('Note title', { exact: true }).fill('Lab note');
+    await frame.getByLabel('Note content', { exact: true }).fill('Local only');
+    await frame.getByLabel('Tags', { exact: true }).fill('Research');
+    await button(frame, 'Save note').click();
+    await expect(frame.getByRole('heading', { name: 'Lab note' })).toBeVisible();
+    await expect(frame.getByText('Local only', { exact: true })).toBeVisible();
+    await expect(button(frame, 'Research')).toBeVisible();
   },
   reaver: async frame => {
     await button(frame, 'Next').click();

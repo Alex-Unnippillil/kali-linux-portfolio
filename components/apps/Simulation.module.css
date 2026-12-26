@@ -1,0 +1,80 @@
+/* Opt in at the individual app root. The window can be phone-sized on a wide display. */
+.lab {
+  --lab-line: color-mix(in srgb, var(--color-info) 24%, var(--color-muted));
+  --lab-ink: color-mix(in srgb, var(--color-info) 55%, var(--kali-text));
+  container: lab / inline-size;
+  min-width: 0;
+  color: var(--kali-text);
+  background: var(--kali-bg);
+  overflow-wrap: anywhere;
+  scrollbar-color: var(--lab-line) transparent;
+}
+.lab :is(button, summary, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--lab-ink);
+  outline-offset: 2px;
+}
+.lab :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.lab :is(button, summary):not(:disabled) { cursor: pointer; }
+.lab :is(button, input, select, textarea):disabled { cursor: not-allowed; }
+.lab :where(button):enabled:hover { filter: brightness(1.13); }
+@media (prefers-reduced-motion: no-preference) {
+  .lab :where(button) { transition: filter .14s ease, background-color .14s ease; }
+}
+.page {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: radial-gradient(ellipse at top left, rgb(var(--color-info-rgb) / .095), transparent 65%), var(--color-bg);
+  padding: clamp(12px, 3cqi, 26px);
+}
+.center { display: flex; flex-direction: column; }
+.center > * { margin: auto; width: min(100%, 28rem); }
+.panel {
+  border: 1px solid var(--lab-line);
+  background: var(--color-surface);
+  border-radius: 14px;
+  padding: clamp(14px, 3cqi, 24px);
+  min-width: 0;
+}
+.title { font-size: 1.25rem; line-height: 1.3; font-weight: 650; }
+.caption {
+  color: var(--lab-ink);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  font-size: .75rem;
+}
+.copy { color: var(--kali-text-muted); font-size: .9rem; line-height: 1.55; }
+.action, .secondary {
+  font-size: .9rem;
+  line-height: 1.25;
+  font-weight: 650;
+  padding: .6rem .95rem;
+  border-radius: .55rem;
+}
+.lab .action { background-color: var(--lab-ink); color: var(--color-bg); }
+.lab .secondary { color: var(--kali-text); background: var(--color-muted); border: 1px solid var(--lab-line); }
+.lab .action:disabled, .lab .secondary:disabled { opacity: .55; }
+.field {
+  display: block;
+  background: var(--color-bg);
+  border: 1px solid var(--lab-line);
+  border-radius: .5rem;
+  padding: .5rem .75rem;
+  color: var(--kali-text);
+  width: 100%;
+}
+.vault {
+  display: grid;
+  grid-template-columns: minmax(9rem, 24%) minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.vault nav { border-inline-end: 1px solid var(--lab-line); padding: .45rem .85rem .45rem .15rem; }
+.vault nav :is(summary, button) { padding-block: .3rem; }
+.vault nav button[aria-pressed=true] { color: var(--lab-ink); font-weight: 700; }
+.vault label { display: grid; gap: .3rem; font-size: .9rem; }
+@container lab (max-width: 34rem) {
+  .vault { grid-template-columns: minmax(0, 1fr); }
+  .vault nav { max-height: 9rem; overflow-y: auto; border: none; border-bottom: 1px solid var(--lab-line); }
+}
