@@ -6,7 +6,7 @@ The homepage always opens the Kali/Linux operating-system clone. There is no
 portfolio landing page or mode-selection detour. The brief existing boot and
 return-visit behavior, wallpaper, launcher, dock, window chrome, settings and app
 registry remain. The homepage starts with all apps closed. Visitors can open
-About Alex from its shortcut, the launcher, `/about` or `/?app=about`.
+About Alex from Workspace & Media, the Applications menu, `/about` or `/?app=about`.
 
 About → Projects and Project Gallery share one catalog. Selecting a project opens
 its details **inside that window**; Back restores the search/filter state and

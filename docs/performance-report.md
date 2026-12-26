@@ -1,5 +1,25 @@
 # Performance report
 
+## Desktop folders and in-game controls
+
+The Next.js build report for [cdca6a1](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/cdca6a1) lists 271 kB first-load JavaScript for the root route in both the server build and the static export. The earlier arcade release also reported 271 kB. The 688b16f export retains the same estimate. The Pages Router shared line increased from 314 to 315 kB and its CSS from 49.1 to 49.2 kB. These rounded build estimates are independent of page load time.
+
+The new artwork is generated offline. Sizes below are byte counts from the production files. They describe complete asset sets, not per-visit transfer sizes. Only opened windows request their artwork. A missing cover falls back to the original icon and a missing vehicle frame falls back to canvas drawing.
+
+| Asset set | WebPs | Encoded bytes |
+| --- | ---: | ---: |
+| Workspace and Media | 17 | 141,300 |
+| Utilities and Widgets | 16 | 160,264 |
+| Security Simulations | 29 | 259,786 |
+| New glider angles and interceptor | 6 | 54,066 |
+| Existing Games Arcade covers | 35 | 564,510 |
+
+The same Chromium capture script opened each target at 1366 × 768 and 390 × 844. The first run recorded 36 automatic game Help dialogs, covering 18 titles at both sizes. After the controls update it recorded zero. This removes one required dismissal in each of those fresh game sessions. The Lane Runner test compares elapsed-time behavior at simulated 60, 120, 144 and 240 Hz. It does not measure physical display frame rates.
+
+The wallpaper contrast check previously made one 64 × 64 pixel read on each fresh launch of Calculator and Tic Tac Toe. Blocking that read on Tic Tac Toe produced one uncaught exception in each of Chromium, Firefox and WebKit. Repeating all six launches on 77ef280 produced zero such reads and zero exceptions. Eight bundled backgrounds use precomputed contrast decisions. A denied read for a custom wallpaper uses a safe fallback. This measures the eliminated operation, not a page speed change.
+
+The separate 3D preview now schedules a redraw on interaction and disposes its frame, listeners, renderer, geometry and materials when closed. Its lifecycle regression uses a mock WebGL renderer. Hardware performance is unmeasured. The service worker excludes a 2,881,698-byte Monaco editor chunk from precaching, so a cold offline visit cannot assume the full editor is cached. Lighthouse and bundle-budget checks are unconfigured in this repository.
+
 ## Arcade measurements
 
 [Games Arcade review](arcade-review.md) covers 35 games. The comparisons below are targeted samples on Windows in local Playwright Chromium. Each comparison used the same instrumentation for both versions. Counts describe work scheduled in a specific scene. The results do not quantify CPU usage, battery life, frame rate or load time for users.

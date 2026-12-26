@@ -1,8 +1,16 @@
 # Gameplay audit
 
+## Direct play and controls
+
+[Open the arcade](https://unnippillil.com/?app=desktop-folder-games) or [see the current 101-entry audit](application-audit.md#per-application-findings-and-results). At [cdca6a1](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/cdca6a1), fresh desktop games no longer require dismissing a Help dialog. Eighteen games previously opened one. Short instructions now appear next to the board and controls, and the optional guide and key editor remain available. Choose a level or press Play in games that wait for a start action. A reduced-motion preference can start a game paused.
+
+Lane Runner interpolates five pre-rendered poses by elapsed time. Asteroids renders a new interceptor. Both keep their canvas drawing paths while images load. The Physics Lab scale manager receives the observed parent dimensions so a narrower playfield does not retain a previous window size.
+
+The binding tests check custom fire prompts, swapping steering with restart, swapping fire with pause and avoiding modified keystrokes. The input handling also restores saved 2048 controls before Help opens. A delayed daily record no longer blocks the first 2048 move. The board and random sequence restore locally, and the higher record is retained when the file arrives. The Frogger countdown test now advances browser time explicitly so the idle and first-hop checks are independent of host load. The [QA record](qa-progress.md) lists the tested builds and limitations. The tables below retain the earlier gameplay review.
+
 ## Games Arcade follow-up
 
-Use the [35-game review](arcade-review.md) for the latest repairs, visual evidence, browser results and remaining checks. It supersedes the earlier game-specific rows below. The original tables retain the historical baseline and scope of earlier tests.
+Use the [35-game review](arcade-review.md) for the previous repairs, visual evidence, browser results and remaining checks. It supersedes the earlier game-specific rows below. The original tables retain the historical baseline and scope of earlier tests.
 
 The [launcher](../components/apps/arcade/ArcadeShelf.jsx) uses the existing [folder registry](../data/desktopFolders.js). The [catalog](../components/apps/arcade/catalog.js) supplies genres and artwork, with a fallback for any newly registered game. Match results by name or identifier and use the existing window manager to open the selected game. The [Playwright configuration](../playwright.games.config.ts) gathers every registered game, its window lifecycle, the launcher and dedicated gameplay suites.
 

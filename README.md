@@ -8,7 +8,7 @@ Repository: https://github.com/Alex-Unnippillil/kali-linux-portfolio
 ## Desktop-first reliability update
 
 The homepage opens the **Kali/Linux desktop** with no app windows open.
-Launch About Alex from the desktop or Applications menu. In About → Projects or
+Open **Workspace & Media → About Alex** or find About Alex in the Applications menu. In About → Projects or
 Project Gallery, select a project to read its architecture, then go Back without
 losing your search. Direct About, project and contact URLs open their OS windows.
 There is no separate landing page or entry-mode preference.
@@ -395,7 +395,9 @@ The most common scripts (see `package.json#scripts` for the full list):
 ### Testing
 
 - Jest unit tests live in `__tests__/`.
-- Playwright tests live in `playwright/` and `playwright.config.ts`.
+- Playwright covers `tests/`, `playwright/` and `__tests__/playwright/`. Set `BASE_URL` to a running build and run `yarn playwright test`.
+- Run `yarn playwright test --config=playwright.apps.config.ts` and `yarn playwright test --config=playwright.games.config.ts` for the registry-driven Chromium, Firefox and WebKit checks. See [setup and retests](docs/qa-progress.md#reproduction-and-follow-up) for the static export.
+- See the [full inventory](docs/application-audit.md), [control changes](docs/gameplay-audit.md) and [performance measurements](docs/performance-report.md).
 - Accessibility pipeline can run locally via `yarn a11y` and in GitHub Actions via `.github/workflows/a11y.yml`.
 
 ### Accessibility

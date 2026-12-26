@@ -1,5 +1,71 @@
 # Desktop QA progress
 
+## Application and arcade update
+
+[Full browser checkpoint cdca6a1](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/cdca6a135be1cd224a0d62e56411d89ae1775dc8) follows the [arcade baseline](https://github.com/Alex-Unnippillil/kali-linux-portfolio/compare/8cc8965...cdca6a1). See the [101 per-entry results](application-audit.md#per-application-findings-and-results), [game controls](gameplay-audit.md) and [measured costs](performance-report.md). The four folders cover 17 workspace and media apps, 16 utilities, 29 simulations and 35 games.
+
+### Changes to check first
+
+- Files scopes drafts to verified handles. A shared folder name does not establish identity. Unmatched external drafts remain in the unsaved folder for manual recovery. Stale-tab edits, empty drafts, failed saves and permission failures have focused checks.
+- Search, categories, keyboard traversal and rendered covers now work in all four folders. The keyboard editor and optional game Help remain available. A new game can start without reading a guide.
+- A camera disconnect releases the preview. Unsupported browsers show the available controls. The recorder keeps its failure feedback and short-window controls. Tests use fake media streams or permission failure paths.
+- The simulation changes affect local examples, labels, responsive layouts, lesson focus and evidence management. The existing network policy and sandboxed resources remain in place. The database configuration was left alone.
+- The raw-module Jest suite now distinguishes components, workers, hooks and helper modules. Rendering an empty Radare2 workspace exposed an update loop. A stable fallback stops it. The unregistered 3D preview cleans up its rendering resources and handles unavailable WebGL.
+
+### Verification at the browser checkpoint
+
+Node 24.18.0, Yarn 4.9.2, Next.js 15.5.31 and Windows Playwright. Counts overlap between suites and are not additive.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| GitHub CI | [6/6 jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51877629486) | Build, typecheck, test, security, lockfile and lint |
+| Install and compile | Passed | Immutable install, dedupe, ESLint for 151 changed files, TypeScript, server build and static export |
+| Jest | 1,729/1,729, two snapshots | All 345 suites, including 134 raw-module checks, no skips |
+| Production release check | Passed, 441/441, 12 Pa11y scans, four route checks | 45 standalone pages, the catalog and 101 desktop targets across three engines, service worker enabled and blocked, Pa11y and route checks |
+| Standard Playwright | 427/427 | Chromium against the production server |
+| Static export | 438/441 on cdca6a1, both offline modes passed. See retests below. | Catalog, standalone pages, desktop windows and offline recovery |
+| Application matrix | 662/663 on cdca6a1, then 6/6 retry-path checks after the fixture repair | Registry workflows, window lifecycle and targeted application tests on the export |
+| Game matrix | 452/453 in the initial sweep and 247/249 at the checkpoint. All 96 focused follow-up checks passed. | Gameplay, input, display sizing and selected direct routes |
+| Screen sizes | 505 window and size combinations | Chromium initial sweep plus a targeted rerun of 215 launches, including every initial failure |
+| Public site | 63/63 Chromium interactions | Live release ID, 101 catalog entries, 97 decoded launcher covers, all four folders, selected workflows and 278 distinct first-party paths in the separate launcher walk-through |
+
+### Follow-up verification
+
+The [menu and folder release](https://github.com/Alex-Unnippillil/kali-linux-portfolio/commit/688b16f643e6ac487c545fe60bc0269f43c2d50b) includes the clean desktop introduced in 97a10f2. Open **Workspace & Media → About Alex** to enter the portfolio. [All six GitHub jobs](https://github.com/Alex-Unnippillil/kali-linux-portfolio/actions/runs/51883923228) passed.
+
+| Check | Updated evidence |
+| --- | --- |
+| Build | Immutable install, dedupe, ESLint over 180 changed files, TypeScript, 89 generated pages in the export |
+| Jest | 1,740/1,740 in 348 suites |
+| Production | verify:all passed with 441/441 launches, both offline modes, 12 Pa11y scans and four additional route checks. No Lighthouse or bundle-budget script is configured. |
+| Static export | 440/441 in the first run. The full repeat passed 441/441, plus both offline modes. |
+| Three-engine interaction checks | 66/66 on Settings, media and folder workflows. Another 15/15 covered arcade search, optional Help, delayed scoring, Frogger and vehicle motion. |
+| Live at 688b16f | 101 catalog targets, 97 shortcut covers, four folders, mobile launch, scoring, pause, keyboard move, undo and window close. No errors across 264 distinct first-party paths in this walk-through. |
+
+The desktop no longer replaces a saved folder layout with defaults on startup. The test moves Calculator and 2048 into a personal folder, reloads, searches, launches Calculator, closes both windows and reopens the folder. A second test opens the actual wallpaper menu in a short window, creates a folder, rejects a duplicate and reloads. A third opens Display and then Background in the same Settings window, checking keyboard focus. The original menu was hidden by a transparent layer. Menu positions now account for rendered height, and the Settings window receives the requested section.
+
+The Spotify direct page now uses the same player recovery controls as the desktop. A development overlay intercepted the retry action at the lower left. After centering the controls, both mock player routes passed in all three engines. The menu tests use isolated browser contexts. No personal desktop preferences were reset.
+
+One local static Chromium launch failed to connect while loading a font on Battleship. The font exists in the export. Three fresh launches each on the local export and on the public domain downloaded all five fonts including that file and reported no errors. The full rerun is reported above. The cause of the initial connection error was not established.
+
+A second run against the live domain passed all six Chromium and Firefox folder tests. Vercel Security Checkpoint rejected all three automated WebKit sessions before the desktop appeared. A separate rerun of the same three folder workflows across all engines on the local static build passed 9/9. The live WebKit result remains blocked. No access rules were changed.
+
+The screenshot review uses matched captures from fc2664d and the follow-up builds 334a012 through 688b16f. Each comparison identifies its build. The desktop tour shows the earlier cdca6a1 checkpoint. It predates the homepage change and context-menu repairs. The browser suites below describe specific scopes. A targeted repeat does not replace the original result.
+
+### Reproduction and follow-up
+
+Run `corepack yarn verify:all` with port 3000 free. Set `PUPPETEER_EXECUTABLE_PATH` to a local Chromium executable when Puppeteer has no bundled installation. The verifier starts a production server and closes it after the run. Use one build per checkout and keep its public assets intact through the browser checks. A separate checkout avoids serving an old bundle with new files. Run a separate `corepack yarn start` process for Playwright against a production build. Set `BASE_URL` to that origin, then run `corepack yarn playwright test`.
+
+For the static variant, run `corepack yarn export`, serve `out/` with extensionless HTML routes and set `BASE_URL` to that server. Set `NEXT_PUBLIC_STATIC_EXPORT=true` for the test process and `PLAYWRIGHT_YOUTUBE_CLIENT=1` only when exercising a keyed client build. Run `corepack yarn smoke`, `corepack yarn smoke:offline`, `corepack yarn playwright test --config=playwright.apps.config.ts` and `corepack yarn playwright test --config=playwright.games.config.ts`. Use the same checkout to build and test. The repository editor compares downloaded bytes, including line endings. Both three-engine configurations disable automatic retries. Playwright needs installed Chromium, Firefox and WebKit.
+
+The initial application matrix on 334a012 passed 590 of 609 cases. Nine editor byte comparisons used an LF checkout against a CRLF export. The corrected tests run from the build checkout and keep byte equality. Other failures revealed an offscreen lazy image, tests expecting a playlist service on a keyless export, browser-dependent file storage and camera modes, color input casing and a Firefox startup timeout. The initial game run passed 452 of 453. One Firefox Wordle check timed out before the board mounted. Wordle and the timed-out folder interaction each passed three isolated repeats. An immediate second navigation during YouTube setup interrupted WebKit resource loading. Seeding the saved queue before navigation retained the console and page error assertions. The offline workflow then passed twice in every engine. Firefox timed out on the Frogger clock and dropped a first tap on 2048 under load. Six isolated repeats passed, but a controlled score-file delay reproduced the missed move. A separate browser-clock check now covers idle time and the first hop. The 96-case rerun on 77ef280 covered those fixes and the game launches affected by wallpaper readback errors.
+
+A local run serving the earlier desktop bundle was invalidated when a concurrent update removed its portrait file. The merged build on 77ef280 passed 441/441 production launches. Its exported run recorded one Firefox timeout creating a page for Gomoku. The next full export on 4276869 passed 441/441. Another 39/39 checks covered About, folders and YouTube after the change to an initially empty desktop. See the [performance report](performance-report.md) for the wallpaper failure and reproduction.
+
+In the geometry sweep every window closed. The first run flagged 23 size combinations across ten apps, each corrected and rechecked. All appeared on the second pass without a window bounds failure. Some instruments, charts and history panels require scrolling. The editor and bookmark row retain internal horizontal scrolling. Seventeen games use their own controls and instructions in place of the shared cue element. Those annotations are distinct from clipped controls or an inaccessible window.
+
+Hardware camera recording, serial and Bluetooth access, physical gamepads, real high-refresh displays, external accounts, native file picker permissions and quota exhaustion require separate validation. External messages were not sent. The browser checks use local data, simulated media and mocked providers as applicable. These results cover specified actions and sizes. They do not establish that every setting, multiplayer condition or long-running session works on every device. Keep the remaining checks in the inventory open.
+
 ## Arcade checkpoint
 
 Start with the [game results](arcade-review.md) and [measurement notes](performance-report.md). All 35 games now have new artwork, gameplay or control refinements and interaction checks. The [inventory](application-audit.md) retains 101 targets in total. The previous code checkpoint below remains as a record of the wider desktop work.
@@ -105,7 +171,7 @@ Commit 6075bd1 checks the actual letters and restores the editor from stored wor
 
 The changes through 3930c7c passed `yarn verify:all`. The run included 330 passing Jest suites, 1,449 passing tests and two passing snapshots. The production build generated 89 pages. It passed 441 launch checks across three engines, both worker policies, 12 Pa11y checks and four route checks. The default Playwright run passed all 284 Chromium cases. The portfolio configuration passed all 114 selected Chromium, Firefox and WebKit cases. Some tests are shared between those runs. Their counts should not be added together as unique cases.
 
-The repository's existing skipped raw-file smoke suite, `__tests__/apps.smoke.test.tsx`, includes non-component modules such as hooks and workers. Its 132 cases remain skipped. Active browser checks follow actual registered windows and include a separate interaction for each entry.
+At this earlier checkpoint the raw-file Jest suite was skipped. The [application update](#application-and-arcade-update) restores it and tests non-components by their actual module type.
 
 The initial WebKit run found that an unfocused pointer action could leave the wrong control focused after a dialog closed. It also exposed expensive desktop repaints and a race in which the offline worker answered a request before a mocked provider could. Provider fixtures now own their responses. Separate tests exercise the production worker with live cache storage.
 

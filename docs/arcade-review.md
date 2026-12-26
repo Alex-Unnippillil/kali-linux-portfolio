@@ -2,6 +2,10 @@
 
 [Play Games Arcade](https://unnippillil.com/?app=desktop-folder-games) · [Browse the changes](https://github.com/Alex-Unnippillil/kali-linux-portfolio/compare/ca41f37...fc2664d) · [See the full application inventory](application-audit.md)
 
+## Latest control changes
+
+The [direct-play update](gameplay-audit.md#direct-play-and-controls) supersedes the launch and control details in this earlier review. For the current per-game results and remaining checks, see the [inventory](application-audit.md#per-application-findings-and-results).
+
 ## Scope
 
 The arcade contains 35 games. The launcher uses the desktop registry and has 14 action games, 12 puzzles and 9 tabletop games. Search accepts game names and identifiers. Each cover uses an original 544 × 320 WebP render. A failed or missing cover falls back to the registered icon. Filter with the category buttons or type to search. Press Enter to open the first match, or use the arrow keys to move between tiles. The boards and controls stay inside the existing desktop window system.
