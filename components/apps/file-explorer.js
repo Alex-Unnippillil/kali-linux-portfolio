@@ -27,6 +27,7 @@ export async function openFileDialog(options = {}) {
   return await new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
+    input.oncancel = () => resolve(null);
     if (options?.multiple) input.multiple = true;
     if (options?.types) {
       const accept = options.types
@@ -79,6 +80,9 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const draftWrite = useRef(Promise.resolve());
+  const fileRequest = useRef(null);
   const [previewData, setPreviewData] = useState(null);
   const [fauxTree, setFauxTree] = useState(null);
   const [fauxPathIds, setFauxPathIds] = useState(['root']);
@@ -90,7 +94,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
   const [searchProgress, setSearchProgress] = useState({ scanned: 0, skipped: 0 });
   const workerRef = useRef(null);
 
-  const hasWorker = typeof Worker !== 'undefined';
+  const hasWorker = typeof Worker === 'function';
   const {
     supported: opfsSupported,
     root,
@@ -106,9 +110,8 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
       typeof FileSystemDirectoryHandle.prototype.values === 'function');
   const canPickExternalFolder =
     typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
-  const canUseFileSystem = opfsSupported || canUseDirectoryHandles;
-  const isFauxMode = !canUseFileSystem;
   const canOpenExternal = canPickExternalFolder && canUseDirectoryHandles;
+  const isFauxMode = !opfsSupported && !canOpenExternal;
   const {
     currentDirectory: dirHandle,
     directories: dirs,
@@ -178,16 +181,24 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     syncFauxDirectory(tree, pathIds);
   }, [isFauxMode, context, initialPath, pathProp, syncFauxDirectory]);
 
-  const saveBuffer = async (name, data) => {
-    if (unsavedDir) await opfsWrite(name, data, unsavedDir);
+  const saveBuffer = (name, data) => {
+    if (!unsavedDir) return;
+    // A slow older keystroke must not replace a newer draft or resurrect a saved one.
+    draftWrite.current = draftWrite.current.then(async () => {
+      if (!await opfsWrite(name, data, unsavedDir)) {
+        setLocationError('Draft storage unavailable. Save before closing Files.');
+      }
+    });
   };
 
   const loadBuffer = async (name) => {
     if (!unsavedDir) return null;
+    await draftWrite.current;
     return await opfsRead(name, unsavedDir);
   };
 
   const removeBuffer = async (name) => {
+    await draftWrite.current;
     if (unsavedDir) await opfsDelete(name, unsavedDir);
   };
 
@@ -207,6 +218,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
       }
       await openHandle(handle, { recordRecent: true, setAsRoot: true });
     } catch (error) {
+      if (error?.name === 'AbortError') return;
       const message =
         error?.name === 'NotAllowedError'
           ? 'Folder access was blocked. Re-run and grant permission to continue.'
@@ -234,8 +246,14 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     }
   };
 
-  const readFileContent = async (fileHandle, streamToUI = true) => {
+  const readFileContent = async (fileHandle) => {
     const file = await fileHandle.getFile();
+    // Never round-trip binary data through an editable UTF-8 string.
+    if (/^(image|video|audio)\//i.test(file.type) || file.type === 'application/pdf' ||
+        /\.(pdf|webm|mp4|png|gif|jpe?g|webp|zip|wasm)$/i.test(file.name) ||
+        new Uint8Array(await file.slice(0, 4096).arrayBuffer()).includes(0)) {
+      return { file, binary: true, text: '' };
+    }
     if (!file.stream) {
       return { text: await file.text(), file };
     }
@@ -243,15 +261,10 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     const reader = file.stream().getReader();
     const decoder = new TextDecoder();
     let text = '';
-    let chunkCount = 0;
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       text += decoder.decode(value, { stream: true });
-      chunkCount += 1;
-      if (chunkCount % 8 === 0 && streamToUI) {
-        setContent(text);
-      }
     }
     text += decoder.decode();
     return { text, file };
@@ -270,7 +283,10 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
       if (directUrl) {
         return { type: 'pdf', url: directUrl };
       }
-      return null;
+      return { type: 'pdf', url: URL.createObjectURL(file) };
+    }
+    if (file && /\.(webm|mp4)$/i.test(lower)) {
+      return { type: 'video', url: URL.createObjectURL(file) };
     }
     if (lower.endsWith('.json')) {
       try {
@@ -291,51 +307,50 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
   };
 
   const ensureSaved = async () => {
+    if (saving) return false;
     if (!hasUnsavedChanges) return true;
     const shouldSave = window.confirm(
       'You have unsaved changes. Click OK to save before continuing, or Cancel to stay on this file.',
     );
     if (!shouldSave) return false;
-    await saveFile();
-    return true;
+    return saveFile();
   };
 
   const openFile = async (file) => {
     const proceed = await ensureSaved();
     if (!proceed) return;
-    setCurrentFile(file);
-    setPreviewData(null);
-    setContent('');
-    setSavedContent('');
-    let text = '';
-    if (opfsSupported) {
-      const unsaved = await loadBuffer(file.name);
-      if (unsaved !== null) text = unsaved;
-    }
+    const request = {};
+    fileRequest.current = request;
+    setLocationError(null);
     try {
       setLoading(true);
-      const { text: streamed, file: fetched } = await readFileContent(file.handle, !text);
-      if (!text) {
-        text = streamed;
-      }
+      const { text: streamed, file: fetched, binary } = await readFileContent(file.handle);
+      // Scope drafts to their folder. Root drafts keep the original name.
+      const key = [...path.map(entry => entry.name).filter(Boolean), file.name];
+      const draftKey = key.length === 1 ? file.name : encodeURIComponent(JSON.stringify(key));
+      const unsaved = !binary && opfsSupported ? await loadBuffer(draftKey) : null;
+      if (fileRequest.current !== request) return;
+      const text = unsaved ?? streamed;
       setPreviewData(buildPreview(file.name, fetched, text));
+      setCurrentFile({ ...file, binary, draftKey });
       setContent(text);
       setSavedContent(streamed);
     } catch (error) {
+      if (fileRequest.current !== request) return;
       const message =
         error?.name === 'NotAllowedError'
           ? 'Permission denied while opening file. Please allow access and retry.'
           : 'Unable to open file. The handle may no longer be available.';
       setLocationError(message);
     } finally {
-      setLoading(false);
+      if (fileRequest.current === request) setLoading(false);
     }
   };
 
   const openFauxFile = async (file) => {
     const proceed = await ensureSaved();
     if (!proceed) return;
-    setCurrentFile({ ...file, virtual: true });
+    setCurrentFile({ ...file, virtual: true, directory: fauxPathIds });
     setPreviewData(null);
     setContent('');
     setSavedContent('');
@@ -385,34 +400,54 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
   };
 
   const saveFile = async () => {
-    if (!currentFile) return;
+    if (!currentFile || currentFile.binary || currentFile.url || saving || loading) return false;
+    setLocationError(null);
     if (currentFile.virtual) {
-      if (!fauxTree) return;
-      const nextTree = updateFileContent(fauxTree, fauxPathIds, currentFile.id, content);
+      const nextTree = updateFileContent(fauxTree, currentFile.directory, currentFile.id, content);
+      if (nextTree === fauxTree || !saveFauxFileSystem(nextTree)) {
+        setLocationError('Could not save. Keep this file open and check browser storage.');
+        return false;
+      }
       setFauxTree(nextTree);
-      saveFauxFileSystem(nextTree);
+      syncFauxDirectory(nextTree, fauxPathIds);
       setSavedContent(content);
-      return;
+      setPreviewData(buildPreview(currentFile.name, null, content));
+      return true;
     }
+    setSaving(true);
     try {
       const writable = await currentFile.handle.createWritable();
       await writable.write(content);
       await writable.close();
-      if (opfsSupported) await removeBuffer(currentFile.name);
+      if (opfsSupported) await removeBuffer(currentFile.draftKey);
       setSavedContent(content);
+      if (previewData?.type === 'markdown' || previewData?.type === 'json') {
+        setPreviewData(buildPreview(currentFile.name, null, content));
+      }
+      return true;
     } catch (error) {
       setLocationError(
         error?.name === 'NotAllowedError'
           ? 'Save permission denied. Please allow file writes in the browser prompt.'
           : 'Failed to save file.',
       );
+      return false;
+    } finally {
+      setSaving(false);
     }
   };
 
   const onChange = (e) => {
     const text = e.target.value;
     setContent(text);
-    if (opfsSupported && currentFile && !currentFile.virtual) saveBuffer(currentFile.name, text);
+    if (opfsSupported && currentFile && !currentFile.virtual) saveBuffer(currentFile.draftKey, text);
+  };
+
+  const resetSearch = () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setResults([]);
+    setSearchStatus('idle');
   };
 
   const runSearch = () => {
@@ -431,14 +466,25 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
       );
       return;
     }
-    if (!dirHandle || !hasWorker) return;
+    if (!dirHandle || !hasWorker) {
+      setLocationError('Search requires an open folder and browser worker support.');
+      return;
+    }
+    setLocationError(null);
     setSearchStatus('searching');
     setSearchProgress({ scanned: 0, skipped: 0 });
     setResults([]);
     if (workerRef.current) workerRef.current.terminate();
-    if (typeof window !== 'undefined' && typeof Worker === 'function') {
-      workerRef.current = new Worker(new URL('./find.worker.js', import.meta.url));
-      workerRef.current.onmessage = (e) => {
+    const fail = () => {
+      resetSearch();
+      setLocationError('Search failed. Reopen the folder and try again.');
+    };
+    try {
+      const worker = new Worker(new URL('./find.worker.js', import.meta.url));
+      workerRef.current = worker;
+      worker.onerror = () => { if (workerRef.current === worker) fail(); };
+      worker.onmessage = (e) => {
+        if (workerRef.current !== worker) return;
         const payload = e.data;
         if (!payload) return;
         if (payload.type === 'result') {
@@ -454,7 +500,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
           workerRef.current = null;
         }
       };
-      workerRef.current.postMessage({
+      worker.postMessage({
         directoryHandle: dirHandle,
         query,
         options: {
@@ -464,19 +510,27 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
           skipBinary: true,
         },
       });
+    } catch {
+      fail();
     }
   };
 
   const stopSearch = () => {
     if (!workerRef.current) return;
-    workerRef.current.postMessage({ type: 'cancel' });
-    setSearchStatus('cancelling');
+    resetSearch();
   };
 
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  useEffect(() => {
+    setLoading(false);
+    resetSearch();
+    return () => {
+      fileRequest.current = null;
+      workerRef.current?.terminate();
+    };
+  }, [dirHandle]);
 
   useEffect(() => () => {
-    if (previewData?.type === 'image' && previewData.url) {
+    if (previewData?.url) {
       if (previewData.url.startsWith('blob:')) {
         URL.revokeObjectURL(previewData.url);
       }
@@ -492,20 +546,25 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     if (!targetDirId || targetDirId === dragState.id) return;
     const targetPath = [...fauxPathIds, targetDirId];
     const nextTree = moveEntry(fauxTree, dragState.sourcePath, dragState.id, targetPath);
+    if (!saveFauxFileSystem(nextTree)) {
+      setLocationError('Could not move this item. Check browser storage.');
+      return;
+    }
+    if (currentFile?.id === dragState.id) setCurrentFile({ ...currentFile, directory: targetPath });
     setFauxTree(nextTree);
-    saveFauxFileSystem(nextTree);
     syncFauxDirectory(nextTree, fauxPathIds);
     setDragState(null);
   };
 
+  const readOnly = currentFile?.binary || Boolean(currentFile?.url);
   const openExternal = (url) => {
     if (typeof window === 'undefined') return;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-ub-cool-grey text-white text-sm">
-      <div className="flex items-center space-x-2 p-2 bg-ub-warm-grey bg-opacity-40">
+    <div className="w-full h-full flex flex-col bg-slate-950 text-white text-sm overflow-auto">
+      <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-800 border-b border-white/10">
         <button
           onClick={isFauxMode
             ? () => {
@@ -528,7 +587,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
             Back
           </button>
         )}
-        <Breadcrumbs
+        <div className="min-w-0 overflow-auto"><Breadcrumbs
           path={activeBreadcrumbs}
           onNavigate={(index) => {
             if (isFauxMode) {
@@ -540,7 +599,8 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
               navigateToBreadcrumb(index);
             }
           }}
-        />
+        /></div>
+        {loading && <span role="status">Opening file…</span>}
         {locationError && (
           <div className="text-xs text-red-300" role="status">
             {locationError}
@@ -561,14 +621,14 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
             )}
             <button
               onClick={saveFile}
-              disabled={!hasUnsavedChanges || (currentFile.virtual && currentFile.url)}
+              disabled={!hasUnsavedChanges || readOnly || saving || loading}
               className={`px-2 py-1 rounded ${
                 hasUnsavedChanges && !(currentFile.virtual && currentFile.url)
                   ? 'bg-green-700 hover:bg-green-600'
                   : 'bg-black bg-opacity-40 cursor-not-allowed'
               }`}
             >
-              {currentFile.virtual && currentFile.url
+              {saving ? 'Saving…' : readOnly
                 ? 'Read-only'
                 : hasUnsavedChanges
                   ? 'Save changes'
@@ -577,8 +637,8 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
           </div>
         )}
       </div>
-      <div className="flex flex-1 overflow-hidden">
-        <div className="w-40 overflow-auto border-r border-gray-600">
+      <div className="flex flex-1 min-h-48 overflow-hidden">
+        <div className="w-[35%] max-w-52 shrink-0 overflow-auto border-r border-slate-700 bg-slate-900">
           <div className="p-2 font-bold">Recent</div>
           {isFauxMode
             ? (
@@ -587,13 +647,13 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
               </div>
             )
             : recent.map((r) => (
-                <div
+                <button type="button"
                   key={r.id}
-                  className="px-2 cursor-pointer hover:bg-black hover:bg-opacity-30"
+                  className="block w-full break-words text-left px-2 py-1 hover:bg-sky-900"
                   onClick={() => openRecent(r)}
                 >
                   {r.name}
-                </div>
+                </button>
               ))}
           <div className="p-2 font-bold">Directories</div>
           {activeDirs.map((d, i) => (
@@ -629,18 +689,25 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
             </button>
           ))}
         </div>
-        <div className="flex-1 flex flex-col">
+        <div className="min-w-0 flex-1 flex flex-col">
+          {!currentFile && (
+            <div className="flex-1 grid place-content-center gap-2 overflow-auto p-3 text-center">
+              <strong className="text-sky-200">Select a file</strong>
+              <p className="max-w-xs text-sm text-slate-300">Choose a folder to browse its files or search below.</p>
+            </div>
+          )}
           {currentFile && (
             <div className="flex flex-col flex-1 overflow-auto">
               <div className="flex items-center justify-between px-2 py-1 border-b border-gray-600 bg-black bg-opacity-20">
-                <div className="font-semibold">{currentFile.name}</div>
+                <div className="font-semibold break-all">{currentFile.name}</div>
                 {loading && <div className="text-xs text-gray-300">Loading...</div>}
               </div>
-              {previewData && (
+              {previewData && previewData.type !== 'text' && (
                 <div className="p-2 border-b border-gray-700 overflow-auto max-h-64 bg-black bg-opacity-20">
                   {previewData.type === 'image' && (
                     <img src={previewData.url} alt={`${currentFile.name} preview`} className="max-h-60 mx-auto" />
                   )}
+                  {previewData.type === 'video' && <video className="mx-auto max-h-60 max-w-full" src={previewData.url} aria-label="Video preview" controls playsInline />}
                   {previewData.type === 'pdf' && (
                     <div className="flex items-center justify-between gap-3 text-xs">
                       <span>PDF preview available</span>
@@ -674,24 +741,25 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
                   )}
                 </div>
               )}
-              <textarea
-                className="flex-1 p-2 bg-ub-cool-grey outline-none"
+              {readOnly ? <p className="p-3 text-slate-300">Read-only file</p> : <textarea
+                className="min-h-24 flex-1 p-3 font-mono bg-slate-950 focus-visible:outline-sky-400"
                 value={content}
                 onChange={onChange}
                 aria-label="File content"
-                readOnly={currentFile.virtual && currentFile.url}
-              />
+                readOnly={loading || saving}
+              />}
             </div>
           )}
-          <div className="p-2 border-t border-gray-600">
-            <input
+          <div className="p-2 border-t border-gray-600 overflow-auto">
+            <div className="flex flex-wrap gap-2"><input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Find in files"
-              className="px-1 py-0.5 text-black"
+              onChange={(e) => { resetSearch(); setQuery(e.target.value); }}
+              onKeyDown={e => { if (e.key === 'Enter' && query.trim()) runSearch(); }}
+              placeholder={isFauxMode ? 'Find by name' : 'Find in files'}
+              className="min-w-0 flex-1 rounded-md bg-slate-800 border border-slate-600 p-2"
               aria-label="Find in files"
             />
-            <button onClick={runSearch} className="ml-2 px-2 py-1 bg-black bg-opacity-50 rounded">
+            <button disabled={!query.trim()} onClick={runSearch} className="px-3 py-2 bg-sky-300 text-slate-950 font-medium disabled:opacity-50 rounded-md">
               Search
             </button>
             {searchStatus === 'searching' && (
@@ -702,18 +770,20 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
                 Stop
               </button>
             )}
-            {searchStatus !== 'idle' && (
+            </div>
+            {searchStatus === 'done' && <p className="pt-2 text-xs text-sky-200" role="status">{results.length ? `${results.length} matches` : 'No matches'}</p>}
+            {!isFauxMode && searchStatus !== 'idle' && (
               <span className="ml-3 text-xs text-slate-300">
-                {searchStatus === 'cancelling' ? 'Stopping…' : 'Scanned'} {searchProgress.scanned}{' '}
+                Scanned {searchProgress.scanned}{' '}
                 files{searchProgress.skipped ? `, skipped ${searchProgress.skipped}` : ''}
               </span>
             )}
             <div className="max-h-40 overflow-auto mt-2">
               {results.map((r, i) => (
-                <div key={i}>
+                <div key={i} className="break-all">
                   {r.kind === 'faux' ? (
                     <>
-                      <span className="font-bold">{r.path}</span> {r.name}
+                      <span className="font-bold">{r.path}</span>
                     </>
                   ) : (
                     <>

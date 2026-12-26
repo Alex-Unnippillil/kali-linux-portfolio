@@ -272,18 +272,17 @@ const loadFauxFileSystem = () => {
     saveFauxFileSystem(withDesktop);
     return withDesktop;
   } catch {
-    const fallback = buildDefaultTree();
-    saveFauxFileSystem(fallback);
-    return fallback;
+    return buildDefaultTree();
   }
 };
 
 const saveFauxFileSystem = (tree) => {
-  if (!safeLocalStorage) return;
+  if (!safeLocalStorage) return false;
   try {
     safeLocalStorage.setItem(STORAGE_KEY, JSON.stringify(tree));
+    return true;
   } catch {
-    // ignore storage errors
+    return false;
   }
 };
 

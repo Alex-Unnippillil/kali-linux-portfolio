@@ -1474,6 +1474,7 @@
     "tests/portfolio/taskbar-operating-system.spec.ts",
     "tests/portfolio/taskbar-os.spec.ts",
     "tests/portfolio/word-search-page.spec.ts",
+    "tests/portfolio/workspace-polish.spec.ts",
     "tests/portfolio/x-profile.spec.ts",
     "tests/portfolio/youtube-responsive.spec.ts",
     "tests/qr-scanner.spec.ts",
