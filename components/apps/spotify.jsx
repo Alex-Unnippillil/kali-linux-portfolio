@@ -50,7 +50,7 @@ export default function SpotifyApp() {
         <SpotifyEmbed key={attempt} />
       </div>
       {online && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-zinc-950 px-3 py-2 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-t border-white/10 bg-zinc-950 px-3 py-2 text-xs">
           <button type="button" className="rounded-full border border-white/30 px-3 py-2 hover:bg-white/10"
             onClick={() => setAttempt((value) => value + 1)}>Retry player</button>
           <a className="rounded-full px-2 py-2 font-medium text-green-300 hover:underline"
