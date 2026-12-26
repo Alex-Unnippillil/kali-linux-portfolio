@@ -544,11 +544,15 @@ test("YouTube keeps local videos available when the channel cannot load", async 
   await page.route(clientApi + "/**", (route) =>
     route.fulfill({ status: 503, json: { error: { message: "Temporarily unavailable" } } }),
   );
-  await page.goto("/");
-  await page.evaluate(() => localStorage.setItem("youtube:watch-later", JSON.stringify([{
-    id: "localvid001", title: "Saved walkthrough", thumbnail: "",
-    channelName: "Alex Unnippillil", channelId: "UCxPIJ3hw6AOwomUWh5B7SfQ",
-  }])));
+  // Seed before the desktop starts. A throwaway home visit can leave WebKit
+  // loading its app chunks when the second navigation cancels that document.
+  await page.addInitScript(() => {
+    if (window !== window.top || localStorage.getItem("youtube:watch-later") !== null) return;
+    localStorage.setItem("youtube:watch-later", JSON.stringify([{
+      id: "localvid001", title: "Saved walkthrough", thumbnail: "",
+      channelName: "Alex Unnippillil", channelId: "UCxPIJ3hw6AOwomUWh5B7SfQ",
+    }]));
+  });
   await page.goto("/?app=youtube");
   const app = page.getByTestId("youtube-app");
   const retry = app.getByRole("button", { name: "Try again" });
