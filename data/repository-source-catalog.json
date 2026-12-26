@@ -138,6 +138,7 @@
     "__tests__/figletOptions.test.ts",
     "__tests__/firefox.test.tsx",
     "__tests__/flappyBird.test.tsx",
+    "__tests__/fps-game.test.tsx",
     "__tests__/frogger.config.test.ts",
     "__tests__/frogger.test.ts",
     "__tests__/game-shell.test.jsx",
