@@ -12,7 +12,7 @@ let memory = 0;
 function setPreciseMode(on) {
   preciseMode = on;
   if (preciseMode) {
-    memory = new Decimal(memory);
+    if (typeof memory !== 'bigint') memory = new Decimal(memory);
     lastResult = new Decimal(lastResult);
   } else {
     memory = Decimal.isDecimal(memory) ? memory.toNumber() : memory;
@@ -28,11 +28,22 @@ function setBase(base) {
   currentBase = base;
 }
 
+// Keep integer literals exact during storage and conversion. The expression
+// evaluator still enforces its own safe range for arithmetic and bitwise ops.
+function integerLiteral(value, base) {
+  const digits = String(value).trim();
+  const prefix = { 2: '0b', 8: '0o', 10: '', 16: '0x' }[base];
+  if (prefix === undefined || !/^[+-]?[0-9a-f]+$/i.test(digits)) return null;
+  try {
+    const magnitude = BigInt(prefix + digits.replace(/^[+-]/, ''));
+    return digits.startsWith('-') ? -magnitude : magnitude;
+  } catch {
+    return null;
+  }
+}
+
 function convertBase(val, from, to) {
-  const num = parseInt(val, from);
-  if (isNaN(num)) return '0';
-  const sign = num < 0 ? '-' : '';
-  return sign + Math.abs(num).toString(to);
+  return integerLiteral(val, from)?.toString(to) ?? '0';
 }
 
 function formatBase(value, base = programmerMode ? currentBase : 10) {
@@ -283,30 +294,44 @@ function evaluate(expression, vars = {}) {
   return formatBase(result);
 }
 
-function memoryAdd(expr) {
-  const val = evaluate(expr);
-  const num = programmerMode
-    ? parseInt(val, currentBase)
-    : preciseMode
-      ? new Decimal(val)
-      : parseFloat(val);
-  memory = preciseMode ? Decimal.add(memory, num) : memory + num;
+function changeMemory(expr, subtract) {
+  let evaluated;
+  if (programmerMode || typeof memory === 'bigint') {
+    const base = programmerMode ? currentBase : 10;
+    const literal = integerLiteral(expr, base);
+    if (literal === null) evaluated = evaluate(expr);
+    const value = literal ?? integerLiteral(evaluated, base);
+    const prior = integerLiteral(Decimal.isDecimal(memory) ? memory.toFixed() : memory, 10);
+    if (programmerMode && prior === null) invalid('Memory contains a fraction. Use basic mode to adjust it.');
+    if (value !== null && prior !== null) {
+      if (literal !== null && Number.isSafeInteger(Number(literal))) {
+        lastResult = preciseMode ? new Decimal(literal.toString()) : Number(literal);
+      }
+      memory = subtract ? prior - value : prior + value;
+      return memory;
+    }
+    if (typeof memory === 'bigint' && !Number.isSafeInteger(Number(memory))) {
+      invalid('Use whole numbers with a large integer in memory');
+    }
+  }
+  const value = evaluated ?? evaluate(expr);
+  const delta = subtract ? -1 : 1;
+  memory = preciseMode
+    ? Decimal.add(String(memory), Decimal.mul(value, delta))
+    : Number(memory) + Number(value) * delta;
   return memory;
+}
+
+function memoryAdd(expr) {
+  return changeMemory(expr, false);
 }
 
 function memorySubtract(expr) {
-  const val = evaluate(expr);
-  const num = programmerMode
-    ? parseInt(val, currentBase)
-    : preciseMode
-      ? new Decimal(val)
-      : parseFloat(val);
-  memory = preciseMode ? Decimal.sub(memory, num) : memory - num;
-  return memory;
+  return changeMemory(expr, true);
 }
 
 function memoryRecall() {
-  return preciseMode ? memory.toString() : memory;
+  return preciseMode || typeof memory === 'bigint' ? memory.toString() : memory;
 }
 
 function getLastResult() {
@@ -323,6 +348,7 @@ module.exports = {
   setProgrammerMode,
   setBase,
   convertBase,
+  integerLiteral,
   formatBase,
   memoryAdd,
   memorySubtract,

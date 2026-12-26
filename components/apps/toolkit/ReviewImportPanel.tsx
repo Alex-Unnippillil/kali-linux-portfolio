@@ -7,9 +7,10 @@ type Props = {
   journal?: boolean;
   imported: boolean;
   apply: (text: string | null) => void;
+  children?: React.ReactNode;
 };
 
-export default function ReviewImportPanel({ journal, imported, apply }: Props) {
+export default function ReviewImportPanel({ journal, imported, apply, children }: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
@@ -68,6 +69,7 @@ export default function ReviewImportPanel({ journal, imported, apply }: Props) {
       <div className={s.toolbar}>
         <span className={s.badge}>{imported ? (journal ? 'Local journal' : 'Local CycloneDX') : 'Sample data'}</span>
         <div className={s.actions}>
+          {!imported && children}
           {imported && <button type="button" onClick={() => { apply(null); close(); }}>Use sample</button>}
           <button ref={toggle} type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
             onClick={() => open ? close() : setOpen(true)}>

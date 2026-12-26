@@ -215,7 +215,7 @@ export const generateWordlist = (pattern) => {
 
 const Gauge = ({ value }) => (
   <div className="w-48">
-    <div className="text-sm mb-1">GPU Usage: {value}%</div>
+    <div className="text-sm mb-1">Simulated GPU usage: {value}%</div>
     <div className="w-full h-4 bg-gray-700 rounded">
       <div
         className="h-4 bg-green-500 rounded"
@@ -252,13 +252,13 @@ const ProgressGauge = ({ progress, info, reduceMotion }) => {
     <div
       className="w-48"
       role="progressbar"
-      aria-label="Hash cracking progress"
+      aria-label="Simulated lesson progress"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={progress}
       aria-valuetext={`${progress}%`}
     >
-      <div className="text-sm mb-1">Progress: {progress}%</div>
+      <div className="text-sm mb-1">Simulated progress: {progress}%</div>
       <div className="w-full h-4 bg-gray-700 rounded">
         <div
           className="h-4 bg-blue-600 rounded"

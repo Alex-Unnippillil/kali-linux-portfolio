@@ -272,6 +272,7 @@ export default function Breakout({ windowMeta } = {}) {
   const ballsRef = useRef([]);
   const bricksRef = useRef([]);
   const bricksRemainingRef = useRef(0);
+  const [brickCount, setBrickCount] = useState(0);
   const magnetRef = useRef(0);
   const stageRef = useRef(1);
   const livesRef = useRef(3);
@@ -356,6 +357,7 @@ export default function Breakout({ windowMeta } = {}) {
 
   const syncHud = useCallback(() => {
     setStage(stageRef.current);
+    setBrickCount(bricksRemainingRef.current);
     setLives(livesRef.current);
     setScore(scoreRef.current);
   }, []);
@@ -897,6 +899,7 @@ export default function Breakout({ windowMeta } = {}) {
         if (brick?.alive) {
           brick.alive = false;
           bricksRemainingRef.current -= 1;
+                setBrickCount(bricksRemainingRef.current);
           spawnParticles(ball.x, ball.y, brick.type);
 
           if (brick.type === 2 && ballsRef.current.length < MAX_BALLS) {
@@ -1207,7 +1210,7 @@ export default function Breakout({ windowMeta } = {}) {
             aria-describedby="breakout-instructions"
           />
           <div id="breakout-instructions" className="sr-only">
-            Use arrow keys or gamepad to move the paddle. Press space or tap to
+            {brickCount} bricks left. Use arrow keys or gamepad to move the paddle. Press space or tap to
             serve. Press P to pause, R to restart.
           </div>
           <div className="sr-only" role="status" aria-live="polite">

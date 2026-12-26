@@ -280,6 +280,9 @@ const PongInner = ({ windowMeta }) => {
       const snap = stateHistory[frame % 240];
       if (!snap || snap.frame !== frame) return false;
       engineStateRef.current = cloneState(snap.state);
+      playerScore = snap.state.score.left;
+      oppScore = snap.state.score.right;
+      setScores({ player: playerScore, opponent: oppScore });
       return true;
     };
 
@@ -662,7 +665,7 @@ const PongInner = ({ windowMeta }) => {
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm text-slate-300">
           {mode === 'practice' ? (
             <div className="font-mono text-center text-cyan-200" aria-live="polite" role="status">
-              Rally: {rally} (Best: {highScore})
+              Player: {scores.player} | Opponent: {scores.opponent} · Rally: {rally} (Best: {highScore})
             </div>
           ) : (
             <>

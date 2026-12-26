@@ -581,7 +581,10 @@ export default function WeatherWidget() {
       : `${Math.round(snapshot.precipitationChance)}%`;
   const updatedLabel =
     snapshot.updatedAt && !Number.isNaN(new Date(snapshot.updatedAt).getTime())
-      ? new Date(snapshot.updatedAt).toLocaleTimeString([], {
+      ? new Date(snapshot.updatedAt).toLocaleString([], {
+          ...(new Date(snapshot.updatedAt).toDateString() === new Date().toDateString() ? {} : {
+            month: 'short', day: 'numeric', year: 'numeric',
+          }),
           hour: '2-digit',
           minute: '2-digit',
         })

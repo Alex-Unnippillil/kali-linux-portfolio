@@ -247,6 +247,12 @@ export default function AsciiArt() {
   }, [imageFile, charSet, density, cellSize, paletteName, useColor, contrast, brightness]);
 
   const validSize = Number.isInteger(cellSize) && cellSize >= 4 && cellSize <= 32;
+  const dimensions = React.useMemo(() => {
+    if (!plainAscii) return { width: 0, lines: 0 };
+    const lines = plainAscii.replace(/\r?\n$/, '').split(/\r?\n/);
+    const width = lines.reduce((longest, line) => Math.max(longest, Array.from(line).length), 0);
+    return { width, lines: lines.length };
+  }, [plainAscii]);
   const canExport = !!plainAscii && (!imageFile || (!!colors && validSize && !!charSet));
 
   const handleFile = (e) => {
@@ -627,6 +633,9 @@ export default function AsciiArt() {
       {message && <p role="status" className="mb-2">{message}</p>}
       {!validSize && <p role="alert">Choose a whole cell size between 4 and 32.</p>}
       {!charSet && <p role="alert">Enter at least one character to convert an image.</p>}
+      <div className="shrink-0 text-xs tabular-nums text-sky-200" aria-label="ASCII dimensions" role="status">
+        {dimensions.width} characters wide · {dimensions.lines} {dimensions.lines === 1 ? 'line' : 'lines'}
+      </div>
       {imgSrc && !typingMode && (
         <img
           src={imgSrc}

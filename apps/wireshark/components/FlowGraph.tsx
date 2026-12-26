@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { toPng } from 'html-to-image';
 import type cytoscape from 'cytoscape';
@@ -7,16 +7,11 @@ import type cytoscape from 'cytoscape';
 interface CytoscapeComponentProps {
   elements: cytoscape.ElementDefinition[];
   style: React.CSSProperties;
-  cy: (cy: cytoscape.Core) => void;
+  layout: cytoscape.LayoutOptions;
 }
 
 const CytoscapeComponent = dynamic(
-  async () => {
-    const cytoscape = (await import('cytoscape')).default;
-    const coseBilkent = (await import('cytoscape-cose-bilkent')).default;
-    cytoscape.use(coseBilkent);
-    return (await import('react-cytoscapejs')).default;
-  },
+  async () => (await import('react-cytoscapejs')).default,
   { ssr: false }
 ) as React.ComponentType<CytoscapeComponentProps>;
 
@@ -31,7 +26,6 @@ interface FlowGraphProps {
 }
 
 const FlowGraph: React.FC<FlowGraphProps> = ({ packets }) => {
-  const cyRef = useRef<cytoscape.Core | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const { elements, stats } = useMemo(() => {
@@ -65,11 +59,7 @@ const FlowGraph: React.FC<FlowGraphProps> = ({ packets }) => {
     return { elements, stats };
   }, [packets]);
 
-  useEffect(() => {
-    if (cyRef.current) {
-      cyRef.current.layout({ name: 'cose-bilkent' }).run();
-    }
-  }, [elements]);
+  const layout = useMemo(() => ({ name: 'circle' as const, padding: 28 }), []);
 
   const exportPNG = () => {
     if (!containerRef.current) return;
@@ -85,23 +75,21 @@ const FlowGraph: React.FC<FlowGraphProps> = ({ packets }) => {
 
   return (
     <div className="flex flex-col space-y-2">
-      <div ref={containerRef} className="w-full h-64 bg-black">
+      <div ref={containerRef} className="w-full h-64 bg-white">
         <CytoscapeComponent
           elements={elements as cytoscape.ElementDefinition[]}
           style={{ width: '100%', height: '100%' }}
-          cy={(cy: cytoscape.Core) => {
-            cyRef.current = cy;
-          }}
+          layout={layout}
         />
       </div>
-      <div className="flex space-x-4 text-xs text-green-400">
+      <div className="flex flex-wrap gap-2 text-xs text-gray-800">
         <span>Packets: {stats.packets}</span>
         <span>Hosts: {stats.hosts}</span>
         <span>Conversations: {stats.conversations}</span>
         <span>Bytes: {stats.bytes}</span>
         <button
           onClick={exportPNG}
-          className="ml-auto px-2 py-1 bg-gray-700 rounded"
+          className="ml-auto px-2 py-1 border border-gray-500"
         >
           Export PNG
         </button>

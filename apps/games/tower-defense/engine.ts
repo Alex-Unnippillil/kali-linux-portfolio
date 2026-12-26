@@ -129,10 +129,13 @@ export const ADJACENT_ROUTE_ERROR =
 const inBounds = ({ x, y }: Vec, size: number) =>
   Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < size && y < size;
 
-const validWaves = (waves: TowerDefenseState['waveConfig']) =>
-  Array.isArray(waves) && waves.length > 0 && waves.every((wave) =>
-    Array.isArray(wave) && wave.every((name) =>
-      typeof name === 'string' && Object.prototype.hasOwnProperty.call(ENEMY_TYPES, name)));
+const waveError = (waves: unknown) => {
+  if (!Array.isArray(waves) || !waves.length) return 'Enter at least one wave.';
+  const invalid = waves.findIndex((wave) =>
+    !Array.isArray(wave) || wave.some((name) =>
+      typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(ENEMY_TYPES, name)));
+  return invalid < 0 ? null : `Wave ${invalid + 1} must be a list of fast or tank enemies. Use one entry per enemy.`;
+};
 
 export const validateRouteCells = (
   cells: Vec[],
@@ -284,7 +287,7 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
 
   const startRun = (skipCountdown = false) => {
     if (inProgress()) return { ok: false, toast: 'A wave is already in progress.' };
-    if (!validWaves(state.waveConfig) || !Number.isFinite(state.spawnInterval) || state.spawnInterval <= 0) {
+    if (waveError(state.waveConfig) || !Number.isFinite(state.spawnInterval) || state.spawnInterval <= 0) {
       return { ok: false, toast: 'Choose valid waves and a positive spawn interval.' };
     }
     if (state.routeError || state.route.length < 2) {
@@ -688,7 +691,8 @@ export const createTowerDefenseEngine = (config: TowerDefenseConfig = {}) => {
         return startRun(action.skipCountdown);
       }
       case 'set-wave-config': {
-        if (!validWaves(action.waves)) return { ok: false, toast: 'Use a list of waves containing only fast or tank.' };
+        const error = waveError(action.waves);
+        if (error) return { ok: false, toast: error };
         state.waveConfig = action.waves.map((wave) => [...wave]);
         return { ok: true };
       }

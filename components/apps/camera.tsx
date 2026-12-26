@@ -560,7 +560,7 @@ const CameraApp = () => {
         timerRef.current = null;
         void completePhotoCapture();
       } else {
-        setLiveMessage(`Capture in ${remaining} seconds.`);
+        setLiveMessage(`Capture in ${remaining} ${remaining === 1 ? 'second' : 'seconds'}.`);
       }
     }, 1000);
   }, [completePhotoCapture, status, timerOption]);
@@ -787,8 +787,8 @@ const CameraApp = () => {
 
   return (
     <div className="flex h-full w-full flex-col overflow-auto bg-slate-950 text-slate-100 accent-sky-400 [&_button]:min-h-9 [&_button:disabled]:opacity-50 [&_button:disabled]:cursor-not-allowed [&_button:focus-visible]:outline-sky-400 [&_button:enabled:hover]:brightness-125" onKeyDown={onKeyDown}>
-      <div className="sr-only" aria-live="polite">
-        {liveMessage} {countdown > 0 ? `Countdown ${countdown}` : ''}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveMessage}
       </div>
 
       <div className="mx-auto flex h-full w-full max-w-6xl flex-1 flex-col p-2">

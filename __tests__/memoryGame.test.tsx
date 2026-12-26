@@ -176,3 +176,17 @@ test('ignores clicks while resolving a mismatch', () => {
 
   expect(third.style.transform).toBe('rotateY(0deg)');
 });
+
+test('keyboard play announces the second revealed card and outcome together', () => {
+  const game = render(<Memory />);
+  act(() => { jest.runOnlyPendingTimers(); });
+  const first = game.getAllByTestId('card-inner')[0].parentElement!;
+  const board = first.closest('[role=group]')!;
+  expect(first).toHaveAttribute('aria-label', 'Row 1, Column 1, face down');
+  fireEvent.keyDown(board, { key: 'Enter' });
+  expect(game.getByText('Row 1, column 1, A.')).toBeInTheDocument();
+  fireEvent.keyDown(board, { key: 'ArrowRight' });
+  fireEvent.keyDown(board, { key: 'Enter' });
+  act(() => { jest.runOnlyPendingTimers(); });
+  expect(game.getByText('Row 1, column 2, A. Match found.')).toBeInTheDocument();
+});

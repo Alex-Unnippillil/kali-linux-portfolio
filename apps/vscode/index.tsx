@@ -22,6 +22,43 @@ import Icon from "./Icons";
 import styles from "./workspace.module.css";
 
 type Panel = "explorer" | "search" | "changes";
+function FileComparison({ path, original, value, restore }: {
+  path: string; original: string; value: string; restore: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  // Trim identical edges without building a quadratic line-diff matrix for
+  // large source files. Interior context remains visible in each preview.
+  const preview = useMemo(() => {
+    if (!expanded) return null;
+    const before = original.split("\n");
+    const after = value.split("\n");
+    const common = Math.min(before.length, after.length);
+    let start = 0;
+    let tail = 0;
+    while (start < common && before[start] === after[start]) start++;
+    while (tail < common - start && before[before.length - tail - 1] === after[after.length - tail - 1]) tail++;
+    const block = (lines: string[]) => lines.slice(start, lines.length - tail)
+      .map((line, index) => (start + index + 1) + "  " + line).join("\n") || "No lines";
+    return { before: block(before), after: block(after) };
+  }, [expanded, original, value]);
+  return (
+    <div className={styles.comparison}>
+      <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}
+        aria-label={(expanded ? "Hide comparison for " : "Compare ") + path}>
+        {expanded ? "Hide comparison" : "Compare with bundled file"}
+      </button>
+      {preview && (
+        <section aria-label={"Changes in " + path}>
+          <strong>Bundled</strong>
+          <pre tabIndex={0}>{preview.before}</pre>
+          <strong>Local</strong>
+          <pre tabIndex={0}>{preview.after}</pre>
+          <button type="button" onClick={restore} aria-label={"Restore bundled " + path}>Restore bundled file</button>
+        </section>
+      )}
+    </div>
+  );
+}
 const shortName = (path: string) => path.split("/").pop() || path;
 const languageLabel = (language: string | undefined) =>
   (
@@ -475,9 +512,9 @@ export default function RepositoryEditor({
               </p>
               <div className={styles.results}>
                 {dirty.map((path) => (
+                  <div key={path} className={styles.change}>
                   <button
                     type="button"
-                    key={path}
                     onClick={() => chooseFile(path)}
                   >
                     <Icon name="file" />
@@ -487,6 +524,13 @@ export default function RepositoryEditor({
                     </span>
                     <span>M</span>
                   </button>
+                  <FileComparison path={path} original={documents[path].original} value={documents[path].value}
+                    restore={() => {
+                      edit(path, documents[path].original);
+                      setAnnouncement("Restored the bundled version of " + path);
+                      root.current?.querySelector<HTMLButtonElement>('button[title="Local changes"]')?.focus();
+                    }} />
+                  </div>
                 ))}
                 {dirty.length === 0 && (
                   <p className={styles.panelNote}>

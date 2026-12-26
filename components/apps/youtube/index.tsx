@@ -67,6 +67,7 @@ function CuratedYouTube({ channel }: { channel: string }) {
     refresh,
   } = useYouTubeLibrary(channel);
   const [saved, setSaved] = useWatchLater();
+  const [removed, setRemoved] = useState<{ video: (typeof saved)[number]; index: number } | null>(null);
   const [selection, setSelection] = useState<{
     channel: string;
     video: YouTubePlaylistVideo;
@@ -261,6 +262,9 @@ function CuratedYouTube({ channel }: { channel: string }) {
   };
   const toggleSaved = (video: YouTubePlaylistVideo) => {
     const removing = savedIds.has(video.videoId);
+    const index = saved.findIndex(item => item.id === video.videoId);
+    if (removing && index >= 0) setRemoved({ video: saved[index], index });
+    else if (removed?.video.id === video.videoId) setRemoved(null);
     setSaved((previous) =>
       removing
         ? previous.filter((item) => item.id !== video.videoId)
@@ -280,6 +284,17 @@ function CuratedYouTube({ channel }: { channel: string }) {
         ? "Removed from Watch later on this browser."
         : "Saved to Watch later on this browser.",
     );
+  };
+  const restoreRemoved = () => {
+    if (!removed) return;
+    setSaved(previous => {
+      if (previous.some(item => item.id === removed.video.id)) return previous;
+      const restored = previous.slice();
+      restored.splice(removed.index, 0, removed.video);
+      return restored;
+    });
+    setAnnouncement("Restored to Watch later.");
+    setRemoved(null);
   };
   const share = async () => {
     if (!playing) return;
@@ -929,6 +944,13 @@ function CuratedYouTube({ channel }: { channel: string }) {
           library is not affiliated with YouTube.
         </footer>
       </section>
+      {removed && (
+        <div className={styles.undo}>
+          <span>Removed {removed.video.title}</span>
+          <button type="button" onClick={restoreRemoved}>Undo</button>
+          <button type="button" aria-label="Dismiss removal notice" onClick={() => setRemoved(null)}>×</button>
+        </div>
+      )}
       <p className={styles.srOnly} role="status" aria-live="polite">
         {announcement}
       </p>

@@ -8,15 +8,34 @@ import {
   normalizeLayout,
 } from './breakoutPresets';
 
+function LayoutPreview({ layout }) {
+  if (!layout) return null;
+  const cells = layout.flat();
+  const colors = ['bg-slate-900', 'bg-cyan-400', 'bg-amber-300', 'bg-violet-400'];
+  return (
+    <span aria-hidden="true" className="mt-1 block text-xs text-slate-300">
+      <span aria-hidden="true" className="mx-auto grid w-24 grid-cols-10 gap-px">
+        {cells.map((type, i) => <span key={i} className={`h-1 ${colors[type]}`} />)}
+      </span>
+      {cells.filter(Boolean).length} bricks
+    </span>
+  );
+}
+
 const getSavedLevels = () => {
   const saved = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (key && key.startsWith(BREAKOUT_STORAGE_PREFIX)) {
-      saved.push(key.slice(BREAKOUT_STORAGE_PREFIX.length));
+      const name = key.slice(BREAKOUT_STORAGE_PREFIX.length);
+      try {
+        saved.push({ name, layout: normalizeLayout(JSON.parse(localStorage.getItem(key))) });
+      } catch {
+        saved.push({ name, layout: null });
+      }
     }
   }
-  return saved.sort();
+  return saved.sort((a, b) => a.name.localeCompare(b.name));
 };
 
 export default function BreakoutLevels({ onSelect, onClose }) {
@@ -112,6 +131,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
       BREAKOUT_PRESETS.map((preset, index) => (
         <button
           key={preset.id}
+          title={`${preset.layout.flat().filter(Boolean).length} bricks`}
           type="button"
           onClick={() =>
             handleSelect({
@@ -124,6 +144,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
           className="px-3 py-2 rounded border border-slate-700/70 bg-slate-800/80 hover:bg-slate-700/80 focus:outline-none focus:ring"
         >
           {preset.name}
+          <LayoutPreview layout={preset.layout} />
         </button>
       )),
     [handleSelect],
@@ -157,14 +178,17 @@ export default function BreakoutLevels({ onSelect, onClose }) {
               {sharedLayout && (
                 <button
                   type="button"
+                  title={`${sharedLayout.flat().filter(Boolean).length} bricks`}
                   onClick={() => handleSelect({ layout: sharedLayout, label: 'Shared layout', source: 'saved' })}
                   className="rounded bg-emerald-300 px-3 py-2 font-semibold text-slate-950 hover:bg-emerald-200"
                 >
                   Shared layout
+                  <LayoutPreview layout={sharedLayout} />
                 </button>
               )}
               <button
                 type="button"
+                title={`${DEFAULT_LAYOUT.flat().filter(Boolean).length} bricks`}
                 onClick={() =>
                   handleSelect({
                     layout: DEFAULT_LAYOUT,
@@ -175,6 +199,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
                 className="rounded bg-cyan-300 px-3 py-2 font-semibold text-slate-950 hover:bg-cyan-200 focus-visible:ring"
               >
                 Default layout
+                <LayoutPreview layout={DEFAULT_LAYOUT} />
               </button>
               <span className="text-xs text-slate-300">Move with the mouse, drag or use ← →</span>
             </div>
@@ -193,13 +218,14 @@ export default function BreakoutLevels({ onSelect, onClose }) {
               </div>
             ) : (
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {savedLevels.map((name) => (
+                {savedLevels.map(({ name, layout }) => (
                   <div
                     key={name}
                     className="flex items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-800/40 px-2 py-1"
                   >
                     <button
                       type="button"
+                      title={layout ? `${layout.flat().filter(Boolean).length} bricks` : 'Unreadable layout'}
                       onClick={() => {
                         try {
                           const raw = localStorage.getItem(
@@ -222,6 +248,7 @@ export default function BreakoutLevels({ onSelect, onClose }) {
                       className="text-left text-sm text-slate-100 hover:text-white"
                     >
                       {name}
+                      <LayoutPreview layout={layout} />
                     </button>
                     <button
                       type="button"

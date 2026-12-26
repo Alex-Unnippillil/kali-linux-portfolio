@@ -409,6 +409,14 @@ const FigletApp = () => {
             aria-label="Kerning"
           />
         </label>
+        <button type="button" className="rounded-lg bg-slate-700 px-3 py-2 text-sm text-white hover:bg-slate-600" onClick={() => {
+          setWidth(80);
+          setLayout('default');
+          setKerning(0);
+          setAlign('left');
+          setPadding(0);
+          setLineHeight(1);
+        }}>Reset formatting</button>
         <AlignmentControls
           align={align}
           setAlign={setAlign}

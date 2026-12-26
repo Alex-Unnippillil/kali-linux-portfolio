@@ -78,7 +78,14 @@ test('ignores directions before starting, while paused, or in another window', (
   fireEvent.click(button('Resume'));
   rerender(<CarRacer windowMeta={{ isFocused: false }} />);
   fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  const editor = document.createElement('textarea');
+  document.body.appendChild(editor);
+  editor.focus();
+  for (const key of ['a', 'd', 'w']) {
+    expect(fireEvent.keyDown(editor, { key, code: 'Key' + key.toUpperCase() })).toBe(true);
+  }
   act(() => jest.advanceTimersByTime(1500));
+  editor.remove();
   expect(screen.getByText('Score: 0')).toBeInTheDocument();
 });
 

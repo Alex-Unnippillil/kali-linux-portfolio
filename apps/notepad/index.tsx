@@ -70,6 +70,8 @@ export default function Notepad() {
   const [storage, setStorage] = useState<'loading' | 'ready' | 'unreadable'>('loading');
   const [unsaved, setUnsaved] = useState(false);
   const [conflict, setConflict] = useState('');
+  const [comparison, setComparison] = useState<[string, string] | null>(null);
+  const versions = comparison?.map(id => notes.find(note => note.id === id));
   const baseline = useRef<{ raw: string | null; notes: Note[] } | null>(null);
   const [search, setSearch] = useState('');
   const [removed, setRemoved] = useState<{ note: Note; index: number; replacement?: Note } | null>(null);
@@ -112,6 +114,7 @@ export default function Notepad() {
           next = result.merged.length ? result.merged : [blankNote()];
           selected = next.find(note => note.id === result.selected)?.id ?? next[0].id;
           notice = result.notice;
+          if (notice) setComparison(result.comparison);
         }
         const serialized = JSON.stringify(next);
         window.localStorage.setItem(STORAGE_KEY, serialized);
@@ -345,8 +348,22 @@ export default function Notepad() {
             {conflict && (
               <div role="alert" className="flex items-center gap-2 text-amber-200">
                 <span>{conflict}</span>
-                <button type="button" className="underline" onClick={() => setConflict('')}>Dismiss</button>
+                <button type="button" className="underline shrink-0" onClick={() => {
+                  setConflict('');
+                  setComparison(null);
+                  if (versions?.every(Boolean) && !unsaved) setStatus('Both versions saved locally');
+                }}>{versions?.every(Boolean) && !unsaved ? 'Keep both' : 'Dismiss'}</button>
               </div>
+            )}
+            {conflict && versions?.every(Boolean) && (
+              <section aria-label="Compare note versions" className={styles.comparison}>
+                {versions.map((note, index) => (
+                  <article key={note!.id} tabIndex={0} aria-label={index ? 'Your copy' : 'Other tab'}>
+                    <h3>{index ? 'Your copy' : 'Other tab'} · {note!.title}</h3>
+                    <p>{note!.content || 'Empty note'}</p>
+                  </article>
+                ))}
+              </section>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span role="status" aria-live="polite">

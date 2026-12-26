@@ -265,3 +265,14 @@ describe('Counting and penetration', () => {
     expect(game.shoe.penetration).toBe(0.6);
   });
 });
+
+test('split settlement records net chip changes per hand, including a loss', () => {
+  const game = new BlackjackGame({ bankroll: 1000 });
+  game.startRound(100, ['8', '8', '7', '10', '5', 'K'].map(card));
+  game.split();
+  game.stand();
+  game.stand();
+  const amounts = game.history[0].playerHands.map((hand: { net: number }) => hand.net);
+  expect(amounts).toEqual([100, -100]);
+  expect(amounts[0] + amounts[1]).toBe(game.bankroll - 1000);
+});

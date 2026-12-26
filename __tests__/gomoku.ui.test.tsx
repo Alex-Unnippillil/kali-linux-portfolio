@@ -38,3 +38,14 @@ test('a pending AI turn is cancelled when switching to a local match', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Reset Board' }));
   expect(cell(1, 1)).toBeEnabled();
 });
+
+test('a diagonal win reports both endpoints and the final move', () => {
+  render(<Gomoku />);
+  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'local' } });
+  for (let c = 1; c <= 5; c++) {
+    fireEvent.click(cell(c, c));
+    if (c < 5) fireEvent.click(cell(7, c));
+  }
+  expect(screen.getByText('Last move E5')).toBeVisible();
+  expect(screen.getByText(/Winning line (A1 to E5|E5 to A1)/)).toBeVisible();
+});

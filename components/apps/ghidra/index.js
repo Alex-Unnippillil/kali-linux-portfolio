@@ -84,6 +84,8 @@ export default function GhidraApp() {
   const syncing = useRef(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const hexWorkerRef = useRef(null);
+  const symbolSearch = useRef(null);
+  const stringSearch = useRef(null);
   const [query, setQuery] = useState('');
   const [funcNotes, setFuncNotes] = useState({});
   const [selectedString, setSelectedString] = useState(strings[0]?.id ?? null);
@@ -289,6 +291,7 @@ export default function GhidraApp() {
           <div className="p-2">
             <input
               type="text"
+              ref={symbolSearch}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search symbols"
@@ -298,6 +301,15 @@ export default function GhidraApp() {
           </div>
           {query ? (
             <ul className="p-2 text-sm space-y-1">
+              {!filteredFunctions.length && (
+                <li className="space-y-2">
+                  <p role="status">No matching symbols.</p>
+                  <button type="button" className={lab.action} onClick={() => {
+                    setQuery('');
+                    symbolSearch.current?.focus();
+                  }}>Clear symbol search</button>
+                </li>
+              )}
               {filteredFunctions.map((f) => (
                 <li key={f.name}>
                   <button
@@ -413,6 +425,7 @@ export default function GhidraApp() {
         <div className="overflow-auto p-2 border-b md:border-b-0 md:border-r border-gray-700 min-h-0">
           <input
             type="text"
+            ref={stringSearch}
             value={stringQuery}
             onChange={(e) => setStringQuery(e.target.value)}
             aria-label="Search strings"
@@ -420,6 +433,15 @@ export default function GhidraApp() {
             className="w-full mb-2 p-1 rounded text-black"
           />
           <ul className="text-sm space-y-1">
+            {stringQuery && !filteredStrings.length && (
+              <li className="space-y-2">
+                <p role="status">No matching strings.</p>
+                <button type="button" className={lab.action} onClick={() => {
+                  setStringQuery('');
+                  stringSearch.current?.focus();
+                }}>Clear string search</button>
+              </li>
+            )}
             {filteredStrings.map((s) => (
               <li key={s.id}>
                 <button

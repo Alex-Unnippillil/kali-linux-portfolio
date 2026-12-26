@@ -13,7 +13,7 @@ import {
   ACCENT_OPTIONS,
   type SettingsContextValue,
 } from "../../../hooks/useSettings";
-import { resetSettings } from "../../../utils/settingsStore";
+import { exportSettings, resetSettings } from "../../../utils/settingsStore";
 import { writeRecentAppIds } from "../../../utils/recentStorage";
 import { getAudioContext, playColorTone } from "../../../utils/audio";
 import {
@@ -30,6 +30,7 @@ import {
   exportBackup,
   parseProfiles,
   saveProfiles,
+  loadWorkspacePreferences,
   preferenceChanges,
   displayValue,
   type SettingsSnapshot,
@@ -321,7 +322,7 @@ const SHORTCUTS = [
   ["Dismiss a dialog", "Esc"],
 ];
 type DialogState =
-  | { kind: "apply"; title: string; patch: Partial<SettingsSnapshot> }
+  | { kind: "apply"; title: string; patch: Partial<SettingsSnapshot>; backup?: boolean }
   | { kind: "reset" | "suggestions"; title: string }
   | { kind: "delete" | "rename"; title: string; profile: SettingsProfile };
 
@@ -402,6 +403,8 @@ export default function SettingsCenter({
   const [profiles, setProfiles] = useState<SettingsProfile[]>([]);
   const [profileName, setProfileName] = useState("");
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [conflict, setConflict] = useState("");
+  const reviewId = useRef(0);
   const [rename, setRename] = useState("");
   const [busy, setBusy] = useState(false);
   const [capabilities, setCapabilities] = useState({
@@ -448,15 +451,35 @@ export default function SettingsCenter({
     setTarget(setting);
     if (content.current) content.current.scrollTop = 0;
   };
+  const checkForChanges = async (next: DialogState, review: number) => {
+    if (next.kind !== "reset" && !(next.kind === "apply" && next.backup)) return true;
+    try {
+      // IndexedDB contains wallpaper and accent, so a storage event alone
+      // cannot catch a newer edit. Check again on confirmation.
+      const saved = { ...JSON.parse(await exportSettings()), ...loadWorkspacePreferences(window.localStorage) };
+      if (review !== reviewId.current || !mounted.current) return false;
+      const differences = preferenceChanges(saved, current).map(change => change.label);
+      if (next.kind === "reset" && saved.allowNetwork !== settings.allowNetwork) differences.push("Network permissions");
+      if (!differences.length) return true;
+      setConflict("Preferences changed in another tab (" + differences.join(", ") + "). Cancel and reload this tab to review the newer settings.");
+    } catch {
+      if (review === reviewId.current && mounted.current)
+        setConflict("Could not verify the latest preferences. Cancel and check browser storage before trying again.");
+    }
+    return false;
+  };
   const openDialog = (opener: HTMLElement | null, next: DialogState) => {
     // Pointer clicks on WebKit do not necessarily focus the activating button.
     returnFocus.current = opener;
     setError("");
     setRename(next.kind === "rename" ? next.profile.name : "");
     setDialog(next);
+    setConflict("");
+    void checkForChanges(next, ++reviewId.current);
   };
   const dismiss = () => {
     if (!busy) {
+      reviewId.current++;
       setDialog(null);
       setError("");
     }
@@ -606,6 +629,7 @@ export default function SettingsCenter({
         openDialog(importButton.current, {
           kind: "apply",
           title: "Review imported preferences",
+          backup: true,
           patch,
         });
     } catch (reason) {
@@ -625,6 +649,8 @@ export default function SettingsCenter({
     setBusy(true);
     setError("");
     try {
+      if ((dialog.kind === "reset" || (dialog.kind === "apply" && dialog.backup))
+        && !(await checkForChanges(dialog, ++reviewId.current))) return;
       if (dialog.kind === "apply")
         update(
           dialog.patch,
@@ -1874,6 +1900,7 @@ export default function SettingsCenter({
           returnFocus={returnFocus.current}
         >
           <div className={styles.dialogBody}>
+            {conflict && <p role="alert" className={styles.error}>{conflict}</p>}
             {error && (
               <p role="alert" className={styles.error}>
                 {error}
@@ -1952,7 +1979,7 @@ export default function SettingsCenter({
                   : styles.primary
               }
               disabled={
-                busy ||
+                busy || !!conflict ||
                 (dialog.kind === "apply" && changes.length === 0) ||
                 (dialog.kind === "rename" && !rename.trim())
               }

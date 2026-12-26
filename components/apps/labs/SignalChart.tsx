@@ -68,7 +68,12 @@ const rate = ([, observed, reference]: Sample) => (100 * observed) / reference;
 const singular: Record<string, string> = { people: 'person', events: 'event', connections: 'connection', MB: 'MB' };
 
 export default function SignalChart({ id }: { id: ChartId }) {
-  const chart = charts[id];
+  const [alternate,setAlternate] = useState(false);
+  const alternateData = id==='traffic-baseline' ? [490, 600, null, 870, 612] : [23800, null, 9500, 0, 4660];
+  const compare = id==='traffic-baseline' || id==='log-coverage';
+  const chart = { ...charts[id], samples: charts[id].samples.map((row, i): Sample =>
+    alternate ? [row[0], alternateData[i] ?? 0, row[2], row[3]] : row) };
+  const missing = (i:number) => alternate && alternateData[i]===null;
   const minimum = chart.rule === 'minimum';
   const scale = minimum ? 100 : 200;
   const [threshold, setThreshold] = useState(chart.threshold);
@@ -77,7 +82,7 @@ export default function SignalChart({ id }: { id: ChartId }) {
   const sliderId = useId();
   const current = chart.samples[selected];
   const [name, observed, reference, guidance] = current;
-  const total = chart.samples.filter(needsReview).length;
+  const total = chart.samples.filter((sample,i)=>!missing(i) && needsReview(sample)).length;
   const flagged = needsReview(current);
   // A minimum needs the next whole unit, while a maximum permits only complete units.
   const boundary = (minimum ? Math.ceil : Math.floor)((reference * threshold) / 100);
@@ -115,12 +120,12 @@ export default function SignalChart({ id }: { id: ChartId }) {
         </div>
         <div role="radiogroup" aria-label={chart.heading} onKeyDown={navigate} className={styles.rows}>
           {chart.samples.map((sample, index) => {
-            const percent = number.format(rate(sample)) + '%';
-            const review = needsReview(sample);
+            const percent = missing(index) ? 'N/A' : number.format(rate(sample)) + '%';
+            const review = !missing(index) && needsReview(sample);
             return (
               <button
                 key={sample[0]} className={styles.row} type="button" role="radio"
-                aria-label={`${sample[0]}, ${percent} ${chart.metric}, ${review ? 'review' : 'in range'}`}
+                aria-label={`${sample[0]}, ${percent} ${chart.metric}, ${missing(index)?'unavailable':review ? 'review' : 'in range'}`}
                 aria-checked={selected === index} tabIndex={selected === index ? 0 : -1}
                 data-review={review} onClick={() => setSelected(index)}
               >
@@ -147,8 +152,14 @@ export default function SignalChart({ id }: { id: ChartId }) {
             onChange={event => setThreshold(event.currentTarget.valueAsNumber)}
           />
         </div>
+        {compare && <div className={styles.scale}><button type="button" aria-pressed={alternate} onClick={()=>setAlternate(!alternate)}>
+          {alternate?'Day 2 · show Day 1':'Day 1 · compare Day 2'}
+        </button></div>}
       </section>
       <section className={styles.panel} aria-label="Selected sample" data-result="true">
+        {compare && <p className={styles.comparison}>Day 1 · {amount(charts[id].samples[selected][1])}<br/>
+          Day 2 · {alternateData[selected]===null?'Unavailable':amount(alternateData[selected]!)}</p>}
+        {missing(selected) ? <p role="status">{name} · Source unavailable. No reading was reported. This row is excluded from review totals.</p>:<>
         <div className={styles.heading}>
           <h2>{name}</h2>
           <span className={flagged ? styles.warning : styles.clear}>{status}</span>
@@ -164,8 +175,10 @@ export default function SignalChart({ id }: { id: ChartId }) {
             {difference === 0 ? (rate(current) === threshold ? 'Exactly at the threshold' : 'At the rounded threshold') :
               `${amount(Math.abs(difference))} ${difference < 0 ? 'below' : 'above'} the threshold`}
           </strong>
+          {id==='mfa-coverage' && <p>{Math.max(0,-difference)} additional {difference===-1?'enrollment':'enrollments'} needed · {boundary} of {reference} required.</p>}
+          {id==='transfer-watch' && <p>{amount(Math.max(0,-difference))} remaining · {amount(Math.max(0,difference))} over the selected allowance.</p>}
           <p>{guidance}</p>
-        </div>
+        </div></>}
       </section>
     </div>
   );

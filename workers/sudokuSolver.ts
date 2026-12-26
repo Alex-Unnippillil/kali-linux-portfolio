@@ -211,13 +211,19 @@ export const explainNextStep = (board: number[][]): ExplainStep | null => {
     if (board[r][c] !== 0) continue;
     if (values[s].length === 1) {
       const value = parseInt(values[s], 10);
+      const occupied = (cells: number[]) => cells.filter(Boolean).sort().join(', ') || 'none';
+      const boxRow = Math.floor(r / 3) * 3;
+      const boxCol = Math.floor(c / 3) * 3;
+      const row = occupied(board[r]);
+      const column = occupied(board.map((line) => line[c]));
+      const box = occupied(board.slice(boxRow, boxRow + 3).flatMap((line) => line.slice(boxCol, boxCol + 3)));
       return {
         kind: 'place',
         r,
         c,
         value,
         technique: 'single candidate',
-        reason: 'All other digits are eliminated by row, column, or box rules.',
+        reason: `Row ${r + 1} has ${row}. Column ${c + 1} has ${column}. The box has ${box}. After ruling out these digits and resolving forced cells, only ${value} fits here.`,
         highlights: Array.from(peers[s]).map((peer) => {
           const [pr, pc] = squareToIndices(peer);
           return { r: pr, c: pc };
@@ -238,7 +244,7 @@ export const explainNextStep = (board: number[][]): ExplainStep | null => {
             c,
             value: parseInt(d, 10),
             technique: 'hidden single',
-            reason: `Only place for ${d} in this unit.`,
+            reason: `Row ${r + 1}, column ${c + 1} is the only place for ${d} in this ${u.every((cell) => cell[0] === places[0][0]) ? 'row' : u.every((cell) => cell[1] === places[0][1]) ? 'column' : 'box'}.`,
             highlights: u.map((sq) => {
               const [rr, cc] = squareToIndices(sq);
               return { r: rr, c: cc };

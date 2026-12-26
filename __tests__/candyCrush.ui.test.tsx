@@ -80,3 +80,27 @@ test('boosters consume one charge and one move each and leave a settled board', 
   expect(session().boosters.colorBomb).toBe(0);
   expect(findMatches(session().board)).toHaveLength(0);
 });
+
+test('keyboard selection can be canceled, then an adjacent swap costs one move', () => {
+  render(<CandyCrush />);
+  const cells = screen.getAllByRole('button', { name: /gem at row/ });
+  const [a, b] = findFirstPossibleMove(session().board)!;
+  const previous = global.PointerEvent;
+  // Motion dispatches a synthetic pointer event even for Enter in a keyboard test.
+  Object.defineProperty(global, 'PointerEvent', { value: MouseEvent, configurable: true });
+  try {
+    fireEvent.focus(cells[a]);
+    fireEvent.keyDown(cells[a], { key: 'Enter' });
+    expect(cells[a]).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(cells[a], { key: 'Escape' });
+    expect(cells[a]).toHaveAttribute('aria-pressed', 'false');
+    expect(session().moves).toBe(0);
+    fireEvent.keyDown(cells[a], { key: 'Enter' });
+    fireEvent.keyDown(cells[a], { key: b === a + 1 ? 'ArrowRight' : 'ArrowDown' });
+    fireEvent.keyDown(cells[b], { key: 'Enter' });
+    expect(session().moves).toBe(1);
+    expect(session().score).toBeGreaterThan(0);
+  } finally {
+    Object.defineProperty(global, 'PointerEvent', { value: previous, configurable: true });
+  }
+});

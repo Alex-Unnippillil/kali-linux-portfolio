@@ -135,6 +135,19 @@ const moveDown = (board) => {
   };
 };
 
+export const describeMerge = (board, direction) => {
+  const move = { ArrowUp: moveUp, ArrowDown: moveDown, ArrowLeft: moveLeft, ArrowRight: moveRight }[direction];
+  if (!move) return '';
+  const result = move(board);
+  if (!result.score) return 'Slide only · +0 points';
+  const merges = result.mergedCells.map((key) => {
+    const [row, col] = key.split('-');
+    const tile = result.board[row][col];
+    return `${tile / 2} + ${tile / 2} → ${tile}`;
+  });
+  return `${merges.join(', ')} · +${result.score} points`;
+};
+
 const boardsEqual = (a, b) =>
   a.every((row, r) => row.every((cell, c) => cell === b[r][c]));
 
@@ -1047,6 +1060,7 @@ const Game2048 = ({ windowMeta } = {}) => {
               <div data-testid="hint-display">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Hint</p>
                 <p className="text-xl font-semibold">{hintLabel}</p>
+            {coach && hint && !replaying && <p className="text-xs text-cyan-200">{describeMerge(board, hint)}</p>}
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Rewinds left</p>

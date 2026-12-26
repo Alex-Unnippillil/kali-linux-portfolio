@@ -36,6 +36,7 @@ const HUMAN_COLOR_OPTIONS = [
   { id: 'white', label: 'Play Second (White)' },
 ];
 
+const coordinate = ({ row, col }) => `${String.fromCharCode(65 + col)}${row + 1}`;
 const buildKey = (row, col) => `${row}-${col}`;
 
 const Gomoku = ({ windowMeta } = {}) => {
@@ -232,7 +233,13 @@ const Gomoku = ({ windowMeta } = {}) => {
             </div>
           </div>
           <div className={styles.options}>
-            <div className="text-base font-semibold" role="status">{message}</div>
+            <div role="status">
+              <div className="text-base font-semibold">{message}</div>
+              {lastMove && <div className="text-sm text-slate-200">Last move {coordinate(lastMove)}</div>}
+              {winningLine.length > 0 && (
+                <div className="text-sm text-cyan-200">Winning line {coordinate(winningLine[0])} to {coordinate(winningLine[winningLine.length - 1])}</div>
+              )}
+            </div>
             <div className="text-sm text-slate-300">{aiThinking ? 'AI is thinking…' : 'Line up five stones to win.'}</div>
             {mode === 'ai' && <div className="text-xs text-slate-300">{aiSummary}</div>}
             <div className={styles.pickers}>

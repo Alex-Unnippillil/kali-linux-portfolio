@@ -45,6 +45,7 @@ for (const format of ['CSV', 'JSON']) {
     await expect(app.getByLabel('Quick add')).toBeVisible();
     await expect(app.getByRole('checkbox')).toHaveCount(0);
     await app.getByLabel('Import ' + format).setInputFiles(path);
+    if (format === 'CSV') await app.getByRole('button',{name:'Import new tasks'}).click();
     await expect(list.getByRole('checkbox')).toBeChecked();
     await expect(app.getByRole('listitem')).toHaveCount(1);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('portfolio-tasks')!));

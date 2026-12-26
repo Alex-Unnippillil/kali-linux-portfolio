@@ -11,7 +11,8 @@
 .calendar {
   --hit-area: 0px;
   position: fixed;
-  width: min(320px, calc(100vw - 8px));
+  /* Leave room for all seven weekday names when the browser enlarges text. */
+  width: min(max(320px, 30ch), calc(100vw - 8px));
   max-height: calc(100dvh - var(--desktop-navbar-height, var(--panel-height, 35px)) - 8px);
   overflow: auto;
   overscroll-behavior: contain;

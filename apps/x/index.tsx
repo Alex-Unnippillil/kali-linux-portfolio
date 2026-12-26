@@ -1,5 +1,5 @@
 "use client";
-import { useId, useMemo, useRef, useState, type SVGProps } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type SVGProps } from "react";
 import useXProfile from "../../hooks/useXProfile";
 import {
   filterXPosts,
@@ -376,6 +376,19 @@ export default function XProfileApp({ windowMeta }: { windowMeta?: { windowId: s
   const [filter, setFilter] = useState<PostFilter>("posts");
   const [query, setQuery] = useState("");
   const [announcement, setAnnouncement] = useState("");
+  const [manual, setManual] = useState<{ url: string } | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (manual) {
+      field.current?.focus();
+      field.current?.select();
+    }
+  }, [manual]);
+  const closeCopy = () => {
+    setManual(null);
+    origin.current?.focus();
+  };
   const searchId = useId();
   const content = useRef<HTMLDivElement>(null);
   const profile = feed?.profile;
@@ -386,11 +399,14 @@ export default function XProfileApp({ windowMeta }: { windowMeta?: { windowId: s
   );
   const visibleIssue = issue;
   const copyLink = async (url: string) => {
+    origin.current = document.activeElement as HTMLElement | null;
     try {
       await navigator.clipboard.writeText(url);
+      setManual(null);
       setAnnouncement("Link copied.");
     } catch {
-      setAnnouncement("Copy is unavailable. Use the Open on X link instead.");
+      setManual({ url });
+      setAnnouncement("Clipboard unavailable. The post link is selected for manual copying.");
     }
   };
   return (
@@ -435,6 +451,22 @@ export default function XProfileApp({ windowMeta }: { windowMeta?: { windowId: s
           <Icon name="external" />
         </a>
       </header>
+      {manual && (
+        <div className={styles.manualCopy}>
+          <label>Copy the post link manually
+            <input ref={field} readOnly value={manual.url} aria-label="Post URL"
+              onFocus={(event) => event.target.select()} onClick={(event) => event.currentTarget.select()}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeCopy();
+                }
+              }} />
+          </label>
+          <button type="button" onClick={closeCopy}>Done</button>
+        </div>
+      )}
       <div
         className={styles.scroll}
         ref={content}

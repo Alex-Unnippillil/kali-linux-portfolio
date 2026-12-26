@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { copyToClipboard } from '../../utils/clipboard';
 import type { HostRange } from '../../modules/networking/subnet';
 import { calculateSubnetInfo } from '../../modules/networking/subnet';
 
@@ -29,6 +30,8 @@ const Stat = ({ label, value }: StatProps) => (
 const SubnetCalculator = () => {
   const [ipAddress, setIpAddress] = useState('192.168.1.10');
   const [cidrInput, setCidrInput] = useState('24');
+  const [notice, setNotice] = useState('');
+  const copyRequest = useRef(0);
 
   const result = useMemo(() => {
     const trimmedIp = ipAddress.trim();
@@ -71,6 +74,7 @@ const SubnetCalculator = () => {
         <form
           className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4 rounded-xl border border-[color:var(--kali-panel-border)] bg-kali-surface/80 p-4 shadow-kali-panel"
           onSubmit={(event) => event.preventDefault()}
+          onChange={() => { copyRequest.current++; setNotice(''); }}
         >
           <label
             className="flex min-w-0 flex-col gap-2"
@@ -111,6 +115,24 @@ const SubnetCalculator = () => {
             />
           </label>
         </form>
+
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <button type="button" disabled={!result.data} className="min-h-11 rounded-lg bg-sky-300 px-4 font-semibold text-slate-950 hover:bg-sky-200 disabled:opacity-50"
+            onClick={async () => {
+              if (!result.data) return;
+              const id = ++copyRequest.current;
+              const info = result.data;
+              const summary = [
+                `CIDR notation  ${ipAddress.trim()}/${info.cidr}`,
+                `Network address  ${info.network}`,
+                `Broadcast address  ${info.broadcast}`,
+                `Usable host range  ${formatHostRange(info.hostRange)}`,
+              ].join('\n');
+              const copied = await copyToClipboard(summary);
+              if (id === copyRequest.current) setNotice(copied ? 'Summary copied.' : 'Copy unavailable. Select the values below.');
+            }}>Copy summary</button>
+          <span role="status">{notice}</span>
+        </div>
 
         {'error' in result ? (
           <div

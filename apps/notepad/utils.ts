@@ -18,6 +18,7 @@ export function reconcileNotes(
     a.title === b?.title && a.content === b.content;
   let selected = activeId;
   let notice = '';
+  let comparison: [string, string] | null = null;
   for (const note of baseline) {
     if (drafts.has(note.id) || !result.has(note.id)) continue;
     if (same(note, result.get(note.id))) result.delete(note.id);
@@ -31,12 +32,13 @@ export function reconcileNotes(
       result.set(draft.id, draft);
     } else {
       const id = newId();
+      if (current) comparison = [current.id, id];
       result.set(id, { ...draft, id, title: draft.title + ' (copy)' });
       if (draft.id === selected) selected = id;
       notice = 'This note changed in another tab. Your edits are in a separate copy.';
     }
   }
-  return { merged: [...result.values()], selected, notice };
+  return { merged: [...result.values()], selected, notice, comparison };
 }
 
 export const filterNotes = (notes: Note[], query: string) => {

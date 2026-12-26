@@ -105,6 +105,28 @@ exports[`HydraPreview layout renders the hydra workbench layout 1`] = `
                       </p>
                     </div>
                   </div>
+                  <section
+                    aria-label="Account protection lesson"
+                    class="panel mb-3 space-y-2"
+                  >
+                    <h2
+                      class="font-semibold"
+                    >
+                      Account protection · Offline example
+                    </h2>
+                    <p
+                      class="copy"
+                      role="status"
+                    >
+                      Follow three sample events with no device or account details.
+                    </p>
+                    <button
+                      class="secondary"
+                      type="button"
+                    >
+                      Play lesson
+                    </button>
+                  </section>
                   <div
                     class="mb-2"
                   >

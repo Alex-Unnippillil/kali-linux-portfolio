@@ -312,7 +312,8 @@
   min-height: 0;
   flex: 1;
 }
-.results > button {
+.results > button,
+.change > button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -321,10 +322,12 @@
   padding: 8px 12px;
   text-align: left;
 }
-.results > button:hover {
+.results > button:hover,
+.change > button:hover {
   background: #2a2d2e;
 }
-.results > button > span {
+.results > button > span,
+.change > button > span {
   min-width: 0;
 }
 .results strong,
@@ -345,6 +348,31 @@
   width: 14px;
   color: #75beff;
 }
+.change { border-bottom: 1px solid #404040; }
+.comparison { padding: 0 10px 8px; }
+.comparison button {
+  width: 100%;
+  min-height: 34px;
+  background: #24445f;
+  border-radius: 3px;
+  color: #f8fbff;
+  font-size: 12px;
+}
+.comparison button:hover { background: #315d7e; }
+.comparison strong { margin-top: 8px; }
+.comparison pre {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 4px 0 8px;
+  padding: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 ui-monospace, monospace;
+  background: #3c252b;
+  color: #ffd0d4;
+}
+.comparison pre:last-of-type { background: #16382a; color: #c1f6da; }
+.comparison pre:focus-visible { outline: 2px solid #75beff; }
 .editArea {
   display: flex;
   flex-direction: column;

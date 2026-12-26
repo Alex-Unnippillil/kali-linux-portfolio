@@ -141,6 +141,7 @@ const Hangman = ({ windowMeta } = {}) => {
   const [showOptions, setShowOptions] = useState(false);
   const [draft, setCustomDraft] = useState(null);
   const customDraft = draft ?? customWords.join('\n');
+  const preview = useMemo(() => sanitizeWordList(customDraft), [customDraft]);
   const [customStatus, setCustomStatus] = useState('');
   const [sound, setSound] = usePersistentState(
     'hangman-sound',
@@ -606,20 +607,20 @@ const Hangman = ({ windowMeta } = {}) => {
   }, [dict, game.word]);
 
   const handleImport = useCallback(() => {
-    const result = sanitizeWordList(customDraft);
+    const result = preview;
     if (!result.words.length) {
       setCustomStatus('No valid words found. Use at least two letters per line.');
       return;
     }
     setCustomWords(result.words);
-    setCustomDraft(result.words.join('\n'));
+    setCustomDraft(null);
     setCustomStatus(
       `Imported ${result.words.length} word${result.words.length === 1 ? '' : 's'
       }${result.truncated ? ' (trimmed to 200 entries).' : '.'}`,
     );
     setDict('custom');
     setAnnouncement('Custom list imported. Ready to play.');
-  }, [customDraft, setCustomWords, setDict]);
+  }, [preview, setCustomWords, setDict]);
 
   const startDailyGame = useCallback(() => {
     const dateKey = getUtcDateKey();
@@ -943,6 +944,17 @@ const Hangman = ({ windowMeta } = {}) => {
                 {customWords.length ? `${customWords.length} saved` : 'No custom list yet'}
               </div>
             </div>
+            {draft !== null && (
+              <div className="mt-2 max-h-36 overflow-auto break-words rounded border border-slate-600 p-2 text-xs">
+                <p role="status">List preview · {preview.words.length} accepted · {preview.rejected.length} excluded</p>
+                <p className="text-emerald-200">{preview.words.join(', ')}</p>
+                {preview.rejected.map((line) => <p className="text-amber-200" key={line}>{line}</p>)}
+                <button type="button" className="mt-2 rounded bg-slate-700 px-3 py-1" onClick={() => {
+                  setCustomDraft(null);
+                  setCustomStatus('Changes canceled.');
+                }}>Cancel changes</button>
+              </div>
+            )}
             <textarea
               className="mt-2 h-24 w-full rounded border border-[color:var(--kali-border)] bg-[var(--kali-bg)] p-2 text-xs text-[var(--kali-text)] focus:outline-none focus:ring focus:ring-[color:var(--kali-control)]"
               placeholder="e.g. red moon\nblue-sky\nstar wars"

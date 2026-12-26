@@ -1,5 +1,5 @@
 import lab from '../Simulation.module.css';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SimulationBanner from '../SimulationBanner';
 import SimulationReportExport from '../SimulationReportExport';
 import { recordSimulation } from '../../../utils/simulationLog';
@@ -381,8 +381,9 @@ const MetasploitApp = ({
 
   // One timer per caption. Progress is derived from the visible steps,
   // including in reduced-motion mode and after background throttling.
+  const inProgress = timeline.length > 0 && timeline.length < replaySteps.length;
   const startReplay = () => {
-    if (replaying) {
+    if (inProgress) {
       setReplaying(false);
       setTimeline([]);
       return;
@@ -391,20 +392,22 @@ const MetasploitApp = ({
     setReplaying(true);
   };
 
+  const advanceReplay = useCallback(() => {
+    const next = timeline.length;
+    setTimeline(replaySteps.slice(0, next + 1));
+    if (next === 2) {
+      setLoot(current => current.some(item => item.host === lootItem.host && item.data === lootItem.data)
+        ? current : [...current, lootItem]);
+      setShowLoot(true);
+    }
+    if (next + 1 === replaySteps.length) setReplaying(false);
+  }, [timeline.length]);
+
   useEffect(() => {
     if (!replaying) return;
-    const next = timeline.length;
-    const timer = setTimeout(() => {
-      setTimeline(replaySteps.slice(0, next + 1));
-      if (next === 2) {
-        setLoot(current => current.some(item => item.host === lootItem.host && item.data === lootItem.data)
-          ? current : [...current, lootItem]);
-        setShowLoot(true);
-      }
-      if (next + 1 === replaySteps.length) setReplaying(false);
-    }, 1000);
+    const timer = setTimeout(advanceReplay, 1000);
     return () => clearTimeout(timer);
-  }, [replaying, timeline.length]);
+  }, [replaying, advanceReplay]);
 
   useEffect(() => {
     const regex = /Session\s+(\d+)\s+opened/g;
@@ -678,12 +681,20 @@ const MetasploitApp = ({
             ))}
           </div>
           <div className="mt-4">
-            <button
-              onClick={startReplay}
-              className="px-2 py-1 bg-sky-700 rounded text-white"
-            >
-              {replaying ? 'Cancel replay' : 'Replay Mock Exploit'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={startReplay} className={lab.secondary}>
+                {inProgress ? 'Cancel replay' : 'Replay Mock Exploit'}
+              </button>
+              {inProgress && (
+                <>
+                  <button className={lab.action} onClick={() => setReplaying(!replaying)}>
+                    {replaying ? 'Pause replay' : 'Resume replay'}
+                  </button>
+                  {!replaying && <button className={lab.secondary} onClick={advanceReplay}>Step forward</button>}
+                </>
+              )}
+              {timeline.length > 0 && <span className="text-xs">Step {timeline.length} of {replaySteps.length}</span>}
+            </div>
             {timeline.length > 0 && (
               <>
                 <ul
@@ -704,7 +715,7 @@ const MetasploitApp = ({
                   aria-valuenow={Math.round(progress)}
                   aria-label="Exploit replay progress"
                 >
-                  <div className="h-full bg-ub-orange" style={{ width: `${progress}% ` }} />
+                  <div className="h-full bg-ub-orange" style={{ width: `${progress}%` }} />
                 </div>
               </>
             )}

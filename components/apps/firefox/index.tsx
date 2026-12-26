@@ -1,4 +1,4 @@
-import React, { FormEvent, useMemo, useRef, useState } from 'react';
+import React, { FormEvent, useCallback, useMemo, useRef, useState } from 'react';
 import EmbedFrame from '../../EmbedFrame';
 import { FirefoxSimulationView, SIMULATIONS, toSimulationKey } from './simulations';
 
@@ -96,15 +96,21 @@ const Firefox: React.FC = () => {
   const [back, setBack] = useState<string[]>([]);
   const [forward, setForward] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
+  const blocked = useCallback(() => {
+    setIsLoading(false);
+    setUnavailable(true);
+  }, []);
 
-  const updateAddress = (value: string, action: 'go' | 'back' | 'forward' = 'go') => {
+  const updateAddress = (value: string, action: 'go' | 'back' | 'forward' = 'go', steps = 1) => {
     const url = normaliseUrl(value);
+    setUnavailable(false);
     if (url === address) {
       // A repeated Go should reload the frame so that onLoad can finish again.
       setRevision((current) => current + 1);
     } else if (action === 'back') {
-      setBack(back.slice(0, -1));
-      setForward([...forward, address]);
+      setBack(back.slice(0, -steps));
+      setForward([...forward, address, ...back.slice(back.length - steps + 1).reverse()]);
     } else {
       setBack([...back.slice(-29), address]);
       setForward(action === 'forward' ? forward.slice(0, -1) : []);
@@ -124,6 +130,13 @@ const Firefox: React.FC = () => {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     updateAddress(inputValue);
+  };
+
+  const returnLocal = () => {
+    // Rewind the existing stack instead of appending another copy of the article.
+    const skipped = [...back].reverse().findIndex(url => Boolean(getSimulation(url)));
+    if (skipped >= 0) updateAddress(back[back.length - skipped - 1], 'back', skipped + 1);
+    else updateAddress(DEFAULT_URL);
   };
 
   const handleQuickFill = (url: string) => {
@@ -236,7 +249,12 @@ const Firefox: React.FC = () => {
       <div className="relative min-h-64 flex-1 bg-[var(--kali-bg)]">
         {!simulation && (
           <aside className="pointer-events-auto absolute left-3 right-3 top-3 z-10 max-h-[calc(100%-1.5rem)] max-w-sm overflow-auto rounded-lg border border-[color:color-mix(in_srgb,var(--color-primary)_70%,transparent)] bg-[color-mix(in_srgb,var(--kali-bg)_94%,transparent)] p-4 text-xs text-[color:color-mix(in_srgb,var(--kali-text)_92%,var(--kali-bg))] shadow-[0_24px_60px_-24px_var(--kali-blue-glow)] backdrop-blur">
-            <h2 className="text-sm font-semibold text-[color:var(--kali-text)]">Sandboxed live preview</h2>
+            <h2 className="text-sm font-semibold text-[color:var(--kali-text)]">
+              {unavailable ? 'Live preview unavailable' : 'Sandboxed live preview'}
+            </h2>
+            <button type="button" onClick={returnLocal} className="mt-2 min-h-10 rounded-md bg-sky-800 px-3 text-sm font-medium text-white hover:bg-sky-700">
+              {back.some(url => getSimulation(url)) ? 'Return to last local article' : 'Open local documentation'}
+            </button>
             <p className="mt-2 text-[color:color-mix(in_srgb,var(--kali-text)_88%,var(--kali-bg))]">
               This window loads external sites inside a sandboxed iframe for safety. Some sites may block embedding. Use the
               quick links below to open them directly in a new tab.
@@ -270,8 +288,8 @@ const Firefox: React.FC = () => {
             allowedOrigins={FIREFOX_ALLOWED_ORIGINS}
             loadingLabel="Loading site preview…"
             onLoad={() => setIsLoading(false)}
-            onError={() => setIsLoading(false)}
-            onBlocked={() => setIsLoading(false)}
+            onError={blocked}
+            onBlocked={blocked}
           />
         )}
       </div>

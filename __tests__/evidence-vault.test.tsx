@@ -24,14 +24,21 @@ it('deduplicates hierarchical tags and handles names inherited from Object', () 
   fireEvent.click(button('Save note'));
   fireEvent.click(button('Add Note'));
   fill('Note title', 'Second');
+  fill('Tags', 'case/photos');
   fireEvent.click(button('Save note'));
   fireEvent.click(button('__proto__'));
   expect(screen.getByRole('heading', { name: 'First' })).toBeVisible();
   expect(screen.queryByText('Second')).toBeNull();
   fireEvent.click(screen.getByText('case'));
   fireEvent.click(button('constructor'));
+  expect(screen.getByText('case / constructor · 1 item')).toBeVisible();
   expect(screen.getAllByRole('heading', { name: 'First' })).toHaveLength(1);
+  fireEvent.click(button('photos'));
+  expect(screen.getByText('case / photos · 1 item')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Second' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'First' })).toBeNull();
   fireEvent.click(button('All Items'));
+  expect(screen.getByText('All Items · 2 items')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Second' })).toBeVisible();
 });
 

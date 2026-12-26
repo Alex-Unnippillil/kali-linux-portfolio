@@ -138,14 +138,19 @@ const SortableTable = ({ columns, data, onRowClick, rowClassName }) => {
                   ? 'cursor-pointer hover:bg-[color:color-mix(in_srgb,var(--kali-panel)_86%,rgba(15,148,210,0.2))]'
                   : ''
               }`}
-              onClick={() => onRowClick && onRowClick(row)}
+              onClick={event => onRowClick?.(event.currentTarget.querySelector('[data-explain]'))}
             >
               {columns.map((col) => (
                 <td
                   key={col.key}
                   className="px-3 py-2 whitespace-nowrap text-[11px] text-[color:color-mix(in_srgb,var(--kali-terminal-text)_82%,rgba(148,210,255,0.18))]"
                 >
-                  {col.render ? col.render(row) : row[col.key]}
+                  {col === columns[0] && onRowClick ? (
+                    <button type="button" data-explain className="underline underline-offset-2"
+                      aria-label={`Explain this finding, row ${i + 1}, ${row[col.key]}`}>
+                      {col.render ? col.render(row) : row[col.key]}
+                    </button>
+                  ) : col.render ? col.render(row) : row[col.key]}
                 </td>
               ))}
             </tr>
@@ -163,6 +168,18 @@ const VolatilityApp = () => {
   const [activeTab, setActiveTab] = useState('pstree');
   const [selectedPid, setSelectedPid] = useState(null);
   const [finding, setFinding] = useState(null);
+  const trigger = useRef(null);
+  const explanation = useRef(null);
+  const explain = (entry, source) => {
+    trigger.current = source;
+    setFinding(entry);
+    explanation.current?.focus();
+  };
+  useEffect(() => { if (finding) explanation.current?.focus(); }, [finding]);
+  const closeExplanation = () => {
+    setFinding(null);
+    trigger.current?.focus();
+  };
   const workerRef = useRef(null);
 
   useEffect(() => {
@@ -187,14 +204,14 @@ const VolatilityApp = () => {
     }
   };
 
-  const TreeNode = ({ node }) => (
-    <li>
+  const renderNode = (node) => (
+    <li key={node.pid}>
       <button
         type="button"
         className="text-left text-[11px] text-amber-200 transition hover:text-white"
-        onClick={() => {
+        onClick={event => {
           setSelectedPid(node.pid);
-          setFinding(glossary.pstree);
+          explain(glossary.pstree, event.currentTarget);
         }}
       >
         {node.name} ({node.pid})
@@ -202,7 +219,7 @@ const VolatilityApp = () => {
       {node.children && node.children.length > 0 && (
         <ul className="ml-4 space-y-1 border-l border-gray-700 pl-3">
           {node.children.map((child) => (
-            <TreeNode key={child.pid} node={child} />
+            renderNode(child)
           ))}
         </ul>
       )}
@@ -259,7 +276,7 @@ const VolatilityApp = () => {
                 <button
                   key={tab}
                   aria-pressed={activeTab === tab}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => { setActiveTab(tab); setFinding(null); }}
                   className={`rounded-full px-3 py-1 transition ${
                     activeTab === tab
                       ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/70'
@@ -277,7 +294,7 @@ const VolatilityApp = () => {
                   <div className={lab.columns}>
                     <ul className="space-y-2 rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel-highlight)] p-3 text-xs">
                       {pstree.map((node) => (
-                        <TreeNode key={node.pid} node={node} />
+                        renderNode(node)
                       ))}
                     </ul>
                     <div className="flex-1">
@@ -292,7 +309,7 @@ const VolatilityApp = () => {
                               { key: 'name', label: 'Name' },
                             ]}
                             data={dlllist[selectedPid] || []}
-                            onRowClick={() => setFinding(glossary.dlllist)}
+                            onRowClick={source => explain(glossary.dlllist, source)}
                           />
                         </div>
                       ) : (
@@ -310,7 +327,7 @@ const VolatilityApp = () => {
                   <SortableTable
                     columns={pslistColumns}
                     data={pslist}
-                    onRowClick={() => setFinding(glossary.pslist)}
+                    onRowClick={source => explain(glossary.pslist, source)}
                   />
                 </div>
               )}
@@ -320,7 +337,7 @@ const VolatilityApp = () => {
                   <SortableTable
                     columns={netscanColumns}
                     data={netscan}
-                    onRowClick={() => setFinding(glossary.netscan)}
+                    onRowClick={source => explain(glossary.netscan, source)}
                     rowClassName={(row) =>
                       rowSeverityAccent[
                         row.state === 'ESTABLISHED' ? 'suspicious' : 'informational'
@@ -340,7 +357,7 @@ const VolatilityApp = () => {
                       { key: 'description', label: 'Description' },
                     ]}
                     data={malfind}
-                    onRowClick={() => setFinding(glossary.malfind)}
+                    onRowClick={source => explain(glossary.malfind, source)}
                     rowClassName={(row) => {
                       const description = (row.description || '').toLowerCase();
                       const severity = description.includes('inject')
@@ -374,7 +391,7 @@ const VolatilityApp = () => {
                       },
                     ]}
                     data={yarascan}
-                    onRowClick={() => setFinding(glossary.yara)}
+                    onRowClick={source => explain(glossary.yara, source)}
                     rowClassName={(row) => rowSeverityAccent[row.heuristic]}
                   />
                 </div>
@@ -384,7 +401,14 @@ const VolatilityApp = () => {
             </div>
           </div>
           {finding && (
-            <aside className="w-full rounded-xl border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] p-4 text-xs shadow-inner lg:w-72">
+            <aside ref={explanation} tabIndex={-1} aria-label="Explain this finding"
+              onKeyDown={event => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeExplanation();
+              }}
+              className="w-full rounded-xl border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] p-4 text-xs shadow-inner lg:w-72">
               <h3 className="text-sm font-semibold text-white">Explain this finding</h3>
               <p className="mt-2 text-[11px] text-gray-300">{finding.description}</p>
               <a
@@ -396,7 +420,7 @@ const VolatilityApp = () => {
                 Learn more <span aria-hidden="true">↗</span>
               </a>
               <button
-                onClick={() => setFinding(null)}
+                onClick={closeExplanation}
                 className="mt-4 inline-flex items-center gap-1 text-[11px] text-rose-300 hover:text-rose-200"
               >
                 <span aria-hidden="true">✕</span>

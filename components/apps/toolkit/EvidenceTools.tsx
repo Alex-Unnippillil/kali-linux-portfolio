@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { EvidenceInput, exceedsLimit, logLimit } from './EvidenceInput';
 import s from './Toolkit.module.css';
 import e from './Evidence.module.css';
+import { downloadReport } from './downloadReport';
 
 export { ChecksumManifest } from './EvidenceManifest';
 
@@ -73,7 +74,7 @@ function Timeline({ events }: { events: Entry[] }) {
   );
 }
 
-const defaults = { severity: '', query: '', from: '', before: '', sort: 'oldest' };
+const defaults = { severity: '', query: '', from: '', before: '', sort: 'oldest', incident: false };
 
 export function LogTimeline() {
   const [text, setText] = useState(sample);
@@ -84,12 +85,20 @@ export function LogTimeline() {
   const log = useMemo(() => readLog(text), [text]);
   const from = filters.from ? Date.parse(filters.from + 'Z') : -Infinity;
   const before = filters.before ? Date.parse(filters.before + 'Z') : Infinity;
-  const validRange = from < before;
-  const filtered = useMemo(() => {
+  const validRange = filters.incident ? from <= before : from < before;
+  const { filtered, earlier, later } = useMemo(() => {
     const query = filters.query.toLowerCase().trim();
-    return log.events.filter(item => item.time >= from && item.time < before &&
-      (!filters.severity || item.level === filters.severity) &&
-      (!query || item.message.toLowerCase().includes(query) || item.iso.toLowerCase().includes(query)));
+    const filtered: Entry[] = [];
+    let earlier = 0;
+    let later = 0;
+    for (const item of log.events) {
+      if (filters.severity && item.level !== filters.severity) continue;
+      if (query && !item.message.toLowerCase().includes(query) && !item.iso.toLowerCase().includes(query)) continue;
+      if (item.time < from) earlier++;
+      else if (filters.incident ? item.time > before : item.time >= before) later++;
+      else filtered.push(item);
+    }
+    return { filtered, earlier, later };
   }, [log, filters, from, before]);
   const sorted = filters.sort === 'oldest' ? filtered : [...filtered].reverse();
   const visible = sorted.slice(page * pageSize, (page + 1) * pageSize);
@@ -107,11 +116,7 @@ export function LogTimeline() {
     try {
       // Only normalized, timestamp-prefixed lines go into a plain-text file.
       const lines = sorted.map(item => item.iso + ' ' + item.message.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' '));
-      const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
-      const link = document.createElement('a');
-      link.download = 'timeline-utc.txt';
-      link.href = URL.createObjectURL(blob);
-      try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(link.href), 1000); }
+      downloadReport('timeline-utc.txt', lines.join('\n') + '\n');
     } catch {
       setError('This browser could not export the filtered log.');
     }
@@ -143,23 +148,34 @@ export function LogTimeline() {
             </select>
           </label>
         </div>
+        <label className={s.check}>
+          <input type="checkbox" aria-label="Incident window" checked={filters.incident}
+            onChange={event => update({ incident: event.target.checked })} />
+          Incident window · Include both endpoints
+        </label>
         <div className={e.dates}>
           <label>From UTC
             <input type="datetime-local" aria-label="From UTC" step={1} value={filters.from}
               onChange={event => update({ from: event.target.value })} />
           </label>
-          <label>Before UTC
-            <input type="datetime-local" aria-label="Before UTC" step={1} value={filters.before}
+          <label>{filters.incident ? 'Through UTC' : 'Before UTC'}
+            <input type="datetime-local" aria-label={filters.incident ? 'Through UTC' : 'Before UTC'} step={1} value={filters.before}
               onChange={event => update({ before: event.target.value })} />
           </label>
         </div>
-        {!validRange && <p role="alert" className={s.warn}>The end time must be later than the start.</p>}
+        {!validRange && <p role="alert" className={s.warn}>
+          {filters.incident ? 'The end cannot be earlier than the start.' : 'The end time must be later than the start.'}
+        </p>}
       </section>
       <section className={s.panel} data-result>
         <div className={s.toolbar}>
           <h2 aria-live="polite">{filtered.length} of {log.events.length} events</h2>
           <span className={log.invalid.length ? s.warn : s.good}>{log.invalid.length} invalid {log.invalid.length === 1 ? 'line' : 'lines'}</span>
         </div>
+        {filters.incident && validRange && <div className={s.note}>
+          <strong role="status">{earlier} before · {filtered.length} inside · {later} after</strong>
+          <p>Counts follow the search and severity filters. Only events inside the window are exported.</p>
+        </div>}
         {log.invalid.length > 0 && <p className={s.muted}>Skipped lines {log.invalid.slice(0, 10).join(', ')}{log.invalid.length > 10 ? '…' : ''}</p>}
         {filtered.length > 0 && <Timeline events={filtered} />}
         <input type="search" aria-label="Search events" placeholder="Search events" value={filters.query}

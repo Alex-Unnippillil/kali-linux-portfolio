@@ -64,13 +64,28 @@ function parseRows(raw: string) {
 }
 
 export function appendTasksCsv(groups: Groups, text: string, today: string): Groups {
+  return prepareTasks(groups, text, today, false).groups;
+}
+
+export function previewTasksCsv(groups: Groups, text: string, today: string) {
+  return prepareTasks(groups, text, today, true);
+}
+
+function identity(group: string, task: Task) {
+  return JSON.stringify([group, task.title.trim(), task.due || '', task.priority || 'medium',
+    task.section || '', task.recurring || '', Boolean(task.completed)]);
+}
+
+function prepareTasks(groups: Groups, text: string, today: string, preview: boolean) {
   const [header, ...rows] = parseRows(text);
   if (!header || !rows.length) throw new Error('Missing rows');
   const keys = header.map(cell => cell.trim().toLowerCase());
   if (!keys.includes('title') || new Set(keys).size !== keys.length) throw new Error('Invalid header');
   const result = new Map(Object.entries(groups).map(([name, tasks]) => [name, [...tasks]]));
   const batch = globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + '-' + Math.random();
-  rows.forEach((row, index) => {
+  const invalid: number[] = [], duplicates: number[] = [];
+  const seen = new Set([...result].flatMap(([group, tasks]) => tasks.map(task => identity(group, task))));
+  const append = (row: string[], index: number) => {
     if (row.length !== header.length) throw new Error('Incomplete row');
     const get = (key: string) => row[keys.indexOf(key)] ?? '';
     const title = get('title');
@@ -92,12 +107,22 @@ export function appendTasksCsv(groups: Groups, text: string, today: string): Gro
       if (!due && schedule.preview[0]) due = schedule.preview[0].toISOString().slice(0, 10);
     }
     const tasks = result.get(group) ?? [];
-    tasks.push({
+    const task: Task = {
       id: batch + '-' + index, title, priority, due: due || undefined,
       section: get('section') || undefined, recurring: recurring || undefined,
       completed: completed === 'true' || completed === '1', rrule,
-    });
+    };
+    const key = identity(group,task);
+    if (preview && seen.has(key)) { duplicates.push(index + 1); return; }
+    seen.add(key);
+    tasks.push(task);
     result.set(group, tasks);
+  };
+  rows.forEach((row,index)=>{
+    try { append(row,index); } catch(error) {
+      if (!preview) throw error;
+      invalid.push(index+1);
+    }
   });
-  return Object.fromEntries(result);
+  return { groups:Object.fromEntries(result), invalid, duplicates, added:rows.length-invalid.length-duplicates.length };
 }

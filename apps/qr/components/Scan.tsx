@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 
 interface Props {
   onResult: (text: string) => void;
+  /** Local PNG data URL produced by the generator, decoded like a user upload. */
+  initialImage?: string;
 }
 
-const Scan: React.FC<Props> = ({ onResult }) => {
+const Scan: React.FC<Props> = ({ onResult, initialImage }) => {
   const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<File | string | null>(initialImage?.startsWith('data:image/png;') ? initialImage : null);
   const [preview, setPreview] = useState('');
   const [message, setMessage] = useState('');
 
@@ -26,7 +28,8 @@ const Scan: React.FC<Props> = ({ onResult }) => {
   useEffect(() => {
     if (!file) return;
     let active = true;
-    const url = URL.createObjectURL(file);
+    const url = typeof file === 'string' ? file : URL.createObjectURL(file);
+    setMessage('Reading image…');
     setPreview(url);
     const decode = async () => {
       const image = new Image();
@@ -66,7 +69,7 @@ const Scan: React.FC<Props> = ({ onResult }) => {
     });
     return () => {
       active = false;
-      URL.revokeObjectURL(url);
+      if (typeof file !== 'string') URL.revokeObjectURL(url);
     };
   }, [file, onResult]);
 

@@ -6,6 +6,7 @@ export default function ClipboardManager() {
   const [items, setItems] = useState<string[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const remember = (value: string) => {
     if (value) setItems((previous) => [value, ...previous.filter((item) => item !== value)].slice(0, 10));
   };
@@ -47,11 +48,15 @@ export default function ClipboardManager() {
       <div className="flex flex-wrap gap-2">
         <button className={action} disabled={busy} onClick={read}>Read clipboard</button>
         <button className="min-h-11 rounded-md bg-sky-300 px-4 text-sm font-semibold text-slate-950 hover:bg-sky-200 disabled:opacity-50" disabled={busy || !text} onClick={copy}>Copy text</button>
+        <button className={action} aria-expanded={!hidden} onClick={() => setHidden((value) => !value)}>
+          {hidden ? 'Show history' : 'Hide history'}
+        </button>
         <button className={action} disabled={busy || (!items.length && !text)}
           onClick={() => { setItems([]); setText(''); setStatus('Window history cleared.'); }}>Clear history</button>
       </div>
       <p role="status" className="text-sm text-sky-200">{status}</p>
       <h2 className="flex justify-between text-sm font-semibold">Recent text <span className="text-slate-400">{items.length} / 10</span></h2>
+      {hidden ? <p className="text-sm text-slate-400">History hidden. The current text box stays visible.</p> : <>
       {!items.length && <p className="text-sm text-slate-400">The last ten entries will appear here.</p>}
       <ol className="divide-y divide-slate-700">
         {items.map((value, index) => (
@@ -64,6 +69,7 @@ export default function ClipboardManager() {
           </li>
         ))}
       </ol>
+      </>}
     </section>
   );
 }

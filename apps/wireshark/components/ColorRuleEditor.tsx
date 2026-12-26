@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { colorDefinitions } from '../../../components/apps/wireshark/colorDefs';
 
 interface Rule {
@@ -12,6 +12,7 @@ interface Props {
 }
 
 const ColorRuleEditor: React.FC<Props> = ({ rules, onChange }) => {
+  const [notice, report] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleRuleChange = (
@@ -31,15 +32,18 @@ const ColorRuleEditor: React.FC<Props> = ({ rules, onChange }) => {
     onChange(rules.filter((_, i) => i !== index));
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const json = JSON.stringify(rules, null, 2);
     if (navigator?.clipboard?.writeText) {
       try {
-        navigator.clipboard.writeText(json);
+        await navigator.clipboard.writeText(json);
+        report('Rules copied.');
+        return;
       } catch {
-        // ignore clipboard errors
+        report('Clipboard unavailable. Downloaded JSON instead.');
       }
-    } else {
+    }
+    if (typeof URL.createObjectURL === 'function') {
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -53,19 +57,23 @@ const ColorRuleEditor: React.FC<Props> = ({ rules, onChange }) => {
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      e.target.value = '';
+      if (file.size > 65536) { report('Choose a JSON file up to 64 KiB.'); return; }
       const reader = new FileReader();
+      reader.onerror = () => report('Unable to read the selected rules.');
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result as string);
-          if (Array.isArray(parsed)) {
-            onChange(parsed);
-          }
+          if (!Array.isArray(parsed) || parsed.length > 100 || !parsed.every(r =>
+            typeof r?.expression === 'string' && r.expression.length <= 256 &&
+            colorDefinitions.some(c => c.name === r.color))) throw new Error();
+          onChange(parsed.map(({expression,color}) => ({expression,color})));
+          report('Imported ' + parsed.length + ' rules.');
         } catch {
-          // ignore invalid JSON
+          report('Invalid rules. Use up to 100 expressions with a supported color.');
         }
       };
       reader.readAsText(file);
-      e.target.value = '';
     }
   };
 
@@ -73,12 +81,13 @@ const ColorRuleEditor: React.FC<Props> = ({ rules, onChange }) => {
 
   return (
     <div className="flex flex-col space-y-1">
+      <span role="status">{notice}</span>
       {rules.map((rule, i) => (
         <div key={i} className="flex space-x-1">
           <input
             value={rule.expression}
             onChange={(e) => handleRuleChange(i, 'expression', e.target.value)}
-            placeholder="Filter expression"
+            aria-label="Filter expression" maxLength={256} placeholder="Filter expression"
             className="px-1 py-0.5 bg-gray-800 rounded text-white text-xs"
           />
           <select

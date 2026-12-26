@@ -52,9 +52,6 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
     };
   }, []);
 
-  const persist = useCallback((next: TrashItem[]) => {
-    if (!writeWindowTrash(next)) setStorageError('Could not save changes. Check browser storage space and permissions.');
-  }, []);
 
   const visibleItems = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -71,38 +68,40 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
 
   const selectedItem = visibleItems.find(item => getItemKey(item) === selectedKey);
 
-  const restore = useCallback(() => {
-    if (!selectedItem) return;
-    if (!window.confirm(`Restore ${selectedItem.title}?`)) return;
-    openApp(selectedItem.id);
-    const selected = getItemKey(selectedItem);
-    const next = items.filter((item) => getItemKey(item) !== selected);
-    persist(next);
+  // Confirmation can outlive this snapshot when another tab changes Trash.
+  const commit = useCallback((targets: TrashItem[], reopen: boolean) => {
+    const latest = readWindowTrash();
+    const keys = new Set(targets.map(getItemKey));
     setSelectedKey(null);
-  }, [items, selectedItem, openApp, persist]);
+    if (!latest || latest.filter(item => keys.has(getItemKey(item))).length !== keys.size) {
+      if (latest) setItems(latest);
+      setStorageError('Trash changed while you were reviewing it. Check the current list and try again.');
+      return;
+    }
+    const remaining = latest.filter(item => !keys.has(getItemKey(item)));
+    if (!writeWindowTrash(remaining)) {
+      setStorageError('Could not save changes. Check browser storage space and permissions.');
+      return;
+    }
+    setItems(remaining);
+    setStorageError('');
+    if (reopen) targets.forEach(item => openApp(item.id));
+  }, [openApp]);
+
+  const restore = useCallback(() => {
+    if (selectedItem && window.confirm('Restore ' + selectedItem.title + '?')) commit([selectedItem], true);
+  }, [selectedItem, commit]);
 
   const remove = useCallback(() => {
-    if (!selectedItem) return;
-    if (!window.confirm(`Delete ${selectedItem.title}?`)) return;
-    const selected = getItemKey(selectedItem);
-    const next = items.filter((item) => getItemKey(item) !== selected);
-    persist(next);
-    setSelectedKey(null);
-  }, [items, selectedItem, persist]);
+    if (selectedItem && window.confirm('Delete ' + selectedItem.title + '?')) commit([selectedItem], false);
+  }, [selectedItem, commit]);
 
   const restoreAll = () => {
-    if (items.length === 0) return;
-    if (!window.confirm('Restore all windows?')) return;
-    items.forEach((item) => openApp(item.id));
-    persist([]);
-    setSelectedKey(null);
+    if (items.length && window.confirm('Restore all windows?')) commit(items, true);
   };
 
   const empty = () => {
-    if (items.length === 0) return;
-    if (!window.confirm('Empty trash?')) return;
-    persist([]);
-    setSelectedKey(null);
+    if (items.length && window.confirm('Empty trash?')) commit(items, false);
   };
 
   const handleKey = useCallback(
@@ -247,8 +246,7 @@ export default function Trash({ openApp, windowMeta }: TrashProps) {
               onClick={() => setSelectedKey(itemKey)}
               onDoubleClick={() => {
                 setSelectedKey(itemKey);
-                openApp(item.id);
-                persist(items.filter((nextItem) => getItemKey(nextItem) !== itemKey));
+                commit([item], true);
               }}
               className={`m-1.5 rounded-xl border p-2 w-32 cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-300 ${isSelected ? 'bg-sky-950 border-sky-300' : 'bg-slate-900 border-slate-700 hover:border-slate-500'}`}
             >

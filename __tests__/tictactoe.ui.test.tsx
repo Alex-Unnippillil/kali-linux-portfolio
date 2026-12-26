@@ -21,3 +21,11 @@ test('computer opening is deferred while unfocused and cancelled by reset', () =
     jest.useRealTimers();
   }
 });
+
+test('four-by-four cell labels follow the board and the most recent move', () => {
+  render(<TicTacToe />);
+  fireEvent.change(screen.getByLabelText('Board size'), { target: { value: '4' } });
+  fireEvent.click(screen.getByRole('button', { name: 'X' }));
+  fireEvent.click(screen.getByLabelText('Row 4, column 3, empty'));
+  expect(screen.getByLabelText('Row 4, column 3, X')).toBeDisabled();
+});

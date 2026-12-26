@@ -24,6 +24,7 @@ export function bankFrame(direction, seconds, reducedMotion) {
 const WIDTH = 300;
 const HEIGHT = 500;
 const LANES = 3;
+const TILT_THRESHOLD = 12;
 const LANE_WIDTH = WIDTH / LANES;
 
 // World sizes (base canvas coordinates)
@@ -166,6 +167,8 @@ const LaneRunner = ({ windowMeta } = {}) => {
   const [paused, setPaused] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [tiltAllowed, setTiltAllowed] = useState(false);
+  const [previewAngle, setPreviewAngle] = useState(10);
+  const previewLane = Math.abs(previewAngle * sensitivity) > TILT_THRESHOLD ? 1 + Math.sign(previewAngle) : 1;
   const [tiltOffset, setTiltOffset] = useState(0);
 
   // HUD state (throttled updates)
@@ -593,7 +596,7 @@ const LaneRunner = ({ windowMeta } = {}) => {
       if (control === 'tilt' && tiltAllowed) {
         const tilt = tiltValueRef.current;
         const prev = prevTiltRef.current;
-        const threshold = 12;
+        const threshold = TILT_THRESHOLD;
         if (tilt > threshold && prev <= threshold) {
           laneRef.current = Math.min(LANES - 1, laneRef.current + 1);
         }
@@ -743,7 +746,29 @@ const LaneRunner = ({ windowMeta } = {}) => {
             </option>
           </select>
         </div>
-
+        <details className="rounded bg-slate-900/70 p-2" open={control === 'tilt'}>
+          <summary className="cursor-pointer">Tilt preview</summary>
+          <label className="mt-2 flex flex-wrap items-center gap-2">
+            Sensitivity
+            <input type="range" min="0.5" max="2" step="0.1" value={sensitivity}
+              onChange={(e) => setSensitivity(parseFloat(e.target.value))} aria-label="Tilt sensitivity" />
+            {sensitivity.toFixed(1)}
+          </label>
+          <label className="mt-2 flex flex-wrap items-center gap-2">
+            Simulated tilt
+            <input type="range" min="-30" max="30" value={previewAngle}
+              onChange={(e) => setPreviewAngle(Number(e.target.value))} aria-label="Simulated tilt" />
+            {previewAngle}°
+          </label>
+          <output className="mt-2 grid grid-cols-3 gap-1 text-center text-xs" aria-label="Lane preview">
+            {['Left', 'Center', 'Right'].map((label, lane) => (
+              <span key={label} aria-current={lane === previewLane ? 'true' : undefined}
+                className={`rounded p-1 ${lane === previewLane ? 'bg-cyan-300 font-bold text-slate-950' : 'bg-slate-700'}`}>
+                {lane === previewLane && '● '}{label}
+              </span>
+            ))}
+          </output>
+        </details>
         {control === 'tilt' && !tiltSupport.supported && (
           <div className="text-xs opacity-75">Tilt is not supported on this device.</div>
         )}
@@ -766,22 +791,6 @@ const LaneRunner = ({ windowMeta } = {}) => {
                 >
                   Calibrate
                 </button>
-                <div className="flex items-center gap-2">
-                  <label htmlFor="lane-runner-sensitivity" className="opacity-80">Sensitivity</label>
-                  <input
-                    id="lane-runner-sensitivity"
-                    type="range"
-                    min="0.5"
-                    max="2"
-                    step="0.1"
-                    value={sensitivity}
-                    onChange={(e) => setSensitivity(parseFloat(e.target.value))}
-                    aria-label="Tilt sensitivity"
-                  />
-                  <span className="tabular-nums w-10 text-right">
-                    {sensitivity.toFixed(1)}
-                  </span>
-                </div>
               </div>
             )}
             {tiltSupport.needsPermission && tiltAllowed === false && (

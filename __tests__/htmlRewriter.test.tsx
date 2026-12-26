@@ -5,6 +5,26 @@ import userEvent from '@testing-library/user-event';
 import HtmlRewriterApp from '../apps/html-rewriter';
 
 describe('HtmlRewriterApp help modal', () => {
+  it('undoes a preset without normalizing either draft or overwriting later edits', () => {
+    render(<HtmlRewriterApp />);
+    const rules = screen.getByLabelText('Rewrite rules in JSON');
+    const html = screen.getByLabelText('Sample HTML');
+    const rulesDraft = '  [\n    ]  ';
+    const htmlDraft = '  <p>My draft</p>\n\n';
+    fireEvent.change(rules, { target: { value: rulesDraft } });
+    fireEvent.change(html, { target: { value: htmlDraft } });
+    const preset = screen.getAllByRole('button', { name: /^Apply preset/ })[0];
+    fireEvent.click(preset);
+    expect(html).not.toHaveValue(htmlDraft);
+    fireEvent.click(screen.getByText('Undo preset'));
+    expect(rules).toHaveValue(rulesDraft);
+    expect(html).toHaveValue(htmlDraft);
+    expect(preset).toHaveFocus();
+    fireEvent.click(preset);
+    fireEvent.change(html, { target: { value: 'my new edit' } });
+    expect(screen.queryByText('Undo preset')).toBeNull();
+  });
+
   it('opens the help modal when the icon button is clicked', async () => {
     const user = userEvent.setup();
     render(<HtmlRewriterApp />);

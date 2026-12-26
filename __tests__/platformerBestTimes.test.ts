@@ -101,3 +101,12 @@ describe('platformer best times persistence', () => {
     });
   });
 });
+
+test('differences use the previous record even after a faster finish replaces it', () => {
+  localStorage.clear();
+  const finish = (timeMs: number) => updatePB(0, { timeMs, deaths: 0, coins: 1 });
+  expect(finish(10000).differenceMs).toBeNull();
+  expect(finish(10900).differenceMs).toBe(900);
+  expect(finish(9800).differenceMs).toBe(-200);
+  expect(finish(9800).differenceMs).toBe(0);
+});

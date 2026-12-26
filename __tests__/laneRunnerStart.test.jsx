@@ -118,3 +118,16 @@ test('the glider banks for a fixed interval on either side and respects reduced 
     expect(times.map(t => bankFrame(1, t, true))).toEqual([2, 2, 2]);
   }
 });
+
+test('tilt sensitivity preview updates both lanes without starting a run', () => {
+  render(<LaneRunner />);
+  fireEvent.click(button('Settings'));
+  fireEvent.click(screen.getByText('Tilt preview'));
+  expect(screen.getByText(/● Center/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Tilt sensitivity'), { target: { value: '2' } });
+  expect(screen.getByText(/● Right/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Simulated tilt'), { target: { value: '-10' } });
+  expect(screen.getByText(/● Left/)).toBeVisible();
+  fireEvent.click(button('Close settings'));
+  expect(screen.getByText('Score: 0')).toBeVisible();
+});

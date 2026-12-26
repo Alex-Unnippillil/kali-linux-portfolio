@@ -50,3 +50,26 @@ describe('Simon playback', () => {
     expect(playColorTone).not.toHaveBeenCalled();
   });
 });
+
+test('a slower cue setting keeps the opening pad in the next round', () => {
+  jest.useFakeTimers();
+  localStorage.clear();
+  localStorage.setItem('simon_seed', JSON.stringify('slow'));
+  try {
+    render(<Simon />);
+    const first = screen.getAllByRole('button', { name: / pad$/ })[padAt('slow', 0)];
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    press('Start');
+    act(() => { jest.advanceTimersByTime(1000); });
+    press('Settings');
+    fireEvent.change(screen.getByLabelText('Cue speed'), { target: { value: '60' } });
+    press('Close settings');
+    fireEvent.click(first);
+    act(() => { jest.advanceTimersByTime(700); });
+    expect(first).toHaveAttribute('data-lit', 'true');
+    act(() => { jest.advanceTimersByTime(1700); });
+    expect(screen.getByText('Pad 1 of 2')).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});

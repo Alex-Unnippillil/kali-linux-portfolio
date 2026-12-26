@@ -34,6 +34,13 @@ const maskSensitive = (line, show) => {
   );
   if (!match) return line;
   const [, label, value] = match;
+  return label + ": " + (show ? value : "********");
+};
+
+const displayLine = (line) => {
+  const match = line.match(/^(Token|NTLM hash|Kerberos Ticket|Ticket cache): (.+)$/i);
+  if (!match) return line;
+  const [, label, value] = match;
 
   return (
     <>
@@ -41,7 +48,7 @@ const maskSensitive = (line, show) => {
       <span
         className="rounded border border-kali-primary/30 bg-kali-primary/10 px-1.5 py-0.5 font-semibold text-[0.85em] text-kali-primary"
       >
-        {show ? value : "********"}
+        {value}
       </span>
     </>
   );
@@ -98,7 +105,7 @@ const MimikatzApp = () => {
   const [active, setActive] = useState("dump");
   const [showSensitive, setShowSensitive] = useState(false);
 
-  const output = demoOutput[active];
+  const output = demoOutput[active].map((line) => maskSensitive(line, showSensitive));
 
   const toneStyles = useMemo(
     () => ({
@@ -231,7 +238,7 @@ const MimikatzApp = () => {
                   className="flex-1 whitespace-pre-wrap"
                   style={style}
                 >
-                  {maskSensitive(line, showSensitive)}
+                  {displayLine(line)}
                 </span>
                 <button
                   className="mt-0.5 text-base text-[color:var(--kali-text-muted)] transition-colors duration-200 hover:text-kali-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-focus focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"

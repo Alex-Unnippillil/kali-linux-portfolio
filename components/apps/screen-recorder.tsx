@@ -65,9 +65,10 @@ const formatSize = (bytes: number) => {
 };
 
 function ScreenRecorder() {
-    const [status, setStatus] = useState<'idle' | 'recording' | 'paused' | 'finished'>('idle');
+    const [status, setStatus] = useState<'idle' | 'review' | 'recording' | 'paused' | 'finished'>('idle');
     const [videoUrl, setVideoUrl] = useState<string | null>(null);
     const [timer, setTimer] = useState(0);
+    const [audioSummary, setAudioSummary] = useState('');
     const [micEnabled, setMicEnabled] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [supportedMimeType, setSupportedMimeType] = useState<string>('video/webm');
@@ -260,6 +261,7 @@ function ScreenRecorder() {
             // Own the display tracks even while the microphone prompt is open.
             streamRef.current = displayStream;
 
+            let microphone: MediaStreamTrack[] = [];
             if (micEnabled) {
                 try {
                     const micStream = await navigator.mediaDevices.getUserMedia({
@@ -273,10 +275,11 @@ function ScreenRecorder() {
                         micStream.getAudioTracks().forEach(track => track.stop());
                         return;
                     }
-                    tracks.push(...micStream.getAudioTracks());
+                    microphone = micStream.getAudioTracks();
+                    tracks.push(...microphone);
                 } catch {
                     if (closedRef.current) return;
-                    setError('Microphone access denied. Recording system audio only.');
+                    setError('Microphone unavailable. It will be excluded from the recording.');
                 }
             }
 
@@ -287,14 +290,57 @@ function ScreenRecorder() {
             streamRef.current = combinedStream;
 
             const firstVideoTrack = combinedStream.getVideoTracks()[0];
-            if (firstVideoTrack) {
-                firstVideoTrack.onended = () => {
-                    if (recorderRef.current?.state !== 'inactive') {
-                        recorderRef.current?.stop();
-                    }
-                };
-            }
+            if (!firstVideoTrack) throw new Error('A screen video track is required.');
+            firstVideoTrack.onended = () => {
+                if (closedRef.current || streamRef.current !== combinedStream) return;
+                if (recorderRef.current) {
+                    if (recorderRef.current.state !== 'inactive') recorderRef.current.stop();
+                } else {
+                    stopActiveMedia();
+                    setStatus('idle');
+                    setError('Screen sharing ended before recording started.');
+                }
+            };
 
+            const displayAudio = displayStream.getAudioTracks();
+            const available = (track: MediaStreamTrack) => track.readyState !== 'ended' && track.enabled !== false;
+            const describeAudio = () => {
+                if (closedRef.current || streamRef.current !== combinedStream) return;
+                const sources = [];
+                if (displayAudio.some(available)) sources.push('Shared screen audio');
+                if (microphone.some(available)) sources.push('Microphone');
+                setAudioSummary(sources.length ? sources.join(' + ') : 'Silent capture · No audio tracks');
+            };
+            combinedStream.getAudioTracks().forEach(track => { track.onended = describeAudio; });
+            describeAudio();
+            setStatus('review');
+        } catch (err) {
+            tracks.forEach(track => track.stop());
+            streamRef.current = null;
+            if (closedRef.current) return;
+            setStatus('idle');
+            setError(err instanceof DOMException && err.name === 'NotAllowedError'
+                ? 'Screen sharing was canceled or denied. Choose a screen or tab to try again.'
+                : 'Failed to start recording. Please try again.');
+        } finally {
+            pendingRef.current = false;
+            if (!closedRef.current) setRequesting(false);
+        }
+    };
+
+    const cancelReview = () => {
+        stopActiveMedia();
+        setError(null);
+        setStatus('idle');
+    };
+
+    const confirmRecording = () => {
+        const combinedStream = streamRef.current;
+        if (!combinedStream || status !== 'review' || recorderRef.current) return;
+        try {
+            if (combinedStream.getVideoTracks()[0]?.readyState === 'ended') {
+                throw new Error('Screen sharing ended');
+            }
             const recorder = new MediaRecorder(combinedStream, {
                 mimeType: supportedMimeType,
                 videoBitsPerSecond: 5000000,
@@ -326,17 +372,10 @@ function ScreenRecorder() {
             recorderRef.current = recorder;
             setTimer(0);
             setStatus('recording');
-        } catch (err) {
-            tracks.forEach(track => track.stop());
-            streamRef.current = null;
-            if (closedRef.current) return;
+        } catch {
+            stopActiveMedia();
             setStatus('idle');
-            setError(err instanceof DOMException && err.name === 'NotAllowedError'
-                ? 'Screen sharing was canceled or denied. Choose a screen or tab to try again.'
-                : 'Failed to start recording. Please try again.');
-        } finally {
-            pendingRef.current = false;
-            if (!closedRef.current) setRequesting(false);
+            setError('Failed to start recording. Please try again.');
         }
     };
 
@@ -548,7 +587,7 @@ function ScreenRecorder() {
                         >
                             <div className="text-center space-y-2">
                                 <h2 className="text-2xl font-light text-gray-200">Ready to Capture</h2>
-                                <p className="text-gray-400 text-sm max-w-xs">Record your screen, windows, or specific tabs with system audio.</p>
+                                <p className="text-gray-400 text-sm max-w-xs">Choose a screen, window or tab. Review the available audio before recording.</p>
                                 <p className="text-gray-300 text-xs mt-2 font-mono">Format: {supportedMimeType.includes('mp4') ? 'MP4' : 'WebM'}</p>
                             </div>
 
@@ -583,6 +622,23 @@ function ScreenRecorder() {
                         </motion.div>
                     )}
 
+                    {status === 'review' && (
+                        <section aria-label="Review capture" className="my-auto w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-black/20 p-5">
+                            <h2 className="text-xl font-semibold text-white">Review capture</h2>
+                            <p className="text-sm text-slate-300">Screen sharing is active. Recording starts only when you confirm.</p>
+                            <p role="status" className="rounded-lg border border-sky-300/25 bg-sky-400/10 p-3 text-sky-100">{audioSummary}</p>
+                            {error && <p className="text-sm text-amber-200">{error}</p>}
+                            <div className="flex flex-wrap gap-2">
+                                <button type="button" onClick={confirmRecording} className="rounded-lg bg-sky-300 px-4 py-2 font-semibold text-slate-950 hover:bg-sky-200">
+                                    Confirm recording
+                                </button>
+                                <button type="button" onClick={cancelReview} className="rounded-lg border border-white/20 px-4 py-2 hover:bg-white/10">
+                                    Cancel capture
+                                </button>
+                            </div>
+                        </section>
+                    )}
+
                     {(status === 'recording' || status === 'paused') && (
                         <motion.div
                             initial={{ opacity: 0, scale: 0.9 }}
@@ -590,6 +646,7 @@ function ScreenRecorder() {
                             exit={{ opacity: 0, scale: 0.9 }}
                             className="my-auto flex flex-col items-center gap-6"
                         >
+                            <p role="status" className="text-center text-sm text-sky-100">{audioSummary}</p>
                             <div className="relative w-48 h-48 flex items-center justify-center">
                                 <motion.div
                                     animate={status === 'recording' ? { scale: [1, 1.2, 1], opacity: [0.3, 0.1, 0.3] } : {}}

@@ -60,6 +60,32 @@ describe('PluginManager', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
+  test('a worker startup failure preserves the previous result and exports its contents', async () => {
+    localStorage.setItem('installedPlugins', JSON.stringify({ demo: { id: 'demo' } }));
+    render(<PluginManager />);
+    const run = await screen.findByRole('button', { name: 'Run demo' });
+    fireEvent.click(run);
+    expect(await screen.findByText('content')).toBeVisible();
+    const saved = localStorage.getItem('lastPluginRun');
+    const worker = jest.spyOn(global, 'Worker').mockImplementation(() => { throw new Error('blocked'); });
+    const anchor = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      fireEvent.click(run);
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed run · demo');
+      expect(screen.getByText('Last successful run: demo')).toBeVisible();
+      expect(localStorage.getItem('lastPluginRun')).toBe(saved);
+      fireEvent.click(screen.getByText('Export CSV'));
+      const blob = (URL.createObjectURL as jest.Mock).mock.calls[0][0];
+      const reader = new FileReader();
+      const output = new Promise(resolve => { reader.onload = () => resolve(reader.result); });
+      reader.readAsText(blob);
+      expect(await output).toBe('result\n"content"');
+    } finally {
+      worker.mockRestore();
+      anchor.mockRestore();
+    }
+  });
+
   test('installs plugin from catalog and shows metadata', async () => {
     render(<PluginManager />);
     expect(await screen.findByText(/Sandbox: Worker/i)).toBeInTheDocument();

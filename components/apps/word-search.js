@@ -530,10 +530,12 @@ const WordSearch = ({ windowMeta } = {}) => {
   const addList = async () => {
     if (!newListName.trim() || !newListWords.trim()) return;
     const name = newListName.trim();
-    const wordsArr = [...new Set(newListWords.split(",")
+    const submitted = [...new Set(newListWords.split(",")
       .map((w) => cleanWordToken(w, ALPHABETS[newListLang]))
       .filter(Boolean))];
-    if (!wordsArr.length || wordsArr.some((word) => word.length > SIZE)) {
+    const wordsArr = submitted.filter(word => word.length <= SIZE);
+    const omitted = submitted.filter(word => word.length > SIZE);
+    if (!wordsArr.length) {
       setAnnouncement(`Use words with 1 to ${SIZE} letters.`);
       return;
     }
@@ -545,7 +547,8 @@ const WordSearch = ({ windowMeta } = {}) => {
       ...customLists,
       [name]: { language: newListLang, words: wordsArr },
     });
-    setAnnouncement(saved ? `Saved ${name}. Select it in Word list.` : `${name} is available for this session only.`);
+    const result = saved ? `Saved ${name}. Select it in Word list.` : `${name} is available for this session only.`;
+    setAnnouncement(omitted.length ? `${result} Omitted ${omitted.join(", ")} because the board fits at most ${SIZE} letters.` : result);
     setNewListName("");
     setNewListWords("");
   };

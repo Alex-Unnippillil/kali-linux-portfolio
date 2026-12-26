@@ -12,6 +12,7 @@ const buildTagTree = (items) => {
       parts.forEach((part, idx) => {
         node[part] = node[part] || { children: Object.create(null), items: [] };
         if (idx === parts.length - 1) {
+          node[part].path = parts.join(' / ');
           node[part].items.push(item);
         }
         node = node[part].children;
@@ -184,6 +185,9 @@ const EvidenceVaultApp = () => {
               <p className={lab.copy}>Add a note or choose a file. Use tags to group related items and find them here.</p>
             </div>
           )}
+          <p role="status" className="mb-3 break-words text-sm text-cyan-100">
+            {selectedNode?.path || 'All Items'} · {displayItems.length} {displayItems.length === 1 ? 'item' : 'items'}
+          </p>
           <ul className="space-y-3">
             {displayItems.map(item => (
               <li key={item.id} className={lab.panel}>

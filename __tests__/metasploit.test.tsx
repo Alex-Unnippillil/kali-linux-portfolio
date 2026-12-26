@@ -81,6 +81,35 @@ describe('Metasploit app', () => {
     expect(screen.getByText(/priv user/)).toBeInTheDocument();
   });
 
+  it('keeps captions and progress together when pausing, stepping, then resuming with reduced motion', async () => {
+    jest.useFakeTimers();
+    const motion = jest.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn(),
+    } as unknown as MediaQueryList);
+    try {
+      await renderDemo();
+      const step = (count: number) => {
+        expect(screen.getByText(`Step ${count} of 5`)).toBeVisible();
+        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(count * 20));
+        expect(screen.getByRole('log').querySelectorAll('li')).toHaveLength(count);
+      };
+      fireEvent.click(screen.getByText('Replay Mock Exploit'));
+      fireEvent.click(screen.getByText('Pause replay'));
+      act(() => { jest.advanceTimersByTime(3000); });
+      step(1);
+      fireEvent.click(screen.getByText('Step forward'));
+      act(() => { jest.advanceTimersByTime(2000); });
+      step(2);
+      fireEvent.click(screen.getByText('Resume replay'));
+      act(() => { jest.advanceTimersByTime(1000); });
+      step(3);
+      fireEvent.click(screen.getByText('Cancel replay'));
+      expect(screen.queryByRole('progressbar')).toBeNull();
+    } finally {
+      motion.mockRestore();
+    }
+  });
+
   it('logs loot during replay', async () => {
     jest.useFakeTimers();
     await renderDemo();

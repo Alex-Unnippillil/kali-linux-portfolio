@@ -64,14 +64,19 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
 
   // Terminal State
   const [isReady, setIsReady] = useState(false);
-  const preferences = useTerminalPreferences();
-  const { prefs, aliases, history, ready, setAliases, setHistory, setPrefs } = preferences;
-  const [safeMode, setSafeMode] = useState(preferences.prefs.safeMode);
+  // Keep Session 1 compatible with existing single-terminal saves.
+  const slot = /^Session (\d+)$/.exec(sessionName ?? '')?.[1] ?? '1';
+  const suffix = slot === '1' ? '' : '-' + slot;
+  const snapshotFile = '/kali-terminal/session' + suffix + '.json';
+  const snapshotKey = 'terminal-session' + suffix;
   const [persistSession, setPersistSession] = usePersistentState<boolean>(
-    'terminal-session-persist',
+    'terminal-session-persist' + suffix,
     true,
     (value): value is boolean => typeof value === 'boolean',
   );
+  const preferences = useTerminalPreferences(suffix, persistSession);
+  const { prefs, aliases, history, ready, setAliases, setHistory, setPrefs } = preferences;
+  const [safeMode, setSafeMode] = useState(preferences.prefs.safeMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -84,6 +89,7 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
   const transcriptRef = useRef<TranscriptEntry[]>([]);
   const appendTranscriptRef = useRef<(entry: Omit<TranscriptEntry, 'timestamp'>) => void>(() => {});
   const persistTimerRef = useRef<number | null>(null);
+  const saveOnEnable = useRef(false);
   const buildPromptRef = useRef<() => string>(() => '');
   const buildPromptTextRef = useRef<() => string>(() => '');
   const loadSnapshotRef = useRef<() => Promise<TerminalSessionSnapshot | null>>(async () => null);
@@ -279,15 +285,22 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
     const payload = JSON.stringify(snapshot);
     if (opfsRoot) {
       await fsRef.current.createDirectory('/kali-terminal');
-      await fsRef.current.writeFile('/kali-terminal/session.json', payload);
+      await fsRef.current.writeFile(snapshotFile, payload);
     } else {
       try {
-        window.localStorage.setItem('terminal-session', payload);
+        window.localStorage.setItem(snapshotKey, payload);
       } catch {
         // ignore persistence errors
       }
     }
-  }, [opfsRoot, persistSession, safeMode]);
+  }, [opfsRoot, persistSession, safeMode, snapshotFile, snapshotKey]);
+
+  useEffect(() => {
+    if (!saveOnEnable.current || !persistSession) return;
+    saveOnEnable.current = false;
+    setHistory(contextRef.current.history.slice(-500));
+    void persistSnapshot();
+  }, [persistSession, persistSnapshot, setHistory]);
 
   const schedulePersist = useCallback(() => {
     if (!persistSession) return;
@@ -314,20 +327,15 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
     buildPromptTextRef.current = buildPromptText;
     loadSnapshotRef.current = async () => {
       if (!persistSession) return null;
-      if (opfsRoot) {
-        const payload = await fsRef.current.readFile('/kali-terminal/session.json');
-        if (!payload) return null;
-        return JSON.parse(payload) as TerminalSessionSnapshot;
-      }
       try {
-        const raw = window.localStorage.getItem('terminal-session');
+        const raw = opfsRoot ? await fsRef.current.readFile(snapshotFile) : window.localStorage.getItem(snapshotKey);
         return raw ? (JSON.parse(raw) as TerminalSessionSnapshot) : null;
       } catch {
         return null;
       }
     };
     schedulePersistRef.current = schedulePersist;
-  }, [appendTranscript, buildPrompt, buildPromptText, opfsRoot, persistSession, schedulePersist]);
+  }, [appendTranscript, buildPrompt, buildPromptText, opfsRoot, persistSession, schedulePersist, snapshotFile, snapshotKey]);
 
   // --- Main Terminal Logic ---
   useEffect(() => {
@@ -515,7 +523,9 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
       };
 
       if (snapshot) {
-        contextRef.current.history = snapshot.history ?? [];
+        if (!contextRef.current.history.length && Array.isArray(snapshot.history)) {
+          setHistoryRef.current(snapshot.history.filter(command => typeof command === 'string').slice(-500));
+        }
         contextRef.current.cwd = snapshot.cwd || contextRef.current.cwd;
         transcriptRef.current = snapshot.transcript ?? [];
         if (typeof snapshot.safeMode === 'boolean') {
@@ -637,15 +647,16 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
 
   const togglePersistence = () => {
     const next = !persistSession;
+    saveOnEnable.current = next;
     setPersistSession(next);
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
     if (termRef.current) {
       const message = `[System] Session persistence: ${next ? 'ON' : 'OFF'}`;
       termRef.current.writeln(`\r\n\x1b[1;33m${message}\x1b[0m`);
       appendOutput(message + '\n');
-      appendTranscriptRef.current({ type: 'system', text: message });
-      if (next) {
-        void persistSnapshot();
-      }
       sessionRef.current?.renderPrompt();
     }
   };
@@ -764,10 +775,17 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
                   type="button"
                   className={`rounded px-2 py-0.5 text-[10px] uppercase ${persistSession ? 'bg-blue-900/60 text-blue-300' : 'bg-gray-800 text-gray-300'}`}
                   onClick={togglePersistence}
+                  aria-label="Save this session"
+                  aria-pressed={persistSession}
                 >
                   {persistSession ? 'On' : 'Off'}
                 </button>
               </div>
+              <p className="mb-2 text-slate-300" role="status">
+                {sessionName || 'Session 1'} has separate command history. {persistSession
+                  ? 'Reopen this session number after reload to recall up to 500 commands with ↑.'
+                  : 'Commands stay in this tab. Reload starts with empty history.'}
+              </p>
               <div className="py-1">
                 <label htmlFor="terminal-font-size" className="block text-[10px] uppercase text-gray-400">Font size</label>
                 <input

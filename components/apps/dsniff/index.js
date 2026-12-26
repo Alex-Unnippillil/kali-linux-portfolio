@@ -376,6 +376,9 @@ const Dsniff = () => {
     setSearch('');
     setFilters([]);
     setProtocolFilter([]);
+    setHighRiskOnly(false);
+    setNewValue('');
+    setNewField('host');
   };
 
   const logs = activeTab === 'urlsnarf' ? urlsnarfLogs : arpspoofLogs;
@@ -423,7 +426,7 @@ const Dsniff = () => {
       (sum, domain) => sum + domain.credentials.length,
       0,
     );
-    const activeFiltersCount = filters.length + protocolFilter.length + (search ? 1 : 0);
+    const activeFiltersCount = filters.length + protocolFilter.length + (search ? 1 : 0) + Number(highRiskOnly);
 
     return [
       {
@@ -447,7 +450,7 @@ const Dsniff = () => {
         hint: 'Search + protocol + advanced field filters',
       },
     ];
-  }, [arpspoofLogs.length, domainSummary, filters.length, pcapSummary.length, protocolFilter.length, search, urlsnarfLogs.length]);
+  }, [arpspoofLogs.length, domainSummary, filters.length, highRiskOnly, pcapSummary.length, protocolFilter.length, search, urlsnarfLogs.length]);
 
   return (
     <div className={`${lab.lab} h-full w-full overflow-auto`}>

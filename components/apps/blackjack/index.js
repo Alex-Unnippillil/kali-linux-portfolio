@@ -1099,7 +1099,7 @@ const Blackjack = ({ windowMeta, testDeck } = {}) => {
                       <div className="flex flex-wrap gap-2">
                         {round.playerHands.map((hand, handIndex) => (
                           <span key={`${roundIndex}-${handIndex}`} className="rounded bg-black/20 px-2 py-0.5">
-                            {`P${handIndex + 1}: ${hand.result.toUpperCase()} ${handValue(hand.cards)} (bet ${hand.bet})`}
+                            {`P${handIndex + 1}: ${hand.result.toUpperCase()} ${handValue(hand.cards)} (bet ${hand.bet}) · ${hand.net > 0 ? '+' : ''}${hand.net} chips`}
                           </span>
                         ))}
                       </div>

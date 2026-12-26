@@ -49,15 +49,18 @@ const scriptPhases = {
 
 const phaseInfo = {
   prerule: {
+    goal: 'Identify what is known before reading the sample report.',
     description:
       'Runs before any hosts are scanned. Often used for broadcast discovery.',
     example: 'broadcast-dhcp-discover'
   },
   hostrule: {
+    goal: 'Find the details that describe a whole device.',
     description: 'Runs once for each target host.',
     example: 'smb-os-discovery'
   },
   portrule: {
+    goal: 'Separate observations about one service from device-wide details.',
     description: 'Runs once for each target port.',
     example: 'http-title'
   }
@@ -424,42 +427,36 @@ const NmapNSEApp = () => {
         {activeScript ? (
           <>
             <p className="mb-1 text-sm">
-              Phases for <span className="font-mono text-white/90">{activeScript}</span>
+              Sample <span className="font-mono text-white/90">{activeScript}</span> · {scriptPhases[activeScript]?.join(', ')}
             </p>
-            <div className="mb-2 flex space-x-2">
-              {phases.map((p) => (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {phases.map((phase, index) => (
                 <div
-                  key={p}
-                  className={`flex-1 rounded px-2 py-1 text-center text-sm font-semibold uppercase tracking-wide ${scriptPhases[activeScript]?.includes(p)
-                      ? phaseStep >= scriptPhases[activeScript].indexOf(p)
-                        ? 'bg-kali-info text-kali-inverse shadow-[0_0_0_1px_rgba(255,255,255,0.08)]'
-                        : 'bg-kali-info/30 text-white/80'
-                      : 'bg-kali-surface-muted text-white/60'
-                    }`}
+                  key={phase}
+                  aria-current={phaseStep === index ? 'step' : undefined}
+                  className={`flex-1 rounded px-2 py-1 text-center text-sm font-semibold uppercase tracking-wide ${phaseStep === index
+                    ? 'bg-kali-info text-kali-inverse'
+                    : 'bg-kali-surface-muted text-white/70'
+                  }`}
                 >
-                  {p}
+                  {phase}
                 </div>
               ))}
             </div>
-            {scriptPhases[activeScript] && (
-              <p className="mb-2 text-sm text-white/80">
-                {phaseInfo[scriptPhases[activeScript][phaseStep]]?.description}{' '}
-                <span className="text-white/60">
-                  Example: {phaseInfo[scriptPhases[activeScript][phaseStep]]?.example}
-                </span>
-              </p>
-            )}
+            <p role="status" className="mb-2 text-sm text-white/90">
+              Phase {phaseStep + 1} of {phases.length} · {phases[phaseStep]}. {phaseInfo[phases[phaseStep]].goal}
+            </p>
+            <p className="mb-2 text-sm text-white/80">
+              {phaseInfo[phases[phaseStep]].description}{' '}
+              <span className="text-white/60">
+                Example: {phaseInfo[phases[phaseStep]].example}
+              </span>
+            </p>
             <div className="mb-4 flex gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  setPhaseStep((s) =>
-                    Math.min(
-                      s + 1,
-                      (scriptPhases[activeScript]?.length || 1) - 1
-                    )
-                  )
-                }
+                onClick={() => setPhaseStep((s) => Math.min(s + 1, phases.length - 1))}
+                disabled={phaseStep === phases.length - 1}
                 className="rounded px-3 py-1 text-sm font-medium text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-focus bg-kali-surface-muted hover:bg-kali-surface/80"
               >
                 Step

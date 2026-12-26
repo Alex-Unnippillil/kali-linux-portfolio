@@ -22,7 +22,11 @@ function Changes({ initial, proposed, policy }: { initial: string[]; proposed: s
         .map(([title, items], i) => (
           <details key={title} open={i !== 2} className={s.diff}>
             <summary>{title} ({items.length})</summary>
-            {items.length === 0 ? 'None' : <ul>{items.map(value => <li key={value}>{value}</li>)}</ul>}
+            {items.length === 0 ? 'None' : <ul>{items.map(value => <li key={value}>{value}
+              {policy && i!==2 && <p className={s.caption}>{i===0
+                ? 'This group would gain access outside the approved policy. Confirm a business need or remove this grant.'
+                : 'This group would lose an approved service. Restore the grant or record the change in policy.'}</p>}
+            </li>)}</ul>}
           </details>
         ))}
     </div>
@@ -32,6 +36,16 @@ function Changes({ initial, proposed, policy }: { initial: string[]; proposed: s
 export function InventoryDiff() {
   const [lists, setLists] = useState(assetSample);
   const [ignoreCase, setIgnoreCase] = useState(true);
+  const duplicates = lists.map(list => {
+    const occurrences = new Map<string, number[]>();
+    list.split('\n').forEach((line, i) => {
+      const key = ignoreCase ? line.trim().toUpperCase() : line.trim();
+      if (!key) return;
+      if (!occurrences.has(key)) occurrences.set(key, []);
+      occurrences.get(key)!.push(i + 1);
+    });
+    return [...occurrences].filter(([,lines])=>lines.length>1);
+  });
   const normalize = (value: string) => value.split('\n').map(line => line.trim())
     .filter(Boolean).map(label => ignoreCase ? label.toUpperCase() : label);
   return (
@@ -44,7 +58,7 @@ export function InventoryDiff() {
             <button type="button" onClick={() => setLists(['', ''])}>Clear</button>
           </div>
         </div>
-        <p className={s.caption}>One ID per line. Blank lines and duplicates are ignored. Lists stay in this window.</p>
+        <p className={s.caption}>One ID per line. Duplicates count once. Blank lines are skipped. Lists stay in this window.</p>
         <div className={s.fields}>
           {['Previous', 'Current'].map((name, i) => (
             <label key={name}>{name}
@@ -55,6 +69,10 @@ export function InventoryDiff() {
         </div>
         <label className={s.check}><input type="checkbox" aria-label="Ignore case" checked={ignoreCase}
           onChange={e => setIgnoreCase(e.target.checked)} />Ignore case</label>
+        {duplicates.map((items,i)=>items.length>0 && <details key={i} open className={s.diff}>
+          <summary>{i?'Current':'Previous'} · {items.reduce((n,[,lines])=>n+lines.length-1,0)} duplicate rows</summary>
+          {items.map(([key,lines])=><p key={key}>{key} · lines {lines.join(', ')}</p>)}
+        </details>)}
       </div>
       <Changes initial={normalize(lists[0])} proposed={normalize(lists[1])} />
     </div>

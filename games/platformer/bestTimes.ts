@@ -78,15 +78,18 @@ export function updatePB(levelIndex: number, runStats: RunStats): {
   pbs: PBMap;
   isNewPB: boolean;
   bestForLevel: PBEntry | null;
+  differenceMs: number | null;
 } {
   const pbs = loadPlatformerPBs();
   const key = String(levelIndex);
   const currentBest = pbs[key];
+  const differenceMs = currentBest ? runStats.timeMs - currentBest.bestTimeMs : null;
 
   if (!isBetterRun(runStats, currentBest)) {
     return {
       pbs,
       isNewPB: false,
+      differenceMs,
       bestForLevel: currentBest || null,
     };
   }
@@ -108,6 +111,7 @@ export function updatePB(levelIndex: number, runStats: RunStats): {
   return {
     pbs: nextPBs,
     isNewPB: true,
+    differenceMs,
     bestForLevel,
   };
 }

@@ -31,6 +31,7 @@ it('converts a small image with valid density and closes the bitmap and URL', as
   fireEvent.change(screen.getByLabelText('Choose an image'), { target: { files: [image] } });
   await waitFor(() => expect(screen.getByLabelText('ASCII preview')).toHaveTextContent('01'));
   expect(screen.getByLabelText('ASCII preview')).not.toHaveTextContent('undefined');
+  expect(screen.getByLabelText('ASCII dimensions')).toHaveTextContent('2 characters wide · 1 line');
   expect(close).toHaveBeenCalledTimes(1);
   unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:image');

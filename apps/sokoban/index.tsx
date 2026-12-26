@@ -1239,7 +1239,7 @@ const Sokoban: React.FC<SokobanProps> = ({ getDailySeed, windowMeta }) => {
           </div>
         </div>
       </div>
-      <p className="help-line" role="status">Push crates onto gold docks. Use arrows, swipe, or tap a nearby crate.</p>
+      <p className="help-line" role="status">{state.deadlocks.size ? 'A crate is trapped off its goal. Use Undo or press Z to reverse your move.' : 'Push crates onto gold docks. Use arrows, swipe, or tap a nearby crate.'}</p>
       {isTouchLike && (
         <div className="mx-auto flex w-full max-w-xs flex-col items-center gap-2">
           <button

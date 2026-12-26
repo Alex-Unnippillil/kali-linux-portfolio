@@ -298,3 +298,12 @@
   .header { padding-block: 16px; }
   .name { padding: 12px 18px; }
 }
+.match {
+  display:block;
+  color:#c2daee;
+  padding:0 9px 10px;
+  line-height:1.35;
+  font-size:12px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}

@@ -320,6 +320,32 @@ const renderGame = (ctx, game, alpha, worldW, worldH, { stars, particles, reduce
   }
 };
 
+const effects = {
+  [POWER_UPS.SHIELD]: ['Shield', 'Absorb one hit'],
+  [POWER_UPS.RAPID_FIRE]: ['Rapid', 'Fire faster'],
+  [POWER_UPS.SPREAD]: ['Spread', 'Fire a fan of shots'],
+  [POWER_UPS.EXTRA_LIFE]: ['Life', 'Gain one life'],
+};
+
+export function Inventory({ items, onUse }) {
+  if (!items.length) return null;
+  return (
+    <div className="pointer-events-auto flex flex-wrap gap-1" role="group" aria-label="Inventory">
+      {items.map((type, index) => {
+        const [name, description] = effects[type] || ['Power-up', ''];
+        return (
+          <button key={index} type="button" onClick={() => onUse(index)}
+            className="rounded bg-slate-800 px-2 py-1 text-sm text-cyan-100 hover:bg-slate-700 focus-visible:ring"
+            aria-label={`Use ${name} power-up in slot ${index + 1}`} title={description}>
+            {index + 1}: {name}
+            <span className="block text-xs text-slate-200">{description}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const Asteroids = ({ windowMeta } = {}) => {
   const isFocused = windowMeta?.isFocused ?? true;
   const canvasRef = useRef(null);
@@ -739,21 +765,6 @@ const Asteroids = ({ windowMeta } = {}) => {
 
   const multiplierRatio = Math.min(1, multiplierTimer / 180);
 
-  const inventoryLabel = (type) => {
-    switch (type) {
-      case POWER_UPS.SHIELD:
-        return 'Shield';
-      case POWER_UPS.RAPID_FIRE:
-        return 'Rapid';
-      case POWER_UPS.SPREAD:
-        return 'Spread';
-      case POWER_UPS.EXTRA_LIFE:
-        return 'Life';
-      default:
-        return 'Power-up';
-    }
-  };
-
   const settingsPanel = useMemo(
     () => (
       <div className="space-y-3 text-sm text-slate-100">
@@ -890,21 +901,7 @@ const Asteroids = ({ windowMeta } = {}) => {
               </div>
             </div>
           )}
-          {inventory.length > 0 && (
-            <div className="pointer-events-auto flex flex-wrap gap-1" role="group" aria-label="Inventory">
-              {inventory.map((type, index) => (
-                <button
-                  key={`${type}-${index}`}
-                  type="button"
-                  onClick={() => { inventoryUseRef.current = index; }}
-                  className="rounded bg-slate-800 px-2 py-1 text-sm text-cyan-100 hover:bg-slate-700 focus-visible:ring"
-                  aria-label={`Use ${inventoryLabel(type)} power-up in slot ${index + 1}`}
-                >
-                  {index + 1}: {inventoryLabel(type)}
-                </button>
-              ))}
-            </div>
-          )}
+            <Inventory items={inventory} onUse={(index) => { inventoryUseRef.current = index; }} />
         </div>
       )}
       {isTouch && !selectingLevel && !gameOver && (

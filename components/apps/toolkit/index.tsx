@@ -5,6 +5,7 @@ import ReviewTools from './ReviewTools';
 import { LogTimeline, ChecksumManifest } from './EvidenceTools';
 import { CaseNotes, FileSignature, TextFormats } from './FieldTools';
 import s from './Toolkit.module.css';
+import type { Retention } from './toolTime';
 
 const fieldTools = new Map([
   ['log-timeline', LogTimeline], ['checksum-manifest', ChecksumManifest],
@@ -12,7 +13,9 @@ const fieldTools = new Map([
 ]);
 
 /** Every window keeps its own local inputs and resets independently. */
-export default function Toolkit({ labId }: { labId: string }) {
+type ToolProps = { labId: string; retention?: Retention; inboxExample?: string; handoff?: number };
+
+export default function Toolkit({ labId, retention, inboxExample, handoff }: ToolProps) {
   const [revision, reset] = useState(0);
   const tool = toolkit.find(entry => entry.id === labId);
   if (!tool) return <p role="alert">This tool is unavailable.</p>;
@@ -35,7 +38,7 @@ export default function Toolkit({ labId }: { labId: string }) {
           </button>}
         </header>
         <p className={s.description}>{tool.description}</p>
-        <View key={tool.id + '-' + revision} id={tool.id} />
+        <View key={[tool.id, revision, handoff].join('-')} id={tool.id} retention={retention} inboxExample={inboxExample} />
         <span className="sr-only" role="status">{revision > 0 && 'Initial inputs restored.'}</span>
       </div>
     </section>

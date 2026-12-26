@@ -193,3 +193,5 @@
 @media (any-pointer: coarse) {
   .rows .row, .control input { min-height: 44px; }
 }
+.scale button,.comparison { padding: 7px 10px; border-radius: 6px; background: #132e49; color: #c9eeff; }
+.comparison { margin-bottom: 10px; font-size: .92em; line-height: 1.6; }

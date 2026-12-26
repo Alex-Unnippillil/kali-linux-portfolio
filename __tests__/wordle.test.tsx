@@ -115,7 +115,8 @@ describe('Wordle', () => {
     fireEvent.change(input, { target: { value: 'ACORN' } });
     fireEvent.submit(input.closest('form')!);
 
-    expect(await screen.findByText(/Hard mode:/)).toBeInTheDocument();
+    expect(await screen.findByText(/Hard mode: (guess must contain [A-Z]|[A-Z] (must|cannot) be in position [1-5])/i)).toBeInTheDocument();
+    expect(screen.getByText('Guess 2 of 6')).toBeVisible();
   });
 
   test('word of the day is based on date seed', () => {

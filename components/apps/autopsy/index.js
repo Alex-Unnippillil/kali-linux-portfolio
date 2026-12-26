@@ -23,12 +23,16 @@ function Timeline({ events, onSelect }) {
   const canvasRef = useRef(null);
   const overviewRef = useRef(null);
   const containerRef = useRef(null);
-  const workerRef = useRef(null);
+  const useWorker = events.length > 100 && typeof Worker === 'function';
   const positionsRef = useRef([]);
-  const [sorted, setSorted] = useState([]);
+  const [workerResult, setWorkerResult] = useState(null);
+  const sorted = useMemo(() => {
+    if (!useWorker) return events.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    return workerResult || [];
+  }, [workerResult, events, useWorker]);
   const MIN_ZOOM = 1 / (24 * 60); // 1 pixel per day
   const MAX_ZOOM = 60; // 60 pixels per minute
-  const [zoom, setZoom] = useState(1 / 60); // start at 1 pixel per hour
+  const [zoom, setZoom] = useState(1); // One pixel per minute separates the five sample markers.
   const [zoomAnnouncement, setZoomAnnouncement] = useState('');
   const [sliderIndex, setSliderIndex] = useState(0);
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -46,19 +50,12 @@ function Timeline({ events, onSelect }) {
   }, [sorted]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && typeof Worker === 'function') {
-      workerRef.current = new Worker(
-        new URL('./timelineWorker.js', import.meta.url)
-      );
-      workerRef.current.onmessage = (e) => setSorted(e.data);
-      return () => workerRef.current?.terminate();
-    }
-    return undefined;
-  }, []);
-
-  useEffect(() => {
-    if (workerRef.current) workerRef.current.postMessage({ events });
-  }, [events]);
+    if (!useWorker) return;
+    const worker = new Worker(new URL('./timelineWorker.js', import.meta.url));
+    worker.onmessage = (e) => setWorkerResult(e.data);
+    worker.postMessage({ events });
+    return () => worker.terminate();
+  }, [events, useWorker]);
 
   useEffect(() => {
     setSliderIndex(0);
@@ -98,6 +95,8 @@ function Timeline({ events, onSelect }) {
     return () => canvas.removeEventListener('wheel', handleWheel);
   }, [MAX_ZOOM, MIN_ZOOM]);
 
+  const selected = sorted[sliderIndex];
+  const selectedTime = selected && new Date(selected.timestamp).toLocaleString();
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || sorted.length === 0) return;
@@ -106,9 +105,10 @@ function Timeline({ events, onSelect }) {
     const min = Math.min(...times);
     const max = Math.max(...times);
     const rangeMin = (max - min) / 60000 || 1;
-    const width = Math.max(rangeMin * zoom, 600);
+    const width = Math.ceil(rangeMin * zoom) + 8;
     canvas.width = width;
     canvas.height = 80;
+    if (!ctx) return;
     const height = canvas.height;
     const prefersReduced = window.matchMedia(
       '(prefers-reduced-motion: reduce)'
@@ -136,7 +136,7 @@ function Timeline({ events, onSelect }) {
       const tickMs = tickMinutes * 60000;
       const firstTick = Math.ceil(min / tickMs) * tickMs;
       for (let t = firstTick; t <= max; t += tickMs) {
-        const x = ((t - min) / 60000) * zoom;
+        const x = 4 + ((t - min) / 60000) * zoom;
         ctx.fillRect(x, height / 2 + 10, 1, 10);
         const date = new Date(t);
         let label;
@@ -155,17 +155,25 @@ function Timeline({ events, onSelect }) {
 
       ctx.fillStyle = '#ffa500';
       positionsRef.current = [];
-      sorted.forEach((ev) => {
+      sorted.forEach((ev, index) => {
         const t = new Date(ev.timestamp).getTime();
-        const x = ((t - min) / 60000) * zoom;
-        ctx.fillRect(x, height / 2 - 10, 2, 20);
+        const x = 4 + ((t - min) / 60000) * zoom;
+        ctx.fillStyle = index === sliderIndex ? '#67e8f9' : '#ffa500';
+        ctx.fillRect(x - 1, height / 2 - 10, 2, 20);
         positionsRef.current.push({ x, event: ev });
       });
+
+      const highlight = positionsRef.current[sliderIndex];
+      if (highlight) {
+        ctx.strokeStyle = '#67e8f9';
+        ctx.strokeRect(highlight.x - 3, height / 2 - 15, 6, 30);
+      }
 
       const overview = overviewRef.current;
       const container = containerRef.current;
       if (overview) {
         const octx = overview.getContext('2d');
+        if (!octx) return;
         const owidth = container ? container.clientWidth : 600;
         overview.width = owidth;
         overview.height = 20;
@@ -178,13 +186,13 @@ function Timeline({ events, onSelect }) {
         const total = max - min || 1;
         sorted.forEach((ev) => {
           const t = new Date(ev.timestamp).getTime();
-          const x = ((t - min) / total) * owidth;
+          const x = ((t - min) / total) * (owidth - 1);
           octx.fillRect(x, 5, 1, 10);
         });
         if (container) {
-          const startRatio = container.scrollLeft / width;
-          const endRatio =
-            (container.scrollLeft + container.clientWidth) / width;
+          const half = container.clientWidth / 2;
+          const startRatio = Math.max(0, (container.scrollLeft - half) / width);
+          const endRatio = Math.min(1, (container.scrollLeft + half) / width);
           const rectX = startRatio * owidth;
           const rectWidth = Math.max((endRatio - startRatio) * owidth, 10);
           octx.strokeStyle = '#ffffff';
@@ -197,7 +205,7 @@ function Timeline({ events, onSelect }) {
     } else {
       requestAnimationFrame(render);
     }
-  }, [sorted, zoom]);
+  }, [sorted, zoom, sliderIndex]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -205,8 +213,11 @@ function Timeline({ events, onSelect }) {
     const handleClick = (e) => {
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
-      const hit = positionsRef.current.find((p) => Math.abs(p.x - x) < 5);
-      if (hit && onSelect) onSelect(hit.event);
+      const hit = positionsRef.current.findIndex((p) => Math.abs(p.x - x) < 5);
+      if (hit >= 0) {
+        setSliderIndex(hit);
+        onSelect?.(positionsRef.current[hit].event);
+      }
     };
     canvas.addEventListener('click', handleClick);
     return () => canvas.removeEventListener('click', handleClick);
@@ -214,7 +225,13 @@ function Timeline({ events, onSelect }) {
 
   useEffect(() => {
     draw();
-  }, [draw]);
+    // The track has half a viewport of padding at both ends. This keeps
+    // even the first and final events centered at every zoom level.
+    if (containerRef.current && selected) {
+      const minutes = (Date.parse(selected.timestamp) - Date.parse(sorted[0].timestamp)) / 60000;
+      containerRef.current.scrollLeft = 4 + minutes * zoom;
+    }
+  }, [draw, selected, sorted, zoom]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -232,8 +249,7 @@ function Timeline({ events, onSelect }) {
       const rect = overview.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const ratio = x / overview.width;
-      const target =
-        ratio * canvasRef.current.width - container.clientWidth / 2;
+      const target = ratio * canvasRef.current.width;
       container.scrollLeft = Math.max(0, target);
       draw();
     };
@@ -284,7 +300,9 @@ function Timeline({ events, onSelect }) {
             list="timeline-day-markers"
             className="w-full"
             aria-label="Timeline scrub bar"
+            aria-valuetext={selected && selected.name + ' · ' + selectedTime}
           />
+          {selected && <p className="mb-2 text-sm" role="status">{selected.name} · {selectedTime}</p>}
           <datalist id="timeline-day-markers">
             {dayMarkers.map((m) => (
               <option
@@ -322,14 +340,16 @@ function Timeline({ events, onSelect }) {
       )}
       <div
         ref={containerRef}
-        className="w-full overflow-x-auto rounded bg-gradient-to-r from-kali-dark/90 to-kali-surface/80 p-1.5"
+        className="w-full overflow-x-auto rounded bg-gradient-to-r from-kali-dark/90 to-kali-surface/80 py-1.5"
       >
-        <canvas
-          ref={canvasRef}
-          className="bg-kali-dark/95"
-          role="img"
-          aria-label="File event timeline"
-        />
+        <div className="box-content w-max px-[50%]">
+          <canvas
+            ref={canvasRef}
+            className="block max-w-none bg-kali-dark/95"
+            role="img"
+            aria-label="File event timeline"
+          />
+        </div>
       </div>
       <canvas
         ref={overviewRef}
@@ -468,14 +488,12 @@ function Autopsy({ initialArtifacts = null }) {
       a.description.toLowerCase().includes(searchLower) ||
       (a.user && a.user.toLowerCase().includes(searchLower))
   );
-  const filteredTimeline = timelineEvents.filter(
+  const visibleTimeline = useMemo(() => timelineEvents.filter(
     (t) =>
       (!startTime || new Date(t.timestamp) >= new Date(startTime)) &&
-      (!endTime || new Date(t.timestamp) <= new Date(endTime))
-  );
-  const visibleTimeline = filteredTimeline.filter((t) =>
-    t.name.toLowerCase().includes(searchLower)
-  );
+      (!endTime || new Date(t.timestamp) <= new Date(endTime)) &&
+      t.name.toLowerCase().includes(searchLower)
+  ), [timelineEvents, startTime, endTime, searchLower]);
 
   const createCase = () => {
     const name = caseName.trim();
@@ -753,7 +771,7 @@ function Autopsy({ initialArtifacts = null }) {
           {visibleTimeline.length > 0 && (
             <>
               <div className="text-sm font-bold">Timeline</div>
-              <Timeline events={visibleTimeline} onSelect={() => {}} />
+              <Timeline events={visibleTimeline} />
             </>
           )}
           {fileTree && (

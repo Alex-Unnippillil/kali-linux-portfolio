@@ -104,11 +104,12 @@ const MsfPostApp = () => {
   const [selectedModule, setSelectedModule] = useState(null);
   const [params, setParams] = useState({});
   const [output, setOutput] = useState('');
+  const [reviewIndex, setReviewIndex] = useState(0);
   const [steps, setSteps] = useState([
-    { label: 'Gather System Info', done: false },
-    { label: 'Escalate Privileges', done: false },
-    { label: 'Establish Persistence', done: false },
-    { label: 'Cleanup Traces', done: false },
+    { label: 'Gather System Info', review: 'Identify the system described in the sample record.', done: false },
+    { label: 'Escalate Privileges', review: 'Check whether the recorded access change was authorized.', done: false },
+    { label: 'Establish Persistence', review: 'Flag unexpected configuration changes for review.', done: false },
+    { label: 'Cleanup Traces', review: 'Document gaps in the record and preserve your review notes.', done: false },
   ]);
   const [liveMessage, setLiveMessage] = useState('');
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -137,6 +138,7 @@ const MsfPostApp = () => {
     stopPlayback();
     setSteps(prev => prev.map(step => ({ ...step, done: false })));
     setLiveMessage('');
+    setReviewIndex(0);
     setSelectedModule(mod);
     const initial = {};
     mod.options?.forEach((o) => {
@@ -235,13 +237,24 @@ const MsfPostApp = () => {
       <div className="sr-only" aria-live="polite" role="status">
         {liveMessage}
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" className={lab.secondary} onClick={() => setReviewIndex(reviewIndex - 1)} disabled={reviewIndex === 0}>Previous</button>
+        <button type="button" className={lab.secondary} onClick={() => setReviewIndex(reviewIndex + 1)} disabled={reviewIndex === steps.length - 1}>Next</button>
+      </div>
+      <p role="status" className="my-2 text-sm">
+        Stage {reviewIndex + 1} of {steps.length} · {steps[reviewIndex].label}. {steps[reviewIndex].review}
+      </p>
       <ul
         className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2"
         role="list"
         aria-label="Post-exploitation checklist"
       >
-        {steps.map((step) => (
-          <li key={step.label} className="flex items-center space-x-2">
+        {steps.map((step, index) => (
+          <li
+            key={step.label}
+            aria-current={index === reviewIndex ? 'step' : undefined}
+            className={`flex items-center space-x-2 rounded p-1 ${index === reviewIndex ? 'bg-sky-400/20 ring-1 ring-inset ring-sky-300/50' : ''}`}
+          >
             <input
               type="checkbox"
               checked={step.done}
@@ -249,7 +262,7 @@ const MsfPostApp = () => {
               disabled
               className="form-checkbox h-4 w-4 text-green-500 rounded"
             />
-            <span className={step.done ? 'text-green-400' : 'text-gray-400'}>
+            <span className={index === reviewIndex ? 'text-sky-100' : step.done ? 'text-green-400' : 'text-gray-400'}>
               {step.label}
             </span>
           </li>

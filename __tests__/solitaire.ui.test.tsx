@@ -67,3 +67,22 @@ test('switching variants preserves Klondike and keeps optional game histories se
   choose('spider');
   expect(screen.getByRole('button', { name: 'Deal row (4)' })).toBeVisible();
 });
+
+test('keyboard foundation moves identify the source and destination and reject illegal cards', () => {
+  // A fixed shuffle deals the ace of spades first and a non-ace to pile two.
+  const initial = jest.spyOn(Math, 'random').mockReturnValue(0);
+  try {
+    render(<Solitaire />);
+    const play = (pile: number) => fireEvent.keyDown(
+      screen.getByRole('button', { name: new RegExp('^Tableau ' + pile + ' card') }), { key: 'Enter' },
+    );
+    play(2);
+    expect(screen.getByText('Cannot move tableau 2 to a foundation.')).toBeInTheDocument();
+    expect(screen.getByText('Moves: 0')).toBeVisible();
+    play(1);
+    expect(screen.getByText('Moved tableau 1 to foundation 1.')).toBeInTheDocument();
+    expect(screen.getByText('Moves: 1')).toBeVisible();
+  } finally {
+    initial.mockRestore();
+  }
+});

@@ -32,6 +32,17 @@
 .container *::after {
   box-sizing: border-box;
 }
+.undo {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.undo span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.undo button { min-height: 42px; min-width: 42px; color: var(--accent); font-weight: 600; }
 .container :is(button, input, select) {
   font: inherit;
   color: inherit;

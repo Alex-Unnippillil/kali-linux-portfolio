@@ -403,6 +403,10 @@ const BattleshipApp = ({ windowMeta }: { windowMeta?: { isFocused?: boolean } } 
         onResetStats={handleResetStats}
         helpStats={helpStats}
       >
+        <div className="sr-only" role="log" aria-label="Your shot results" aria-live="polite" aria-atomic="true">
+          {formatShots(opponentState.lastShots, opponentState.board)
+            .map(({ coord, outcome }) => 'Target ' + coord + ', ' + outcome.toLowerCase()).join('. ')}
+        </div>
         <div className="sr-only" role="status" aria-live="polite">
           {message}
         </div>

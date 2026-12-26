@@ -1,8 +1,8 @@
-# Wireshark Sample Captures
+# Offline packet examples
 
-The sample capture files in this directory are sourced from the official Wireshark repository:
+These classic PCAP files contain fictional, locally generated Ethernet records. They contain no live observations or account data. The addresses use documentation ranges and the names end in .example.
 
-- [http.cap](https://gitlab.com/wireshark/wireshark/-/raw/master/test/captures/http.cap)
-- [dns.cap](https://gitlab.com/wireshark/wireshark/-/raw/master/test/captures/dns.cap)
+- http.pcap has 48 frames across four short DNS and HTTP exchanges, including one 404 response.
+- dns.pcap has 16 request and response pairs.
 
-These files are provided for testing and educational purposes.
+Both examples use IPv4. The in-browser reader also accepts local Ethernet captures for offline inspection. It never connects to a capture interface.

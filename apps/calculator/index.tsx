@@ -468,9 +468,14 @@ export default function Calculator() {
       }
 
       if (baseSelect) {
-        apiRef.current?.setBase?.(Number(baseSelect.value));
+        let currentBase = Number(baseSelect.value);
+        apiRef.current?.setBase?.(currentBase);
         addListener(baseSelect, 'change', () => {
-          apiRef.current?.setBase?.(parseInt(baseSelect.value, 10));
+          const next = Number(baseSelect.value);
+          const literal = api.integerLiteral(display.value, currentBase);
+          if (literal !== null) display.value = literal.toString(next).toUpperCase();
+          currentBase = next;
+          apiRef.current?.setBase?.(next);
         });
       }
 

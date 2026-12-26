@@ -20,22 +20,47 @@ const formats = [
 
 export const hexByte = (n: number) => n.toString(16).padStart(2, '0').toUpperCase();
 
+const explanations: Record<string, string> = {
+  PNG: 'The marker 89 is followed by PNG, a line ending and control bytes that help detect text conversion.',
+  JPEG: 'FF D8 starts the image. The next FF starts another marker.',
+  GIF: 'The six letters and digits name the GIF87a or GIF89a revision.',
+  WebP: 'RIFF identifies the container. After a four-byte size, WEBP identifies the image format.',
+  PDF: 'The %PDF- marker normally precedes a document version number.',
+  'ZIP container': 'PK and the next two bytes identify a ZIP record. Many document formats share this container.',
+  Gzip: '1F 8B marks gzip. The byte 08 identifies DEFLATE compression.',
+  '7-Zip': 'The 7z characters and four fixed marker bytes introduce a 7-Zip archive.',
+  WAV: 'RIFF identifies the container. After a four-byte size, WAVE identifies waveform audio.',
+  FLAC: 'The four case-sensitive characters fLaC identify a native FLAC audio stream.',
+  Ogg: 'OggS marks an Ogg page. The media type is stored separately.',
+  SQLite: 'SQLite format 3 followed by a zero byte identifies a database header.',
+  TIFF: 'II or MM indicates byte order. The next two bytes encode the TIFF marker 42.',
+  PCAP: 'The four-byte PCAP marker indicates byte order and timestamp resolution.',
+  PCAPNG: 'The symmetric 0A 0D 0D 0A marker starts a PCAPNG section header.',
+  ELF: '7F followed by ELF marks an object file. Its purpose depends on the remaining header.',
+};
+
 export function identify(bytes: Uint8Array, name: string) {
   const prefix = Array.from(bytes.slice(0, 16), hexByte).join('');
   const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  let partial = false;
   for (const [format, extensions, ...patterns] of formats) {
     const pattern = patterns.find((p) => new RegExp('^' + p).test(prefix));
     if (pattern)
-      return { format, size: pattern.length / 2, matches: ext ? extensions.split(' ').includes(ext) : null };
+      return { format, size: pattern.length / 2, matches: ext ? extensions.split(' ').includes(ext) : null,
+        explanation: explanations[format], pattern, partial: false };
+    if (prefix && patterns.some(p => p.length > prefix.length && new RegExp('^' + p.slice(0, prefix.length)).test(prefix))) {
+      partial = true;
+    }
   }
-  return { format: 'Unknown format', size: 0, matches: null };
+  return { format: 'Unknown format', size: 0, matches: null, partial, pattern: '',
+    explanation: partial ? 'The header ends partway through a known prefix. More bytes are needed.' :
+      'The available bytes do not establish a recognized format. Check the original source.' };
 }
 
 export const encodings = ['UTF-8 text', 'Base64', 'Hex bytes', 'URL component'] as const;
 export type Encoding = (typeof encodings)[number];
 
-export function convertText(input: string, from: Encoding, to: Encoding) {
-  if (input.length > 65536) throw Error('Use up to 65,536 input characters.');
+function readBytes(input: string, from: Encoding) {
   let bytes: Uint8Array;
   if (from === 'Hex bytes') {
     const hex = input.replace(/\s+/g, '');
@@ -57,6 +82,12 @@ export function convertText(input: string, from: Encoding, to: Encoding) {
       throw Error('Use valid percent escapes such as %20 and UTF-8 text.');
     }
   }
+  return bytes;
+}
+
+export function convertText(input: string, from: Encoding, to: Encoding) {
+  if (input.length > 65536) throw Error('Use up to 65,536 input characters.');
+  const bytes = readBytes(input, from);
   let result: string;
   if (to === 'Hex bytes') result = Array.from(bytes, hexByte).join(' ');
   else if (to === 'Base64') result = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
@@ -68,7 +99,12 @@ export function convertText(input: string, from: Encoding, to: Encoding) {
       throw Error('These bytes are not valid UTF-8. Choose Hex bytes or Base64 to inspect them.');
     }
   }
-  return { result, size: bytes.length };
+  const decoded = readBytes(result, to);
+  const encoder = new TextEncoder();
+  return {
+    result, size: bytes.length, inputSize: encoder.encode(input).length, outputSize: encoder.encode(result).length,
+    matches: decoded.length === bytes.length && bytes.every((value, index) => value === decoded[index]),
+  };
 }
 
 export type Note = { time: string; kind: 'Observation' | 'Action' | 'Follow-up'; text: string };

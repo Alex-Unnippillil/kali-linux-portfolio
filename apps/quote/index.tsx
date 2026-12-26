@@ -348,7 +348,16 @@ export default function QuoteApp() {
               </p>
             </div>
           ) : (
-            <p>No quotes found.</p>
+            <div className="space-y-3">
+                <p>No quotes found.</p>
+                {(search || authorFilter || category) && (
+                  <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white" onClick={() => {
+                    setSearch('');
+                    setAuthorFilter('');
+                    setCategory('');
+                  }}>Clear search and filters</button>
+                )}
+              </div>
           )}
         </div>
         <div className="mt-3 flex flex-wrap justify-center items-center gap-3">

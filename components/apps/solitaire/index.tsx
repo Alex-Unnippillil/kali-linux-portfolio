@@ -494,14 +494,6 @@ const Solitaire = () => {
   }, [hint]);
 
   useEffect(() => {
-    setAriaMessage(
-      `Score ${vegasScore}, time ${time} seconds, redeals ${
-        game.redeals === Infinity ? 'infinite' : game.redeals
-      }`,
-    );
-  }, [vegasScore, time, game.redeals]);
-
-  useEffect(() => {
     if (won) setAriaMessage('You win!');
   }, [won]);
 
@@ -911,7 +903,10 @@ const Solitaire = () => {
       source,
       source === 'tableau' ? pile : null,
     );
+    const from = source === 'tableau' ? `tableau ${pile + 1}` : 'waste';
     if (next !== current) {
+      const destination = next.foundations.findIndex((cards, i) => cards.length > current.foundations[i].length);
+      setAriaMessage(`Moved ${from} to foundation ${destination + 1}.`);
       logEvent({ category: 'Solitaire', action: 'move', label: 'auto' });
       recordManualMove(current);
       flyMove(
@@ -920,6 +915,8 @@ const Solitaire = () => {
         source,
         source === 'tableau' ? pile : null,
       );
+    } else {
+      setAriaMessage(`Cannot move ${from} to a foundation.`);
     }
   };
 
@@ -1023,10 +1020,11 @@ const Solitaire = () => {
         const moved = applyMove((state) => moveWasteToTableau(state, i));
         if (moved) {
           logEvent({ category: 'Solitaire', action: 'move', label: 'keyboard' });
-          setAriaMessage('Moved waste card to tableau');
+          setAriaMessage(`Moved waste card to tableau ${i + 1}.`);
           return;
         }
       }
+      setAriaMessage('Cannot move waste to any tableau pile.');
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
@@ -1061,10 +1059,11 @@ const Solitaire = () => {
           });
           if (moved) {
             logEvent({ category: 'Solitaire', action: 'move', label: 'keyboard' });
-            setAriaMessage('Moved tableau card to another pile');
+            setAriaMessage(`Moved tableau ${pileIndex + 1} to tableau ${i + 1}.`);
             return;
           }
         }
+        setAriaMessage(`Cannot move tableau ${pileIndex + 1} to any other tableau pile.`);
       }
     };
 

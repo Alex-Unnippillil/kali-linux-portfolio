@@ -3,7 +3,11 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import Autopsy from '../components/apps/autopsy';
 
 describe('Autopsy plugins and timeline', () => {
+  afterEach(() => jest.restoreAllMocks());
   beforeEach(() => {
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.strokeRect = jest.fn();
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
     (global as any).fetch = jest.fn((url: string) => {
       if (url === '/plugin-marketplace.json') {
         return Promise.resolve({
@@ -47,6 +51,28 @@ describe('Autopsy plugins and timeline', () => {
     }
     // @ts-ignore
     global.FileReader = FileReaderMock;
+  });
+
+  it('centers the last sample event on the scrubber, zoom controls and canvas', async () => {
+    jest.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
+    render(<Autopsy />);
+    fireEvent.change(screen.getByPlaceholderText('Case name'), { target: { value: 'Training case' } });
+    fireEvent.click(screen.getByText('Create Case'));
+    const scrubber = await screen.findByLabelText('Timeline scrub bar');
+    const canvas = screen.getByLabelText('File event timeline');
+    const viewport = canvas.parentElement!.parentElement!;
+    fireEvent.change(scrubber, { target: { value: '4' } });
+    const details = screen.getByText(/Registry key modified ·/).textContent;
+    expect(viewport.scrollLeft).toBe(504);
+    fireEvent.click(screen.getByLabelText('Zoom in'));
+    expect(viewport.scrollLeft).toBe(1004);
+    fireEvent.click(screen.getByLabelText('Zoom out'));
+    expect(viewport.scrollLeft).toBe(504);
+    expect(scrubber).toHaveValue('4');
+    expect(screen.getByText(/Registry key modified ·/).textContent).toBe(details);
+    fireEvent.click(canvas, { clientX: 154 });
+    expect(scrubber).toHaveValue('1');
+    expect(viewport.scrollLeft).toBe(154);
   });
 
   it('loads plugins from marketplace', async () => {

@@ -119,6 +119,42 @@ const moduleSchemas = {
   },
 };
 
+function GraphText({ workspace }) {
+  const nodes = new Map();
+  const connections = [];
+  workspace.graph.forEach(({ data }) => {
+    if (data?.source != null) connections.push(data);
+    else if (data?.id != null) nodes.set(data.id, data);
+  });
+
+  return (
+    <details className={`${lab.panel} my-2`}>
+      <summary tabIndex={0} className="cursor-pointer font-semibold">Graph text view</summary>
+      <p className="my-1 text-sm" role="status">{workspace.name} · {nodes.size} nodes · {connections.length} connections</p>
+      {nodes.size > 0 && (
+        <ul className="mb-2 list-inside list-disc text-sm" aria-label="Sample nodes">
+          {Array.from(nodes.values(), node => (
+            <li key={node.id}>{node.type || 'Group'} · {node.label || node.id}</li>
+          ))}
+        </ul>
+      )}
+      {connections.length > 0 && (
+        <ul className="list-inside list-disc text-sm" aria-label="Sample connections">
+          {connections.map((link, index) => {
+            const from = nodes.get(link.source);
+            const to = nodes.get(link.target);
+            const relation = link.label || (to?.type === 'ip' ? 'points to' : 'is linked to');
+            return (
+              <li key={index}>{from?.label || link.source} <strong>{relation}</strong> {to?.label || link.target}</li>
+            );
+          })}
+        </ul>
+      )}
+      {!nodes.size && <p className={lab.copy}>This workspace has no sample graph yet.</p>}
+    </details>
+  );
+}
+
 const modules = Object.keys(moduleSchemas);
 
 const createWorkspace = (index) => ({
@@ -600,6 +636,7 @@ const ReconNG = () => {
             </button>
           </div>
           <pre className="mb-2 min-h-32 flex-1 overflow-auto whitespace-pre-wrap rounded bg-black p-2">{output}</pre>
+          <GraphText workspace={currentWorkspace} />
           {currentWorkspace.graph.length > 0 && (
             <div
               className="bg-black p-2 mb-2"

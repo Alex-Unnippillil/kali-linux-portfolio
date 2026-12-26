@@ -52,6 +52,7 @@ describe('Pinball input ownership and lifecycle', () => {
   it('pauses and releases held inputs on focus loss, with explicit resume', () => {
     const { rerender } = render(<Pinball windowMeta={{ isFocused: true }} />);
     fireEvent.keyDown(window, { code: 'KeyA' });
+    fireEvent.keyDown(window, { code: 'Space' });
     expect(screen.getByRole('button', { name: 'Left flipper' })).toHaveAttribute('aria-pressed', 'true');
     rerender(<Pinball windowMeta={{ isFocused: false }} />);
     expect(screen.getByText('Paused.')).toBeInTheDocument();
@@ -61,6 +62,8 @@ describe('Pinball input ownership and lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByTestId('pinball-app')).toHaveAttribute('data-game-active', 'true');
     expect(screen.getByRole('button', { name: 'Left flipper' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyUp(window, { code: 'Space' });
+    expect(__world().launchBall).not.toHaveBeenCalled();
   });
   it('stops stale RAF callbacks after blur and destroys on unmount', () => {
     const { unmount } = render(<Pinball />);
