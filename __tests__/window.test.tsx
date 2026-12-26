@@ -621,10 +621,10 @@ describe('Window snapping finalize and release', () => {
 
     const winEl = document.getElementById('test-window')!;
     act(() => {
-      ref.current!.handleDrag({ clientX: 1590, clientY: 860 }, { node: winEl, x: 1590, y: 860 });
+      ref.current!.handleDrag({ clientX: 1590, clientY: 890 }, { node: winEl, x: 1590, y: 890 });
     });
     act(() => {
-      ref.current!.handleStop({ clientX: 1590, clientY: 860 }, { node: winEl });
+      ref.current!.handleStop({ clientX: 1590, clientY: 890 }, { node: winEl });
     });
 
     expect(ref.current!.state.snapped).toBe('bottom-right');
@@ -749,7 +749,7 @@ describe('Window maximize behavior', () => {
     fireEvent.click(maximizeButton);
 
     const winEl = document.getElementById('test-window') as HTMLElement | null;
-    expect(winEl?.style.transform).toBe(`translate(-1pt, ${safeTop - DESKTOP_TOP_PADDING}px)`);
+    expect(winEl?.style.transform).toBe(`translate(0px, ${safeTop - DESKTOP_TOP_PADDING}px)`);
   });
 
   it('keeps maximized windows within the desktop padding when navbar height is under-reported', () => {
@@ -791,7 +791,7 @@ describe('Window maximize behavior', () => {
     const maximizeButton = screen.getByRole('button', { name: /window maximize/i });
     fireEvent.click(maximizeButton);
 
-    expect(winEl?.style.transform).toBe('translate(-1pt, 0px)');
+    expect(winEl?.style.transform).toBe('translate(0px, 0px)');
 
     if (winEl) {
       delete (winEl as any).offsetParent;
@@ -1144,6 +1144,15 @@ describe('Window overlay inert behaviour', () => {
 });
 
 describe('Window persistence callback contract', () => {
+  it('commits close before an immediate relaunch can target the same window', () => {
+    const closed = jest.fn();
+    const ref = React.createRef<any>();
+    renderWithOverlay(<Window ref={ref} id="rapid-close" title="Test" screen={() => <div />} focus={() => {}} hasMinimised={() => {}} closed={closed} openApp={() => {}} />);
+    act(() => ref.current.closeWindow());
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(closed).toHaveBeenCalledWith('rapid-close');
+  });
+
   it('forwards numeric dimensions and the window ID exactly once', () => {
     const onSizeChange = jest.fn();
     const ref = React.createRef<any>();

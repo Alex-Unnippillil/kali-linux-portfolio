@@ -15,54 +15,7 @@ const SAFE_AREA_PROPERTIES = {
   left: '--safe-area-left',
 };
 
-const TASKBAR_HEIGHT_PROPERTY = '--shell-taskbar-height';
-const DEFAULT_FONT_SIZE = 16;
-
 export const DEFAULT_SNAP_BOTTOM_INSET = SNAP_BOTTOM_INSET;
-
-const parseFontSize = (value) => {
-  if (typeof value !== 'string') return DEFAULT_FONT_SIZE;
-  const parsed = parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : DEFAULT_FONT_SIZE;
-};
-
-const parseCssLengthValue = (value, computed) => {
-  if (typeof value !== 'string') return 0;
-  const trimmed = value.trim();
-  if (!trimmed) return 0;
-
-  const numeric = parseFloat(trimmed);
-  if (!Number.isFinite(numeric)) return 0;
-
-  if (trimmed.endsWith('rem') || trimmed.endsWith('em')) {
-    const baseFontSize = parseFontSize(computed?.fontSize);
-    return numeric * baseFontSize;
-  }
-
-  if (
-    trimmed.endsWith('vh') ||
-    trimmed.endsWith('svh') ||
-    trimmed.endsWith('lvh') ||
-    trimmed.endsWith('dvh')
-  ) {
-    if (typeof window === 'undefined') return 0;
-    const viewportHeight = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
-    return viewportHeight ? (numeric / 100) * viewportHeight : 0;
-  }
-
-  if (
-    trimmed.endsWith('vw') ||
-    trimmed.endsWith('svw') ||
-    trimmed.endsWith('lvw') ||
-    trimmed.endsWith('dvw')
-  ) {
-    if (typeof window === 'undefined') return 0;
-    const viewportWidth = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
-    return viewportWidth ? (numeric / 100) * viewportWidth : 0;
-  }
-
-  return numeric;
-};
 
 const parseSafeAreaValue = (value) => {
   if (typeof value !== 'string') return 0;
@@ -119,47 +72,10 @@ export const measureWindowTopOffset = () => {
   );
 };
 
-const readTaskbarHeightFromElement = (element) => {
-  if (!element || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
-    return 0;
-  }
+export const measureTaskbarHeight = () => measureWindowTopOffset();
 
-  const computed = window.getComputedStyle(element);
-  if (!computed) {
-    return 0;
-  }
-
-  const raw = computed.getPropertyValue(TASKBAR_HEIGHT_PROPERTY);
-  return parseCssLengthValue(raw, computed);
-};
-
-export const measureTaskbarHeight = () => {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return DEFAULT_SNAP_BOTTOM_INSET;
-  }
-
-  const shell = document.querySelector('.desktop-shell');
-  const measuredFromShell = readTaskbarHeightFromElement(shell);
-  if (measuredFromShell > 0) {
-    return measuredFromShell;
-  }
-
-  const root = document.documentElement || document.body;
-  const measuredFromRoot = readTaskbarHeightFromElement(root);
-  if (measuredFromRoot > 0) {
-    return measuredFromRoot;
-  }
-
-  return DEFAULT_SNAP_BOTTOM_INSET;
-};
-
-export const measureSnapBottomInset = () => {
-  const measured = measureTaskbarHeight();
-  if (typeof measured === 'number' && Number.isFinite(measured)) {
-    return Math.max(measured, DEFAULT_SNAP_BOTTOM_INSET);
-  }
-  return DEFAULT_SNAP_BOTTOM_INSET;
-};
+// The panel is already included in the top offset. The caller handles safe areas.
+export const measureSnapBottomInset = () => DEFAULT_SNAP_BOTTOM_INSET;
 
 export const clampWindowTopPosition = (value, topOffset) => {
   const safeOffset = typeof topOffset === 'number' ? topOffset : measureWindowTopOffset();

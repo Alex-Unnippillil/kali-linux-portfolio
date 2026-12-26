@@ -101,7 +101,7 @@
   --kali-control: var(--color-control-accent);
   --kali-control-surface: color-mix(in srgb, var(--kali-control) 18%, var(--kali-surface));
   --kali-control-overlay: color-mix(in srgb, var(--kali-control) 24%, var(--kali-overlay));
-  --qs-brightness: 75;
+  --qs-brightness: 100;
   --qs-volume: 70;
   accent-color: var(--color-control-accent);
 }
@@ -117,7 +117,7 @@ body::after {
   inset: 0;
   pointer-events: none;
   /* Keep fixed-position windows viewport-relative; never filter the document. */
-  background: rgba(0, 0, 0, calc((100 - var(--qs-brightness, 75)) * 0.0035));
+  background: rgba(0, 0, 0, calc((100 - var(--qs-brightness, 100)) * 0.0035));
   transition: background-color 200ms ease-out;
   z-index: 50;
 }
@@ -876,3 +876,35 @@ html[data-strong-focus="true"] :focus-visible {
     box-shadow: none !important;
   }
 }
+
+/* Desktop menus sit above the managed window stack and below session screens. */
+#desktop > .context-menu-bg {
+  z-index: 270;
+  max-height: calc(100dvh - var(--desktop-navbar-height, var(--panel-height)) - env(safe-area-inset-bottom));
+  max-width: 100vw;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--shell-surface);
+  color: white;
+  font: 400 14.667px/1.3 var(--shell-font);
+  padding: 4px;
+  border: 1px solid #101217;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px #05091466;
+}
+#desktop > .context-menu-bg :is(button, a)[role^="menuitem"] {
+  display: flex;
+  width: 100%;
+  min-height: 29px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 9px;
+  margin: 0;
+  border-radius: 2px;
+}
+#desktop > .context-menu-bg :is(button, a)[role^="menuitem"]:is(:hover, :focus-visible) {
+  background: var(--shell-highlight);
+  color: white;
+}
+#desktop-menu hr { border-color: #ffffff1f; margin: 4px; }
+#desktop-menu kbd { font: 12px var(--shell-font); color: #d6dbea; }

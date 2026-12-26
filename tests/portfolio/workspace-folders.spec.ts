@@ -54,7 +54,8 @@ test('a saved custom folder keeps its shortcuts and opens them after a reload', 
 test('the wallpaper menu fits at the lower edge and creates a folder only once', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.goto('/');
-  await expect(page.getByText('Workspace & Media', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
+  await expect(page.getByText('Workspace & Media', { exact: true })).toHaveCount(0);
   const openFolderForm = async () => {
     await page.mouse.click(816, 286, { button: 'right' });
     const menu = page.getByRole('menu', { name: 'Desktop context menu' });
@@ -85,7 +86,7 @@ test('the wallpaper menu fits at the lower edge and creates a folder only once',
 test('desktop menu keyboard navigation and Settings destinations work without resetting data', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/');
-  await expect(page.getByText('Workspace & Media', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
   const menu = page.getByRole('menu', { name: 'Desktop context menu' });
   const showMenu = async () => {
     await page.mouse.click(1284, 625, { button: 'right' });
@@ -98,6 +99,15 @@ test('desktop menu keyboard navigation and Settings destinations work without re
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await showMenu();
+  const icons = menu.getByRole('menuitemcheckbox', { name: 'Show default icons' });
+  await expect(icons).not.toBeChecked();
+  await icons.click();
+  const folder = page.getByText('Workspace & Media', { exact: true }).first();
+  await expect(folder).toBeVisible();
+  await page.reload();
+  await expect(folder).toBeVisible();
+  await showMenu();
+  await expect(icons).toBeChecked();
   await menu.getByRole('menuitem', { name: 'Display Settings' }).click();
   const settings = page.locator('[id="settings"][data-window-state]');
   await expect(settings.getByRole('heading', { name: 'Display & accessibility', level: 1 })).toBeVisible();

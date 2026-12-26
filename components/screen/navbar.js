@@ -8,7 +8,8 @@ import Status from '../util-components/status';
 import WhiskerMenu from '../menu/WhiskerMenu';
 import PerformanceGraph from '../ui/PerformanceGraph';
 import WorkspaceSwitcher from '../panel/WorkspaceSwitcher';
-import { NAVBAR_HEIGHT } from '../../utils/uiConstants';
+import ShowDesktopButton from '../panel/ShowDesktopButton';
+import PanelPopup, { TrayIcon } from '../panel/PanelPopup';
 import TaskbarPreviewFlyout from './TaskbarPreviewFlyout';
 import styles from './Taskbar.module.css';
 import { parsePinnedAppsPayload } from '../../utils/taskbarPayload';
@@ -64,13 +65,23 @@ const reorderList = (list, sourceId, targetId, insertAfter = false) => {
 };
 
 
+const panelIcons = { files: 'files', notepad: 'editor', firefox: 'firefox', terminal: 'terminal' };
+const getPanelIcon = (app) => Object.hasOwn(panelIcons, app.id)
+        ? `/themes/Kali/desktop/${panelIcons[app.id]}.svg`
+        : app.icon;
+
+function scrollTasks(event) {
+        if (!event.ctrlKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
+}
+
 const RunningAppsList = React.forwardRef(({ apps, renderItem, onDragOver, onDrop, onDragLeave, dropIndicator }, ref) => {
         if (!apps?.length) return null;
 
         return (
                 <ul
                         ref={ref}
-                        className="relative flex shrink min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.06] bg-slate-950/60 px-1.5 py-1 backdrop-blur-sm scrollbar-hide"
+                        className={styles.running}
+                        onWheel={scrollTasks}
                         role="list"
                         aria-label="Open applications"
                         onDragOver={onDragOver}
@@ -97,7 +108,8 @@ const PinnedAppsList = React.forwardRef(({ apps, renderItem, onDragOver, onDrop,
         return (
                 <ul
                         ref={ref}
-                        className="relative flex shrink min-w-0 min-h-[2.25rem] max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.06] bg-slate-950/60 px-1.5 py-1 backdrop-blur-sm scrollbar-hide"
+                        className={styles.pinned}
+                        onWheel={scrollTasks}
                         role="list"
                         aria-label="Pinned applications"
                         onDragOver={onDragOver}
@@ -124,35 +136,6 @@ const PinnedAppsList = React.forwardRef(({ apps, renderItem, onDragOver, onDrop,
 
 PinnedAppsList.displayName = 'PinnedAppsList';
 
-const SystemTrayCluster = ({
-        children,
-        statusCardOpen,
-        onStatusToggle,
-        onStatusKeyDown,
-        activeDropdown,
-        onDropdownToggle,
-}) => (
-        <div className="flex items-center gap-1 md:gap-3 text-xs md:text-sm">
-                <div className="hidden md:block">
-                        <PerformanceGraph />
-                </div>
-                <div
-                        id="status-bar"
-                        className="flex items-center gap-2 rounded px-2 py-1"
-                >
-                        <Status activeDropdown={activeDropdown} onDropdownToggle={onDropdownToggle} />
-                </div>
-                <Clock
-                        onlyTime={true}
-                        showCalendar={true}
-                        hour12={false}
-                        variant="minimal"
-                        isOpen={activeDropdown === 'clock'}
-                        onToggle={() => onDropdownToggle('clock')}
-                />
-                {children}
-        </div>
-);
 const areBadgesEqual = (nextBadge, prevBadge) => {
         if (nextBadge === prevBadge) return true;
         if (!nextBadge || !prevBadge) return false;
@@ -219,9 +202,7 @@ export default class Navbar extends PureComponent {
         constructor() {
                 super();
                 this.state = {
-                        status_card: false,
-                        applicationsMenuOpen: false,
-                        placesMenuOpen: false,
+                        compact: typeof window !== 'undefined' && window.innerWidth < 768,
                         workspaces: [],
                         activeWorkspace: 0,
                         runningApps: [],
@@ -332,6 +313,11 @@ export default class Navbar extends PureComponent {
         };
 
         handleWindowResize = () => {
+                this.hidePreview();
+                this.setState(({ activeDropdown }) => ({
+                        compact: window.innerWidth < 768,
+                        activeDropdown: activeDropdown === 'start-menu' ? activeDropdown : null,
+                }));
                 this.scheduleDesktopOffsetUpdate();
         };
 
@@ -402,11 +388,11 @@ export default class Navbar extends PureComponent {
 
         computePreviewPosition = (rect) => {
                 if (!rect) return { top: 0, left: 0 };
-                const offset = 8;
+                const offset = 2;
                 const viewportWidth = typeof window !== 'undefined' ? window.innerWidth || 0 : 0;
                 const center = rect.left + rect.width / 2;
                 const halfWidth = TASKBAR_PREVIEW_WIDTH / 2;
-                let left = center;
+                let left = viewportWidth ? viewportWidth / 2 : center;
                 if (viewportWidth) {
                         const min = halfWidth + 8;
                         const max = viewportWidth - halfWidth - 8;
@@ -451,7 +437,7 @@ export default class Navbar extends PureComponent {
         };
 
         requestPreviewOpen = (app, target, options = {}) => {
-                if (!app || !target) return;
+                if (!app || !target || this.state.activeDropdown) return;
                 this.setPreviewLifecycleState('visible', { appId: app.id, trigger: options.trigger || 'hover' });
                 this.clearPreviewHideTimeout();
                 this.openPreviewForApp(app, target, options);
@@ -827,6 +813,7 @@ export default class Navbar extends PureComponent {
                 const nextRunningApps = Array.isArray(detail.runningApps) ? detail.runningApps : [];
                 const nextPinnedApps = parsePinnedAppsPayload(detail.pinnedApps);
 
+                const focusedId = this.state.runningApps.find(app => app.isFocused)?.id;
                 let runningAppsChanged = false;
 
                 this.setState((previousState) => {
@@ -848,6 +835,10 @@ export default class Navbar extends PureComponent {
                 }, () => {
                         if (runningAppsChanged) {
                                 this.handleRunningAppsChange(nextRunningApps);
+                                const focused = nextRunningApps.find(app => app.isFocused && !app.isMinimized);
+                                if (focused && focused.id !== focusedId) {
+                                        this.getTaskbarButtonElement(focused.id)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                                }
                         }
                 });
         };
@@ -872,6 +863,16 @@ export default class Navbar extends PureComponent {
                         if (!buttons.length || index < 0) return;
                         event.preventDefault();
                         event.stopPropagation();
+                        if (event.shiftKey && event.key.startsWith('Arrow')) {
+                                const forward = event.key === 'ArrowRight';
+                                const neighbor = buttons[index + (forward ? 1 : -1)];
+                                const list = event.currentTarget.closest('ul');
+                                if (neighbor && list?.contains(neighbor)) {
+                                        const reorder = list === this.pinnedListRef.current ? this.reorderPinnedApps : this.reorderRunningApps;
+                                        reorder(app.id, neighbor.dataset.appId, forward);
+                                }
+                                return;
+                        }
                         const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
                                 : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
                         buttons[nextIndex].focus();
@@ -899,7 +900,7 @@ export default class Navbar extends PureComponent {
                 const { runningApps, pinnedApps } = this.state;
                 if (!runningApps.length) return null;
 
-                const pinnedIds = new Set((pinnedApps || []).map((item) => item.id));
+                const pinnedIds = new Set(this.state.compact ? [] : pinnedApps.map((item) => item.id));
                 const visibleApps = runningApps.filter((app) => !pinnedIds.has(app.id));
                 if (!visibleApps.length) return null;
 
@@ -934,16 +935,12 @@ export default class Navbar extends PureComponent {
 
         renderPinnedApps = () => {
                 const { pinnedApps = [] } = this.state;
-                const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-                const hasMobilePins = pinnedApps.some((app) => app.mobilePinned);
-                const visibleApps = isMobile && hasMobilePins
-                        ? pinnedApps.filter((app) => app.mobilePinned)
-                        : pinnedApps;
+                if (this.state.compact) return null;
 
                 return (
                         <PinnedAppsList
                                 ref={this.pinnedListRef}
-                                apps={visibleApps}
+                                apps={pinnedApps}
                                 renderItem={this.renderPinnedAppItem}
                                 onDragOver={this.handlePinnedDragOver}
                                 onDrop={this.handlePinnedContainerDrop}
@@ -1063,7 +1060,7 @@ export default class Navbar extends PureComponent {
                 const isActive = isFocused;
                 const windowState = !isRunning ? 'closed' : isMinimized ? 'minimized' : isFocused ? 'focused' : 'running';
                 const actionLabel = !isRunning ? 'Open' : isMinimized ? 'Restore' : isFocused ? 'Minimize' : 'Switch to';
-                const badge = app && typeof app.badge === 'object' ? app.badge : null;
+                const badge = windowApp.badge || app.badge;
                 const badgeNode = this.renderAppBadge(badge);
                 const buttonLabel = badge?.label ? `${app.title} — ${badge.label}` : app.title;
 
@@ -1073,6 +1070,7 @@ export default class Navbar extends PureComponent {
                                 aria-label={buttonLabel}
                                 title={`${actionLabel} ${app.title}`}
                                 aria-pressed={isActive}
+                                aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
                                 aria-describedby={`taskbar-state-${app.id}`}
                                 data-window-state={windowState}
                                 data-context="taskbar"
@@ -1085,15 +1083,16 @@ export default class Navbar extends PureComponent {
                                 onMouseLeave={this.handleAppButtonMouseLeave}
                                 onFocus={(event) => this.handleAppButtonFocus(event, app)}
                                 onBlur={this.handleAppButtonBlur}
-                                className={`${styles.button} group/btn relative flex min-h-[36px] min-w-[36px] touch-manipulation items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors duration-150 motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${isFocused ? 'bg-white/[0.12]' : 'bg-transparent hover:bg-white/[0.06]'} text-white/80 hover:text-white`}
+                                className={styles.button}
                         >
                                 <span className="relative inline-flex items-center justify-center">
                                         <Image
-                                                src={app.icon}
+                                                src={getPanelIcon(app)}
                                                 alt=""
                                                 width={24}
                                                 height={24}
-                                                className="h-5 w-5 transition-transform duration-150 group-hover/btn:scale-105"
+                                                className={styles.icon}
+                                                draggable={false}
                                         />
                                         {badgeNode}
                                         {isRunning && (
@@ -1104,9 +1103,9 @@ export default class Navbar extends PureComponent {
                                                 />
                                         )}
                                 </span>
-                                <span className="hidden max-w-[10rem] truncate whitespace-nowrap text-[11px] font-medium text-white/80 group-hover/btn:text-white lg:inline">{app.title}</span>
+                                {section === 'running' && <span className={styles.appTitle}>{app.title}</span>}
                                 <span id={`taskbar-state-${app.id}`} className="sr-only">
-                                        {windowState === 'closed' ? 'Pinned, not running' : windowState}. {actionLabel} window.
+                                        {windowState === 'closed' ? 'Pinned, not running' : windowState}. {actionLabel} window. Shift and left or right arrow to reorder.
                                 </span>
                         </button>
                 );
@@ -1241,17 +1240,19 @@ export default class Navbar extends PureComponent {
 
         handleAppDragOver = (event) => {
                 event.preventDefault();
+                event.stopPropagation();
                 if (event.dataTransfer) {
                         event.dataTransfer.dropEffect = 'move';
                 }
                 const rect = event.currentTarget?.getBoundingClientRect?.();
-                const insertAfter = rect ? (event.clientX - rect.left) > rect.width / 2 : false;
+                const insertAfter = !rect || !Number.isFinite(event.clientX) || (event.clientX - rect.left) > rect.width / 2;
                 this.updateDropIndicator(event, 'running', { targetElement: event.currentTarget, insertAfter });
                 this.handleAutoScroll(event, this.runningListRef?.current);
         };
 
         handleAppDrop = (event, targetId) => {
                 event.preventDefault();
+                event.stopPropagation();
                 const source = this.getDragSource(event);
                 this.clearDropIndicator();
                 if (!source.id) return;
@@ -1260,7 +1261,7 @@ export default class Navbar extends PureComponent {
                         return;
                 }
                 const rect = event.currentTarget?.getBoundingClientRect?.();
-                const insertAfter = rect ? (event.clientX - rect.left) > rect.width / 2 : false;
+                const insertAfter = !rect || !Number.isFinite(event.clientX) || (event.clientX - rect.left) > rect.width / 2;
                 if (source.section === 'running') {
                         this.reorderRunningApps(source.id, targetId, insertAfter);
                         return;
@@ -1287,11 +1288,12 @@ export default class Navbar extends PureComponent {
 
         handlePinnedDragOver = (event) => {
                 event.preventDefault();
+                event.stopPropagation();
                 if (event.dataTransfer) {
                         event.dataTransfer.dropEffect = 'move';
                 }
                 const rect = event.currentTarget?.getBoundingClientRect?.();
-                const insertAfter = rect ? (event.clientX - rect.left) > rect.width / 2 : false;
+                const insertAfter = !rect || !Number.isFinite(event.clientX) || (event.clientX - rect.left) > rect.width / 2;
                 const list = this.pinnedListRef?.current;
                 const targetElement = event.currentTarget?.dataset?.appId ? event.currentTarget : list;
                 this.updateDropIndicator(event, 'pinned', { targetElement, insertAfter });
@@ -1300,11 +1302,12 @@ export default class Navbar extends PureComponent {
 
         handlePinnedDrop = (event, targetId) => {
                 event.preventDefault();
+                event.stopPropagation();
                 const source = this.getDragSource(event);
                 this.clearDropIndicator();
                 if (!source.id) return;
                 const rect = event.currentTarget?.getBoundingClientRect?.();
-                const insertAfter = rect ? (event.clientX - rect.left) > rect.width / 2 : false;
+                const insertAfter = !rect || !Number.isFinite(event.clientX) || (event.clientX - rect.left) > rect.width / 2;
                 if (source.section === 'running') {
                         this.pinAppFromDrag(source.id, targetId, insertAfter);
                         return;
@@ -1417,75 +1420,118 @@ export default class Navbar extends PureComponent {
 
         handleWorkspaceSelect = (workspaceId) => {
                 if (typeof workspaceId !== 'number') return;
-                this.setState({ activeWorkspace: workspaceId });
+                this.hidePreview();
+                this.setState({ activeDropdown: null });
                 if (typeof window !== 'undefined') {
                         window.dispatchEvent(new CustomEvent('workspace-select', { detail: { workspaceId } }));
                 }
         };
 
-        handleStatusToggle = () => {
-                this.setState((state) => ({ status_card: !state.status_card }));
+        handleDropdownToggle = (id, open) => {
+                this.hidePreview();
+                this.setState(({ activeDropdown }) => {
+                        const show = open ?? activeDropdown !== id;
+                        if (!show && activeDropdown !== id) return null;
+                        return { activeDropdown: show ? id : null };
+                });
         };
 
-        handleStatusKeyDown = (event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        this.handleStatusToggle();
-                }
+        openPanelApp = (appId) => {
+                this.hidePreview();
+                this.setState({ activeDropdown: null });
+                this.dispatchTaskbarCommand({ appId, action: 'open' });
         };
 
-        handleDropdownToggle = (id) => {
-                this.setState((prevState) => ({
-                        activeDropdown: prevState.activeDropdown === id ? null : id
-                }));
+        lockSession = () => {
+                this.hidePreview();
+                this.setState({ activeDropdown: null });
+                this.props.lockScreen();
         };
 
         render() {
-                const { workspaces, activeWorkspace, preview } = this.state;
+                const { workspaces, activeWorkspace, preview, activeDropdown } = this.state;
                 const pinnedApps = this.renderPinnedApps();
                 const runningApps = this.renderRunningApps();
                 return (
                         <div
                                 ref={this.navbarRef}
-                                className="main-navbar-vp fixed inset-x-0 top-0 z-[260] flex w-full items-center justify-between border-b border-white/[0.04] bg-slate-950/75 text-ubt-grey shadow-[0_1px_3px_rgba(0,0,0,0.3)] backdrop-blur-xl"
+                                className={`main-navbar-vp ${styles.panel}`}
                                 role="navigation"
                                 aria-label="Desktop taskbar"
-                                style={{
-                                        minHeight: `calc(${NAVBAR_HEIGHT}px + var(--safe-area-top, 0px))`,
-                                        paddingTop: `calc(var(--safe-area-top, 0px) + 0.25rem)`,
-                                        paddingBottom: '0.25rem',
-                                        paddingLeft: `calc(0.5rem + var(--safe-area-left, 0px))`,
-                                        paddingRight: `calc(0.5rem + var(--safe-area-right, 0px))`,
-                                }}
                         >
-                                <div className="flex-none flex items-center gap-1.5 text-xs md:text-sm">
-                                        <WhiskerMenu
-                                                isOpen={this.state.activeDropdown === 'start-menu'}
-                                                onToggle={() => this.handleDropdownToggle('start-menu')}
-                                        />
-                                        {workspaces.length > 0 && (
-                                                <div className="hidden md:block">
-                                                        <WorkspaceSwitcher
-                                                                workspaces={workspaces}
-                                                                activeWorkspace={activeWorkspace}
-                                                                onSelect={this.handleWorkspaceSelect}
-                                                        />
-                                                </div>
-                                        )}
-                                </div>
-                                <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-hidden">
-                                        {pinnedApps}
-                                        {runningApps}
-                                </div>
-                                <div className="flex-none pl-2">
-                                        <SystemTrayCluster
-                                                statusCardOpen={this.state.status_card}
-                                                onStatusToggle={this.handleStatusToggle}
-                                                onStatusKeyDown={this.handleStatusKeyDown}
-                                                activeDropdown={this.state.activeDropdown}
-                                                onDropdownToggle={this.handleDropdownToggle}
-                                        />
-                                </div>
+                                <WhiskerMenu
+                                        isOpen={activeDropdown === 'start-menu'}
+                                        onToggle={() => this.handleDropdownToggle('start-menu')}
+                                        onSession={() => this.handleDropdownToggle('session', true)}
+                                />
+                                <span className={styles.separator} aria-hidden />
+                                <ShowDesktopButton />
+                                {pinnedApps}
+                                <PanelPopup
+                                        label="Quick launch and open windows"
+                                        title="Pinned applications"
+                                        icon={<svg width="10" height="6" viewBox="0 0 10 6" aria-hidden><path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" /></svg>}
+                                        className={styles.quick}
+                                        align="left"
+                                        isOpen={activeDropdown === 'quick'}
+                                        onToggle={(open) => this.handleDropdownToggle('quick', open)}
+                                >
+                                        {this.state.pinnedApps.length === 0 && <p>Right-click a task to pin it here.</p>}
+                                        {this.state.pinnedApps.map(app => (
+                                                <button type="button" key={app.id} onClick={() => this.openPanelApp(app.id)}>
+                                                        <Image src={getPanelIcon(app)} width={20} height={20} alt="" />
+                                                        {app.title}
+                                                </button>
+                                        ))}
+                                        {this.state.runningApps.length > 0 && <><hr /><h3>Open windows</h3></>}
+                                        {this.state.runningApps.map(app => (
+                                                <button type="button" key={app.id} onClick={() => this.openPanelApp(app.id)}>
+                                                        <Image src={getPanelIcon(app)} width={20} height={20} alt="" />
+                                                        {app.title}{app.isMinimized && ' (minimized)'}
+                                                </button>
+                                        ))}
+                                </PanelPopup>
+                                <span className={styles.separator} aria-hidden />
+                                <WorkspaceSwitcher
+                                        workspaces={workspaces}
+                                        activeWorkspace={activeWorkspace}
+                                        onSelect={this.handleWorkspaceSelect}
+                                        isOpen={activeDropdown === 'workspace'}
+                                        onToggle={(open) => this.handleDropdownToggle('workspace', open)}
+                                />
+                                <span className={styles.separator} aria-hidden />
+                                <div className={styles.tasks}>{runningApps}</div>
+                                <button type="button" className={styles.graph}
+                                        aria-label="Open Resource Monitor"
+                                        title="Browser timer delay · Open Resource Monitor"
+                                        onClick={() => this.openPanelApp('resource-monitor')}>
+                                        <PerformanceGraph />
+                                </button>
+                                <Status activeDropdown={activeDropdown} onDropdownToggle={this.handleDropdownToggle}
+                                        openSettings={() => this.openPanelApp('settings')} />
+                                <Clock onlyTime showCalendar variant="minimal" isOpen={activeDropdown === 'clock'}
+                                        onToggle={(open) => this.handleDropdownToggle('clock', open)} />
+                                <span className={styles.separator} aria-hidden />
+                                <button type="button" className={styles.lock} title="Lock portfolio session"
+                                        aria-label="Lock portfolio session" onClick={this.lockSession}>
+                                        <TrayIcon name="lock" />
+                                </button>
+                                <PanelPopup
+                                        title="Portfolio session" label="Session actions"
+                                        icon={<TrayIcon name="logout" />}
+                                        isOpen={activeDropdown === 'session'}
+                                        onToggle={(open) => this.handleDropdownToggle('session', open)}
+                                >
+                                        <button type="button" onClick={() => this.openPanelApp('settings')}>Settings</button>
+                                        <button type="button" onClick={this.lockSession}>Lock session</button>
+                                        <button type="button" onClick={() => window.location.reload()}>Restart desktop</button>
+                                        <button type="button" onClick={() => {
+                                                this.setState({ activeDropdown: null });
+                                                this.props.shutDown();
+                                        }}>Exit desktop</button>
+                                        <hr />
+                                        <p>Restart reloads this page. Save your work first. Exit hides the desktop until you resume.</p>
+                                </PanelPopup>
                                 <TaskbarPreviewFlyout
                                         ref={this.previewFlyoutRef}
                                         visible={Boolean(preview)}

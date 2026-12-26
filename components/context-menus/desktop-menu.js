@@ -86,7 +86,7 @@ export default function DesktopMenu(props) {
     return (
         <div id="desktop-menu" ref={menu} role="menu" aria-label="Desktop context menu"
             aria-hidden={!props.active} onKeyDown={handleKey}
-            className={(props.active ? 'block' : 'hidden') + ' absolute z-50 w-60 cursor-default rounded-lg border border-slate-600 bg-slate-950/95 p-1.5 text-left text-sm text-slate-100 shadow-xl backdrop-blur-sm'}>
+            className={(props.active ? 'block' : 'hidden') + ' context-menu-bg absolute w-60 cursor-default'}>
             <Action label="New Folder" onClick={props.addNewFolder} />
             <Action label="Create Shortcut" onClick={props.openShortcutSelector} />
             <Divider />
@@ -105,6 +105,11 @@ export default function DesktopMenu(props) {
                 })}
             </div>
             <Divider />
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(props.showDefaultFolders)}
+                className={itemClass} onClick={props.toggleDefaultFolders}>
+                Show default icons {props.showDefaultFolders && <span aria-hidden="true">{String.fromCharCode(10003)}</span>}
+            </button>
+            <Action label="Desktop tips" onClick={props.showTips} />
             <Action label="Open Clipboard Manager" onClick={() => props.openApp('clipboard-manager')} />
             <Action label="Open Files" onClick={() => props.openApp('files')} />
             <Action label="Open in Terminal" onClick={() => props.openApp('terminal')} />

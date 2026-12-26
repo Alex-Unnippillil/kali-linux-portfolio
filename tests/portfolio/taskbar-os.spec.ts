@@ -53,7 +53,7 @@ test('desktop taskbar controls the real window manager and preserves calculator 
   await expect(preview).toHaveCount(0);
   await expect(calcButton).toBeFocused();
 
-  const buttons = bar.locator('button[data-context="taskbar"]');
+  const buttons = bar.locator('button[data-context="taskbar"]:visible');
   await calcButton.press('Home');
   await expect(buttons.first()).toBeFocused();
   await buttons.first().press('End');
@@ -100,21 +100,22 @@ test('phone taskbar supports minimize, restore, keyboard navigation and rotation
     await display.fill('7*8');
     await display.press('Enter');
     await expect(display).toHaveValue('56');
-    const bar = page.getByRole('navigation', { name: 'Phone taskbar' });
+    const bar = page.getByRole('navigation', { name: 'Desktop taskbar' });
     const calcButton = bar.locator('button[data-app-id="calculator"]');
-    await expect(calcButton).toHaveAccessibleName('Minimize Calculator');
+    await expect(calcButton).toHaveAttribute('title', 'Minimize Calculator');
     const bounds = await calcButton.boundingBox();
-    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    const coarse = await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches);
+    expect(bounds!.height).toBeGreaterThanOrEqual(coarse ? 44 : 34);
     await calcButton.click();
     await expect(calculator).toHaveAttribute('aria-hidden', 'true');
-    await expect(calcButton).toHaveAccessibleName('Restore Calculator');
+    await expect(calcButton).toHaveAttribute('title', 'Restore Calculator');
     await expect(calcButton).toHaveAttribute('data-window-state', 'minimized');
     await calcButton.click();
     await expect(calculator).toHaveAttribute('aria-hidden', 'false');
     await expect(display).toHaveValue('56');
     await openApp(page, 'Sticky Notes', 'sticky_notes');
-    await expect(calcButton).toHaveAccessibleName('Switch to Calculator');
-    const buttons = bar.locator('button:not(:disabled)');
+    await expect(calcButton).toHaveAttribute('title', 'Switch to Calculator');
+    const buttons = bar.locator('button[data-context="taskbar"]:visible');
     await calcButton.press('Home');
     await expect(buttons.first()).toBeFocused();
     await buttons.first().press('End');

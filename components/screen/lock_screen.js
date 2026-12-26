@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import Clock from '../util-components/clock';
 import { useSettings } from '../../hooks/useSettings';
 import KaliWallpaper from '../util-components/kali-wallpaper';
 
 const UNLOCK_KEYS = ['Enter', ' ', 'Spacebar', 'Escape'];
 
-export default function LockScreen(props) {
+export default function LockScreen({ isLocked, bgImgName, unLockScreen }) {
 
     const { bgImageName, useKaliWallpaper } = useSettings();
-    const effectiveBgImageName = bgImageName || props.bgImgName || 'wall-2';
+    const effectiveBgImageName = bgImageName || bgImgName || 'wall-2';
     const useKaliTheme = useKaliWallpaper || effectiveBgImageName === 'kali-gradient';
     const containerRef = useRef(null);
     const unlockButtonRef = useRef(null);
@@ -27,7 +27,7 @@ export default function LockScreen(props) {
             return undefined;
         }
 
-        if (!props.isLocked) {
+        if (!isLocked) {
             return undefined;
         }
 
@@ -38,11 +38,11 @@ export default function LockScreen(props) {
 
         const handleUnlock = () => {
             removeListeners();
-            props.unLockScreen?.();
+            unLockScreen?.();
         };
 
         const handleKeyDown = (event) => {
-            if (!props.isLocked) return;
+            if (!isLocked) return;
 
             if (event.key === 'Tab') {
                 event.preventDefault();
@@ -68,48 +68,37 @@ export default function LockScreen(props) {
         return () => {
             removeListeners();
         };
-    }, [focusLockTarget, props.isLocked, props.unLockScreen]);
+    }, [focusLockTarget, isLocked, unLockScreen]);
 
-    const wallpaperElement = useMemo(() => {
-        const blurClass = props.isLocked ? 'blur-sm' : 'blur-none';
-        const transitionClasses = `absolute top-0 left-0 h-full w-full transform z-20 transition duration-500 motion-reduce:duration-0 motion-reduce:transition-none ${blurClass}`;
-
-        if (useKaliTheme) {
-            return (
-                <KaliWallpaper
-                    className={transitionClasses}
-                />
-            );
-        }
-
-        return (
-            <img
-                src={`/wallpapers/${effectiveBgImageName}.webp`}
-                alt=""
-                className={`${transitionClasses} object-cover`}
-            />
-        );
-    }, [effectiveBgImageName, props.isLocked, useKaliTheme]);
+    // Mount only while locked. A sliding cover can intercept the first desktop
+    // click on resume, and hidden clocks would keep ticking in the background.
+    if (!isLocked) return null;
+    const wallpaperClass = 'absolute inset-0 h-full w-full blur-sm';
 
     return (
         <div
             id="ubuntu-lock-screen"
             ref={containerRef}
-            style={{ zIndex: "100", contentVisibility: 'auto' }}
-            aria-hidden={!props.isLocked}
-            role={props.isLocked ? 'dialog' : undefined}
-            aria-modal={props.isLocked ? true : undefined}
+            style={{ zIndex: 10000 }}
+            onContextMenu={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+                if (event.shiftKey && event.key === 'F10') event.preventDefault();
+            }}
+            role="dialog"
+            aria-label="Portfolio locked"
+            aria-modal="true"
             tabIndex={-1}
-            className={(props.isLocked ? " visible translate-y-0 " : " invisible -translate-y-full ") + " absolute outline-none bg-black bg-opacity-90 transform duration-500 motion-reduce:duration-0 motion-reduce:transition-none select-none top-0 right-0 overflow-hidden m-0 p-0 h-screen w-screen"}>
-            {wallpaperElement}
-            <div className="w-full h-full z-50 overflow-hidden relative flex flex-col justify-center items-center text-white">
+            className="absolute inset-0 bg-black select-none overflow-hidden">
+            {useKaliTheme
+                ? <KaliWallpaper className={wallpaperClass} />
+                : <img src={`/wallpapers/${effectiveBgImageName}.webp`} alt="" className={`${wallpaperClass} object-cover`} />}
+            <div className="w-full h-full z-50 overflow-hidden relative flex flex-col justify-center items-center bg-black/60 text-white">
                 <button
                     type="button"
                     ref={unlockButtonRef}
-                    className="sr-only"
-                    onClick={props.unLockScreen}
+                    className="order-last mt-6 rounded bg-blue-600 px-5 py-2 focus-visible:outline"
                 >
-                    Unlock screen
+                    Resume portfolio
                 </button>
                 <span className="sr-only">Press Enter, Space, or Escape to unlock.</span>
                 <div className=" text-7xl">
@@ -119,7 +108,7 @@ export default function LockScreen(props) {
                     <Clock onlyDay={true} />
                 </div>
                 <div className=" mt-16 text-base">
-                    Click or press Enter, Space, or Escape to unlock
+                    Portfolio paused · Click or press Enter to resume
                 </div>
             </div>
         </div>

@@ -1,12 +1,10 @@
 .windowFrame {
   position: relative;
-  border: 1px solid var(--color-window-border);
-  border-radius: var(--radius-6);
+  pointer-events: auto;
+  border: 1px solid #15171d;
+  border-radius: 5px 5px 2px 2px;
   --window-resize-hit-size: 7px;
-  box-shadow:
-    0 1px 1px rgba(15, 23, 42, 0.32),
-    0 8px 24px rgba(15, 23, 42, 0.28),
-    0 0 0 1px rgba(12, 74, 110, 0.5);
+  box-shadow: 0 5px 16px #060b1838;
   /* The frame clips app content but must never become a scroll container. */
   overflow: clip;
   --window-motion-transform-duration: var(--window-motion-duration-restore);
@@ -22,38 +20,12 @@
 }
 
 .windowFrameActive {
-  border-color: rgba(56, 189, 248, 0.7);
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.42),
-    0 16px 42px rgba(15, 23, 42, 0.45),
-    0 0 0 1px rgba(56, 189, 248, 0.45);
+  box-shadow: 0 10px 30px #060b1866;
 }
 
-.windowFrame::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--color-window-accent);
-  opacity: 0;
-  pointer-events: none;
-  border-top-left-radius: calc(var(--radius-6) - 1px);
-  border-top-right-radius: calc(var(--radius-6) - 1px);
-  transition: opacity var(--motion-fast) ease;
-  z-index: 2;
-}
-
-.windowFrameActive::before {
-  opacity: 1;
-}
-
-.windowFrameInactive {
-  box-shadow:
-    0 1px 1px rgba(15, 23, 42, 0.24),
-    0 10px 28px rgba(15, 23, 42, 0.22),
-    0 0 0 1px rgba(30, 64, 175, 0.28);
+.windowFrameInactive .windowTitlebar {
+  background: #30333d;
+  color: #c4c7d2;
 }
 
 .windowFrame:focus-visible {
@@ -139,21 +111,18 @@
 }
 
 .windowTitlebar {
-  --window-titlebar-gutter: clamp(0.45rem, 1.4vw, 0.75rem);
-  --window-titlebar-gap: clamp(0.25rem, 1vw, 0.5rem);
-  height: clamp(28px, 5.2vw, 34px);
-  min-height: 36px;
-  border-top-left-radius: calc(var(--radius-6) - 1px);
-  border-top-right-radius: calc(var(--radius-6) - 1px);
   position: relative;
-  z-index: 1;
+  z-index: 30;
   display: flex;
   align-items: center;
-  gap: var(--window-titlebar-gap);
-  padding: 0 var(--window-titlebar-gutter);
-  flex-wrap: nowrap;
-  column-gap: 0.35rem;
-  padding: 0.35rem 0.85rem;
+  padding: 0 5px;
+  flex: none;
+  height: 30px;
+  gap: 4px;
+  background: var(--shell-surface);
+  font-family: var(--shell-font);
+  color: #f6f7fb;
+  border-bottom: 1px solid #14171d;
   cursor: grab;
   cursor: -webkit-grab;
   touch-action: none;
@@ -166,6 +135,8 @@
 }
 
 .windowTitleBalancer {
+  display: flex;
+  align-items: center;
   flex: 0 0 auto;
   width: clamp(0px,
       calc((100% - var(--window-controls-width, 96px)) / 2),
@@ -184,8 +155,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  font-size: clamp(0.8rem, 1.6vw, 0.95rem);
-  letter-spacing: 0.02em;
+  font-size: 12px;
+  font-weight: 700;
   margin-inline: auto;
 }
 
@@ -193,8 +164,7 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: clamp(0.25rem, 1vw, 0.45rem);
-  padding: 0 clamp(0.25rem, 1vw, 0.35rem);
+  gap: 2px;
   height: 100%;
   user-select: none;
   flex-shrink: 0;
@@ -204,39 +174,20 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: clamp(24px, 4.6vw, 28px);
-  height: clamp(22px, 4.2vw, 24px);
-  border-radius: clamp(4px, 1.2vw, 6px);
-  border: 1px solid transparent;
-  outline: none;
-  box-shadow: none;
-  background-color: rgba(148, 163, 184, 0.08);
-  color: rgba(226, 232, 240, 0.85);
-  transition:
-    background-color var(--motion-fast) cubic-bezier(0.4, 0, 0.2, 1),
-    color var(--motion-fast) cubic-bezier(0.4, 0, 0.2, 1),
-    border-color var(--motion-fast) cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow var(--motion-fast) cubic-bezier(0.4, 0, 0.2, 1),
-    transform var(--motion-fast) cubic-bezier(0.25, 0.8, 0.25, 1);
-  will-change: transform, background-color, color, border-color, box-shadow;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background-color: transparent;
+  color: #eeeff4;
 }
 
 .windowControlButton:hover {
-  background-color: rgba(148, 163, 184, 0.2);
-  color: rgba(248, 250, 252, 0.95);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.28);
-}
-
-.windowControlButton:active {
-  background-color: rgba(148, 163, 184, 0.24);
+  background: #fff2;
 }
 
 .windowControlButton:active,
 .windowControlButtonPressed {
-  transform: translateY(1px) scale(0.97);
-  background-color: rgba(148, 163, 184, 0.24);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.32);
+  background-color: #0004;
 }
 
 .windowControlButton:focus-visible {
@@ -254,18 +205,16 @@
 }
 
 .windowControlButtonClose {
-  color: rgba(252, 165, 165, 0.85);
+  background: var(--shell-highlight);
+  color: white;
 }
 
-.windowControlButtonClose:hover {
-  background-color: rgba(248, 113, 113, 0.15);
-  border-color: rgba(248, 113, 113, 0.25);
-  color: rgba(254, 226, 226, 0.95);
-}
+.windowControlButtonClose:hover { background: #4097f6; }
+.windowControlButtonClose:active { background: #195cb5; }
 
-.windowControlButtonClose:active {
-  background-color: rgba(248, 113, 113, 0.22);
-  color: rgba(254, 202, 202, 1);
+@media (pointer: coarse) {
+  .windowTitlebar { height: 40px; }
+  .windowControlButton { width: 34px; height: 34px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -302,11 +251,6 @@
 }
 
 @media (max-width: 640px) {
-  .windowTitlebar {
-    --window-titlebar-gutter: clamp(0.35rem, 2.4vw, 0.6rem);
-    --window-titlebar-gap: clamp(0.2rem, 1.6vw, 0.35rem);
-  }
-
   .windowTitleBalancer {
     width: clamp(0px,
         calc((100% - var(--window-controls-width, 88px)) / 2),

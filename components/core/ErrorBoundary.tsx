@@ -3,6 +3,7 @@ import { createLogger } from '../../lib/logger';
 
 interface Props {
   children: ReactNode;
+  /** Keep a failed application inside its window until the user chooses to retry. */
   windowTitle?: string;
 }
 

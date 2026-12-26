@@ -18,10 +18,7 @@ export const getTheme = (): string => {
   try {
     const stored = window.localStorage.getItem(THEME_KEY);
     if (stored) return stored;
-    const prefersDark = window.matchMedia?.(
-      '(prefers-color-scheme: dark)'
-    ).matches;
-    return prefersDark ? 'dark' : 'default';
+    return 'default';
   } catch {
     return 'default';
   }

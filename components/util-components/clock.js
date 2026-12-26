@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import styles from './Clock.module.css'
+import { PopupBackdrop } from '../panel/PanelPopup'
 import { useSettings } from '../../hooks/useSettings'
 
 const MONTHS = [
@@ -34,24 +36,14 @@ const addDays = (date, amount) => {
 
 const addMonths = (date, amount) => {
     const result = new Date(date)
+    result.setDate(1)
     result.setMonth(result.getMonth() + amount)
+    const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0)
+    result.setDate(Math.min(date.getDate(), lastDay.getDate()))
     return result
 }
 
-const addYears = (date, amount) => {
-    const result = new Date(date)
-    result.setFullYear(result.getFullYear() + amount)
-    return result
-}
-
-const getIsoWeekNumber = (date) => {
-    const utcDate = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
-    const day = utcDate.getUTCDay() || 7
-    utcDate.setUTCDate(utcDate.getUTCDate() + 4 - day)
-    const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1))
-    const diff = (utcDate.getTime() - yearStart.getTime()) / (24 * 60 * 60 * 1000)
-    return Math.floor(diff / 7) + 1
-}
+const addYears = (date, amount) => addMonths(date, amount * 12)
 
 const buildCalendar = (viewDate) => {
     const firstOfMonth = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1)
@@ -71,10 +63,7 @@ const buildCalendar = (viewDate) => {
                 inCurrentMonth: date.getMonth() === viewDate.getMonth()
             })
         }
-        weeks.push({
-            weekNumber: getIsoWeekNumber(days[3].date),
-            days
-        })
+        weeks.push(days)
 
         currentWeekStartDate = addDays(currentWeekStartDate, 7)
         if (currentWeekStartDate > lastOfMonth || weeks.length >= 6) {
@@ -150,7 +139,7 @@ const Clock = ({
         if (isControlled) {
             const next = typeof value === 'function' ? value(isOpen) : value
             if (next !== isOpen && onToggle) {
-                onToggle()
+                onToggle(next)
             }
         } else {
             setInternalOpen(value)
@@ -162,7 +151,6 @@ const Clock = ({
     const buttonRef = useRef(null)
     const popoverRef = useRef(null)
     const activeCellRef = useRef(null)
-    const previouslyOpenRef = useRef(false)
     const headingId = useId()
     const popoverId = `${headingId}-popover`
     const [canUsePortal, setCanUsePortal] = useState(false)
@@ -170,25 +158,19 @@ const Clock = ({
     const popoverPositioned = typeof popoverStyles.top === 'number'
 
     useEffect(() => {
-        const update = () => { if (!document.hidden) setCurrentTime(new Date()) }
-        setCurrentTime(new Date())
-        document.addEventListener('visibilitychange', update)
-        let worker
-        let interval
-        if (typeof window !== 'undefined' && typeof Worker === 'function') {
-            worker = new Worker(new URL('../../workers/timer.worker.ts', import.meta.url))
-            worker.onmessage = update
-            worker.postMessage({ action: 'start', interval: showSeconds ? 1000 : 10000 })
-        } else {
-            interval = setInterval(update, showSeconds ? 1000 : 10000)
+        let timer
+        const interval = showSeconds ? 1000 : 60000
+        const update = () => {
+            clearTimeout(timer)
+            if (document.hidden) return
+            setCurrentTime(new Date())
+            timer = setTimeout(update, interval - Date.now() % interval)
         }
+        update()
+        document.addEventListener('visibilitychange', update)
         return () => {
+            clearTimeout(timer)
             document.removeEventListener('visibilitychange', update)
-            if (worker) {
-                worker.postMessage({ action: 'stop' })
-                worker.terminate()
-            }
-            if (interval) clearInterval(interval)
         }
     }, [showSeconds])
 
@@ -204,6 +186,7 @@ const Clock = ({
     useEffect(() => {
         if (!isOpen) return undefined
         const handleClick = (event) => {
+            if (event.target?.hasAttribute?.('data-panel-backdrop')) return
             if (popoverRef.current?.contains(event.target)) return
             if (buttonRef.current?.contains(event.target)) return
             setIsOpen(false)
@@ -216,12 +199,12 @@ const Clock = ({
                 }
             }
         }
-        document.addEventListener('mousedown', handleClick)
-        document.addEventListener('touchstart', handleClick)
+        document.addEventListener('pointerdown', handleClick, true)
+        document.addEventListener('focusin', handleClick)
         document.addEventListener('keydown', handleKeyDown)
         return () => {
-            document.removeEventListener('mousedown', handleClick)
-            document.removeEventListener('touchstart', handleClick)
+            document.removeEventListener('pointerdown', handleClick, true)
+            document.removeEventListener('focusin', handleClick)
             document.removeEventListener('keydown', handleKeyDown)
         }
     }, [isOpen, prefersReducedMotion, setIsOpen])
@@ -234,13 +217,6 @@ const Clock = ({
             activeCellRef.current.focus({ preventScroll: prefersReducedMotion })
         }
     }, [isOpen, popoverPositioned, viewDate, focusedDate, prefersReducedMotion])
-
-    useEffect(() => {
-        if (previouslyOpenRef.current && !isOpen && buttonRef.current) {
-            buttonRef.current.focus({ preventScroll: prefersReducedMotion })
-        }
-        previouslyOpenRef.current = isOpen
-    }, [isOpen, prefersReducedMotion, setIsOpen])
 
     useEffect(() => {
         if (typeof window === 'undefined') return undefined
@@ -256,7 +232,7 @@ const Clock = ({
         if (typeof window === 'undefined') {
             return undefined
         }
-        const margin = 12
+        const margin = 3
 
         const updatePosition = () => {
             const button = buttonRef.current
@@ -267,9 +243,8 @@ const Clock = ({
             const popoverRect = popover.getBoundingClientRect()
 
             const viewportWidth = window.innerWidth
-            const viewportHeight = window.innerHeight
 
-            let top = buttonRect.bottom + margin
+            const top = buttonRect.bottom + 1
             let left = buttonRect.right - popoverRect.width
 
             const horizontalMargin = margin
@@ -280,20 +255,11 @@ const Clock = ({
                 left = Math.max(horizontalMargin, viewportWidth - horizontalMargin - popoverRect.width)
             }
 
-            if (top + popoverRect.height > viewportHeight - margin) {
-                const aboveTop = buttonRect.top - margin - popoverRect.height
-                if (aboveTop >= margin) {
-                    top = aboveTop
-                } else {
-                    top = Math.max(margin, viewportHeight - margin - popoverRect.height)
-                }
-            }
-
             setPopoverStyles({
                 position: 'fixed',
                 top,
                 left,
-                zIndex: 60
+                zIndex: 261
             })
         }
 
@@ -346,7 +312,7 @@ const Clock = ({
     const timeFormatter = useMemo(
         () =>
             new Intl.DateTimeFormat(undefined, {
-                hour: '2-digit',
+                hour: showSeconds ? '2-digit' : 'numeric',
                 minute: '2-digit',
                 second: showSeconds ? '2-digit' : undefined,
                 hour12
@@ -360,10 +326,12 @@ const Clock = ({
 
     const handleClose = useCallback(() => {
         setIsOpen(false)
+        buttonRef.current?.focus({ preventScroll: true })
     }, [setIsOpen])
 
     const handleMonthChange = useCallback((offset) => {
         setViewDate((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1))
+        setFocusedDate((current) => addMonths(current, offset))
     }, [])
 
     const handleToday = useCallback(() => {
@@ -422,9 +390,7 @@ const Clock = ({
         }
     }, [prefersReducedMotion, viewDate, setIsOpen])
 
-    const handleDayClick = useCallback(() => {
-        setIsOpen(false)
-    }, [setIsOpen])
+    const handleDayClick = handleClose
 
     const displayTime = useMemo(
         () =>
@@ -458,12 +424,12 @@ const Clock = ({
             role="dialog"
             aria-modal="false"
             aria-label="Calendar"
-            className="fixed z-50 w-[24rem] max-w-[95vw] origin-top-right overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-slate-900/95 via-slate-950/90 to-slate-950/95 p-4 text-sm text-white shadow-2xl ring-1 ring-cyan-300/20 backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200"
+            className={styles.calendar}
             style={popoverStyle}
         >
-            <div className="mb-4 flex items-center justify-between rounded-2xl border border-white/5 bg-white/5 px-3 py-2 shadow-inner">
+            <div className="mb-2 flex items-center justify-between px-1">
                 <div className="flex flex-col">
-                    <span className="text-[0.65rem] uppercase tracking-[0.22em] text-cyan-200/70">{friendlyDateLabel}</span>
+                    <span className="text-xs text-white/80">{friendlyDateLabel}</span>
                     <span id={headingId} aria-live="polite" className="text-base font-semibold tracking-tight text-white">{headingLabel}</span>
                     <span className="text-xs font-medium tracking-tight text-white/60">{friendlyTimeLabel}</span>
                 </div>
@@ -471,7 +437,7 @@ const Clock = ({
                     <button
                         type="button"
                         onClick={() => handleMonthChange(-1)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-slate-900/60 text-lg text-white/80 transition-colors hover:border-white/30 hover:bg-slate-800 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-white/10 text-lg text-white/80 transition-colors hover:border-white/30 hover:bg-slate-800 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                         aria-label="Previous month"
                     >
                         ‹
@@ -479,7 +445,7 @@ const Clock = ({
                     <button
                         type="button"
                         onClick={() => handleMonthChange(1)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-slate-900/60 text-lg text-white/80 transition-colors hover:border-white/30 hover:bg-slate-800 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-white/10 text-lg text-white/80 transition-colors hover:border-white/30 hover:bg-slate-800 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                         aria-label="Next month"
                     >
                         ›
@@ -493,11 +459,8 @@ const Clock = ({
             >
                 <thead>
                     <tr role="row">
-                        <th scope="col" className="w-12 pb-2 text-[0.6rem] font-semibold uppercase tracking-[0.35em] text-white/30" aria-label="Week">
-                            Wk
-                        </th>
                         {DAYS.map((day) => (
-                            <th key={day} scope="col" className="pb-2 text-[0.6rem] font-semibold uppercase tracking-[0.35em] text-white/60">
+                            <th key={day} scope="col" className="pb-2 text-xs font-medium text-white/80">
                                 {day}
                             </th>
                         ))}
@@ -505,11 +468,8 @@ const Clock = ({
                 </thead>
                 <tbody>
                     {weeks.map((week) => (
-                        <tr key={`week-${week.days[0].date.toISOString()}`} role="row">
-                            <th scope="row" className="py-1 text-[0.65rem] font-semibold text-white/35" aria-label={`Week ${week.weekNumber}`}>
-                                {week.weekNumber}
-                            </th>
-                            {week.days.map(({ date, inCurrentMonth }) => {
+                        <tr key={`week-${week[0].date.toISOString()}`} role="row">
+                            {week.map(({ date, inCurrentMonth }) => {
                                 const isToday = currentTime && isSameDay(date, currentTime)
                                 const isFocused = isSameDay(date, focusedDate)
                                 return (
@@ -517,18 +477,18 @@ const Clock = ({
                                         key={date.toISOString()}
                                         role="gridcell"
                                         aria-selected={isFocused}
-                                        className="p-1"
+                                        className="p-0"
                                     >
                                         <button
                                             type="button"
                                             aria-label={friendlyDateFormatter.format(date)}
                                             onClick={handleDayClick}
                                             onKeyDown={(event) => handleDayKeyDown(event, date)}
-                                            className={`flex h-9 w-9 items-center justify-center rounded-2xl text-sm font-medium transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 ${inCurrentMonth ? 'text-white' : 'text-white/35'
+                                            className={`flex h-8 w-full items-center justify-center rounded-sm text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 ${inCurrentMonth ? 'text-white' : 'text-white/65'
                                                 } ${isToday
-                                                    ? 'bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-600 text-slate-950 shadow-lg ring-1 ring-white/60'
+                                                    ? 'bg-blue-600 text-white'
                                                     : isFocused
-                                                        ? 'bg-white/20 text-white shadow-inner'
+                                                        ? 'bg-white/20 text-white'
                                                         : 'hover:bg-white/10'
                                                 }`}
                                             tabIndex={isFocused ? 0 : -1}
@@ -543,18 +503,18 @@ const Clock = ({
                     ))}
                 </tbody>
             </table>
-            <div className="mt-4 flex items-center justify-between">
+            <div className="mt-2 flex items-center justify-between">
                 <button
                     type="button"
                     onClick={handleToday}
-                    className="rounded-full bg-gradient-to-r from-cyan-400 via-sky-500 to-blue-600 px-4 py-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.3em] text-slate-950 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    className="rounded-sm bg-blue-600 px-3 py-1 hover:bg-blue-500"
                 >
                     Today
                 </button>
                 <button
                     type="button"
                     onClick={handleClose}
-                    className="rounded-full border border-white/20 px-3 py-1.5 text-[0.65rem] font-medium uppercase tracking-[0.3em] text-white/70 transition hover:border-white/40 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                    className="rounded-sm border border-white/20 px-3 py-1 hover:bg-white/10"
                 >
                     Close
                 </button>
@@ -575,21 +535,22 @@ const Clock = ({
     const isMinimal = variant === 'minimal'
 
     const buttonClassName = isMinimal
-        ? 'group flex items-center gap-1 rounded px-0 py-0 text-right text-sm font-semibold text-white/80 transition-colors duration-150 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 focus-visible:ring-offset-0'
+        ? styles.trigger
         : 'group flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-left text-sm font-medium text-white shadow-sm transition-colors duration-200 hover:border-white/20 hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900'
 
     const textClassName = isMinimal
-        ? 'font-mono text-sm md:text-base tracking-tight'
+        ? 'whitespace-nowrap'
         : 'truncate text-xs md:text-sm tracking-tight'
 
     return (
-        <div className={`relative inline-flex items-center ${isMinimal ? 'justify-end' : ''}`} suppressHydrationWarning>
+        <div className={`relative inline-flex items-center ${isMinimal ? 'h-full shrink-0 justify-end' : ''}`} suppressHydrationWarning>
             <button
                 type="button"
                 ref={buttonRef}
                 onClick={handleToggle}
                 className={buttonClassName}
                 aria-haspopup="dialog"
+                title={friendlyDateLabel}
                 aria-expanded={isOpen}
                 aria-controls={popoverId}
             >
@@ -605,6 +566,7 @@ const Clock = ({
                     </span>
                 ) : null}
             </button>
+            {isOpen && <PopupBackdrop close={handleClose} />}
             {isOpen
                 ? canUsePortal && typeof document !== 'undefined'
                     ? createPortal(popoverNode, document.body)

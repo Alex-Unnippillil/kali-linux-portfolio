@@ -256,6 +256,7 @@ try {
 
 module.exports = withBundleAnalyzer(
   withPWA({
+    devIndicators: false,
     ...(isStaticExport && { output: 'export' }),
     env: {
       NEXT_PUBLIC_REPORT_API: !isStaticExport && process.env.FEATURE_TOOL_APIS === 'enabled' ? 'true' : 'false',

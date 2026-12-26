@@ -49,8 +49,8 @@ describe('launcher delayed autofocus preserves editing', () => {
   it('keeps a newly focused launcher action selected through all autofocus retries', () => {
     render(<WhiskerMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Applications menu' }));
-    const action = screen.getByRole('button', { name: 'Open Terminal', exact: true });
-    action.focus();
+    const action = screen.getByRole('button', { name: 'Terminal', exact: true });
+    act(() => action.focus());
     act(() => { jest.advanceTimersByTime(200); });
     expect(action).toHaveFocus();
   });

@@ -25,7 +25,7 @@ const QuickSettings = ({ open, id = 'quick-settings-panel' }: Props) => {
 
   const [brightness, setBrightness] = usePersistentState(
     'qs-brightness',
-    75,
+    100,
     (value): value is number =>
       typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100,
   );

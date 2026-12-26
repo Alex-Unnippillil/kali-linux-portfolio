@@ -12,7 +12,7 @@ const BackgroundImage =
 import apps, { games, displayDesktopFolder } from '../../apps.config';
 import { DEFAULT_DESKTOP_FOLDERS } from '../../data/desktopFolders';
 import Window from '../desktop/Window';
-import MobileTaskbar from '../desktop/MobileTaskbar';
+import DesktopGuide from '../desktop/DesktopGuide';
 import UbuntuApp from '../base/ubuntu_app';
 import SystemOverlayWindow from '../base/SystemOverlayWindow';
 import AllApplications from '../screen/all-applications'
@@ -23,7 +23,6 @@ import DesktopMenu from '../context-menus/desktop-menu';
 import DefaultMenu from '../context-menus/default';
 import AppMenu from '../context-menus/app-menu';
 import TaskbarMenu from '../context-menus/taskbar-menu';
-import { MinimizedWindowShelf, ClosedWindowShelf } from '../desktop/WindowStateShelf';
 import { logEvent, logPageView } from '../../utils/analytics';
 import { buildWindowPreviewFallbackDataUrl, createWindowPreviewFilter } from '../../utils/windowPreview';
 import { readWindowTrash, rememberClosedWindow } from '../../utils/windowTrash';
@@ -55,6 +54,9 @@ function FolderDialog({ children }) {
 const FOLDER_CONTENTS_STORAGE_KEY = 'desktop_folder_contents';
 const WINDOW_SIZE_STORAGE_KEY = 'desktop_window_sizes';
 const PINNED_APPS_STORAGE_KEY = 'pinnedApps';
+const DEFAULT_PINS = ['files', 'notepad', 'firefox', 'terminal'];
+const SHOW_FOLDERS_KEY = 'desktop:show-default-folders';
+
 
 let toPngImporter = null;
 const resolveToPng = async () => {
@@ -326,10 +328,9 @@ export class Desktop extends Component {
 
         this.taskbarOrderKeyBase = 'taskbar-order';
         this.pinnedStorageKey = PINNED_APPS_STORAGE_KEY;
-        this.hasStoredPinnedAppIds = false;
         // Initialize with defaults to avoid hydration mismatch
         const initialPinnedAppIds = this.normalizePinnedAppIds(
-            apps.filter((app) => app.favourite).map((app) => app.id),
+            DEFAULT_PINS,
         );
         this.applyPinnedFlags(initialPinnedAppIds);
 
@@ -367,6 +368,7 @@ export class Desktop extends Component {
             initialAppClosed[app.id] = true;
             initialAppMinimized[app.id] = false;
         });
+        this.shortcutIds = new Set();
 
         const initialWindowSizes = {};
         const storedFolderContents = {};
@@ -409,8 +411,7 @@ export class Desktop extends Component {
             iconSizeBucket: initialIconSizeBucket,
             iconSizePreset: initialIconSizePreset,
             overlayWindows: createOverlayStateMap(),
-            minimizedShelfOpen: false,
-            closedShelfOpen: false,
+            showDefaultFolders: false,
             appBadges: {},
             taskbarOrder: [],
             mounted: false,
@@ -468,9 +469,7 @@ export class Desktop extends Component {
         this.windowSwitcherRequestId = 0;
         this.refreshAppRegistry();
 
-        if (!this.hasStoredPinnedAppIds) {
-            this.persistPinnedAppIds(initialPinnedAppIds);
-        }
+
 
         this.openSettingsTarget = null;
         this.openSettingsClickHandler = null;
@@ -480,7 +479,6 @@ export class Desktop extends Component {
 
         this.previousFocusElement = null;
 
-        this.recentlyClosedOverlays = new Set();
         this.allAppsTriggerKey = null;
         this.allAppsCloseTimeout = null;
         this.allAppsEnterRaf = null;
@@ -586,7 +584,7 @@ export class Desktop extends Component {
 
     loadPinnedAppIds = () => {
         const defaultPinned = this.normalizePinnedAppIds(
-            apps.filter((app) => app.favourite).map((app) => app.id),
+            DEFAULT_PINS,
         );
 
         if (!safeLocalStorage) {
@@ -601,7 +599,6 @@ export class Desktop extends Component {
         }
 
         if (!storedValue) {
-            this.hasStoredPinnedAppIds = false;
             return defaultPinned;
         }
 
@@ -609,14 +606,12 @@ export class Desktop extends Component {
             const parsed = JSON.parse(storedValue);
             if (Array.isArray(parsed)) {
                 const normalized = this.normalizePinnedAppIds(parsed);
-                this.hasStoredPinnedAppIds = true;
                 return normalized;
             }
         } catch (e) {
             // ignore malformed entries and fall back to defaults
         }
 
-        this.hasStoredPinnedAppIds = false;
         return defaultPinned;
     };
 
@@ -624,7 +619,6 @@ export class Desktop extends Component {
         if (!safeLocalStorage) return;
         try {
             safeLocalStorage.setItem(this.pinnedStorageKey, JSON.stringify(Array.isArray(ids) ? ids : []));
-            this.hasStoredPinnedAppIds = true;
         } catch (e) {
             // ignore persistence errors
         }
@@ -1431,7 +1425,7 @@ export class Desktop extends Component {
     moveAppToWorkspace = (appId, targetWorkspace) => {
         if (!appId || typeof targetWorkspace !== 'number') return;
         if (targetWorkspace === this.state.activeWorkspace) return;
-        if (targetWorkspace < 0 || targetWorkspace >= this.state.workspaces.length) return;
+        if (!Number.isInteger(targetWorkspace) || targetWorkspace < 0 || targetWorkspace >= this.state.workspaces.length) return;
         if (this.isOverlayId(appId)) return;
         if (!this.validAppIds.has(appId)) return;
         if (this.state.closed_windows?.[appId] !== false) return;
@@ -2453,7 +2447,6 @@ export class Desktop extends Component {
     openOverlay = (id, overrides = {}, callback) => {
         const resolvedId = this.resolveOverlayId(id);
         if (!resolvedId) return;
-        this.recentlyClosedOverlays.delete(resolvedId);
         this.promoteWindowInStack(resolvedId);
 
         const applyOverrides = (current = {}) => {
@@ -2584,7 +2577,6 @@ export class Desktop extends Component {
     closeOverlay = (id, overrides = {}, callback) => {
         const resolvedId = this.resolveOverlayId(id);
         if (!resolvedId) return;
-        this.recentlyClosedOverlays.add(resolvedId);
 
         const stack = this.getActiveStack();
         const index = stack.indexOf(resolvedId);
@@ -2644,75 +2636,6 @@ export class Desktop extends Component {
             }
         }
         return this.appMap.get(id);
-    };
-
-    buildWindowShelfEntry = (id) => {
-        const app = this.getAppById(id);
-        if (!app) return null;
-        const title = app.title || app.name || id;
-        const icon = typeof app.icon === 'string' ? app.icon : undefined;
-        return { id, title, icon };
-    };
-
-    getMinimizedWindowEntries = () => {
-        const closed = this.state.closed_windows || {};
-        const minimized = this.state.minimized_windows || {};
-        const entries = [];
-        Object.keys(minimized).forEach((id) => {
-            if (!minimized[id]) return;
-            if (!this.validAppIds.has(id)) return;
-            if (this.isOverlayId(id)) {
-                const overlayState = this.state.overlayWindows?.[id];
-                if (!overlayState || overlayState.open === false) {
-                    return;
-                }
-            } else if (closed[id]) {
-                return;
-            }
-            const entry = this.buildWindowShelfEntry(id);
-            if (entry) {
-                entries.push(entry);
-            }
-        });
-        return entries;
-    };
-
-    getClosedWindowOrderMap = () => {
-        const order = new Map();
-        if (!safeLocalStorage) return order;
-        try {
-            const raw = safeLocalStorage.getItem('window-trash');
-            if (!raw) return order;
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return order;
-            parsed.forEach((item) => {
-                if (item && typeof item.id === 'string') {
-                    const closedAt = Number(item.closedAt);
-                    order.set(item.id, Number.isFinite(closedAt) ? closedAt : 0);
-                }
-            });
-        } catch (e) {
-            return order;
-        }
-        return order;
-    };
-
-    getClosedWindowEntries = () => {
-        const closed = this.state.closed_windows || {};
-        const order = this.getClosedWindowOrderMap();
-        const entries = [];
-        Object.keys(closed).forEach((id) => {
-            if (!closed[id]) return;
-            if (!this.validAppIds.has(id)) return;
-            if (this.isOverlayId(id) && !this.recentlyClosedOverlays.has(id)) return;
-            const entry = this.buildWindowShelfEntry(id);
-            if (entry) {
-                const closedAt = order.has(id) ? order.get(id) : 0;
-                entries.push({ ...entry, closedAt });
-            }
-        });
-        entries.sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
-        return entries.map(({ id, title, icon }) => ({ id, title, icon }));
     };
 
     getDesktopAppIndex = (id) => {
@@ -3627,9 +3550,9 @@ export class Desktop extends Component {
         });
     };
 
-    switchWorkspace = (workspaceId) => {
+    switchWorkspace = (workspaceId, onReady) => {
         if (workspaceId === this.state.activeWorkspace) return;
-        if (workspaceId < 0 || workspaceId >= this.state.workspaces.length) return;
+        if (!Number.isInteger(workspaceId) || workspaceId < 0 || workspaceId >= this.state.workspaces.length) return;
         const snapshot = this.workspaceSnapshots[workspaceId] || this.createEmptyWorkspaceState();
         const nextTheme = this.getWorkspaceTheme(workspaceId);
         this.closeOverlay('windowSwitcher');
@@ -3639,11 +3562,13 @@ export class Desktop extends Component {
             closed_windows: { ...snapshot.closed_windows },
             minimized_windows: { ...snapshot.minimized_windows },
             window_positions: { ...snapshot.window_positions },
+            window_sizes: { ...snapshot.window_sizes },
             switcherWindows: [],
             currentTheme: nextTheme,
         }, () => {
             this.broadcastWorkspaceState();
             this.giveFocusToLastApp();
+            onReady?.();
             if (this.isOverlayOpen(SWITCHER_OVERLAY_ID)) {
                 this.closeOverlay(SWITCHER_OVERLAY_ID);
             }
@@ -3772,6 +3697,7 @@ export class Desktop extends Component {
 
         this.setState({
             pinnedAppIds,
+            showDefaultFolders: safeLocalStorage?.getItem(SHOW_FOLDERS_KEY) === 'true',
             window_sizes,
             folder_contents,
             taskbarOrder,
@@ -4208,15 +4134,22 @@ export class Desktop extends Component {
     handleGlobalShortcut = (e) => {
         if (e.defaultPrevented) return;
 
-        // Command is an editing modifier, not a launcher key, while typing.
-        // Opening the launcher on Meta keydown steals focus before Cmd+Z/F/etc.
-        // reaches the editor. Explicit Ctrl+Escape and Alt+Tab still belong to
-        // the desktop; Super outside editable controls retains its OS behavior.
+        // Leave text editing and the launcher’s own shortcuts to their controls.
         const target = e.target;
         const editing = target instanceof Element && Boolean(
             target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="textbox"]'),
         );
-        if (editing && ((e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v') || e.key === 'Meta' || e.metaKey)) return;
+        if ((editing && !(e.altKey && e.key === 'Tab')) || target?.closest?.('[inert]') || this.desktopRef.current?.closest('[inert]')) return;
+        if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 't') {
+            e.preventDefault();
+            this.openApp('terminal');
+            return;
+        }
+        if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'n' && !this.hasVisibleWindows()) {
+            e.preventDefault();
+            this.addNewFolder();
+            return;
+        }
 
         if (e.altKey && e.key === 'Tab') {
             e.preventDefault();
@@ -4252,20 +4185,6 @@ export class Desktop extends Component {
         else if (this.isCommandPaletteShortcut(e)) {
             e.preventDefault();
             this.toggleCommandPalette();
-        }
-        else if (e.key === 'Meta' && !e.repeat && !this.commandPaletteUsesMeta) {
-            if (typeof e.preventDefault === 'function') {
-                e.preventDefault();
-            }
-            this.openAllAppsOverlay('Meta');
-        }
-        else if (e.ctrlKey && e.key === 'Escape' && !e.repeat) {
-            e.preventDefault();
-            if (this.isOverlayOpen(LAUNCHER_OVERLAY_ID)) {
-                this.closeAllAppsOverlay();
-            } else {
-                this.openAllAppsOverlay('Ctrl+Escape');
-            }
         }
     }
 
@@ -4468,7 +4387,7 @@ export class Desktop extends Component {
             const focusedId = this.getFocusedWindowId();
             if (!focusedId) return;
             const container = document.getElementById(focusedId);
-            if (!container) return;
+            if (!container || !container.contains(event.target)) return;
 
             const focusableSelectors = [
                 'a[href]',
@@ -4735,6 +4654,7 @@ export class Desktop extends Component {
     }
 
     checkContextMenu = (e) => {
+        if (e.defaultPrevented || e.target.closest('input, textarea, [contenteditable="true"], .windowMainScreen')) return;
         e.preventDefault();
         this.hideAllContextMenu();
         const target = e.target.closest('[data-context]');
@@ -4772,7 +4692,7 @@ export class Desktop extends Component {
     }
 
     handleContextKey = (e) => {
-        if (!(e.shiftKey && e.key === 'F10')) return;
+        if (e.defaultPrevented || !(e.shiftKey && e.key === 'F10')) return;
         e.preventDefault();
         this.hideAllContextMenu();
         const target = e.target.closest('[data-context]');
@@ -4826,6 +4746,7 @@ export class Desktop extends Component {
     }
 
     hideAllContextMenu = () => {
+        if (!this.state.context_app && !Object.values(this.state.context_menus).some(Boolean)) return;
         const menus = { ...this.state.context_menus };
         Object.keys(menus).forEach(key => {
             menus[key] = false;
@@ -4886,7 +4807,7 @@ export class Desktop extends Component {
             minimized_windows[app.id] = typeof fallbackMinimized === 'boolean' ? fallbackMinimized : false;
             disabled_apps[app.id] = app.disabled;
             favourite_apps[app.id] = pinnedSet.has(app.id);
-            if (app.desktop_shortcut && !hiddenIconIds.has(app.id)) desktop_apps.push(app.id);
+            if (this.isDesktopShortcut(app, hiddenIconIds)) desktop_apps.push(app.id);
         });
 
         const workspaceState = {
@@ -4944,7 +4865,7 @@ export class Desktop extends Component {
             disabled_apps[app.id] = app.disabled;
             closed_windows[app.id] = typeof fallbackClosed === 'boolean' ? fallbackClosed : true;
             favourite_apps[app.id] = pinnedSet.has(app.id);
-            if (app.desktop_shortcut && !hiddenIconIds.has(app.id)) desktop_apps.push(app.id);
+            if (this.isDesktopShortcut(app, hiddenIconIds)) desktop_apps.push(app.id);
         });
 
         const workspaceState = {
@@ -4984,10 +4905,8 @@ export class Desktop extends Component {
         } = this.state;
         if (!desktopApps || desktopApps.length === 0) return null;
 
-        const hasOpenWindows = this.hasVisibleWindows();
-        const blockIcons = hasOpenWindows && !draggingIconId;
         const iconBaseZIndex = 15;
-        const containerZIndex = blockIcons ? 5 : 15;
+        const containerZIndex = draggingIconId ? 15 : 5;
         const selectionSet = this.state.selectedIcons instanceof Set ? this.state.selectedIcons : new Set();
         const hoveredIconId = this.state.hoveredIconId;
         const marqueeSelection = this.state.marqueeSelection;
@@ -5057,7 +4976,6 @@ export class Desktop extends Component {
             <div
                 className="absolute inset-0"
                 data-context="desktop-area"
-                aria-hidden={blockIcons ? 'true' : 'false'}
                 style={{
                     pointerEvents: 'auto',
                     zIndex: containerZIndex,
@@ -5083,6 +5001,11 @@ export class Desktop extends Component {
         );
     }
 
+    // Catalog entries are single-instance. Keep the same keyed window mounted
+    // while off-workspace so editors, games and embedded views retain their state.
+    findWindowWorkspace = (id) => this.workspaceSnapshots.findIndex((snapshot, index) =>
+        index !== this.state.activeWorkspace && snapshot.closed_windows?.[id] === false);
+
     renderWindows = () => {
         const { closed_windows = {}, minimized_windows = {}, focused_windows = {} } = this.state;
         const safeTopOffset = measureWindowTopOffset();
@@ -5104,6 +5027,15 @@ export class Desktop extends Component {
             }
         });
 
+        this.workspaceStacks.forEach((ids, workspace) => {
+            if (workspace === this.state.activeWorkspace) return;
+            for (const id of ids) {
+                if (!seen.has(id) && this.workspaceSnapshots[workspace].closed_windows[id] === false) {
+                    orderedIds.push(id);
+                    seen.add(id);
+                }
+            }
+        });
         if (!orderedIds.length) return null;
 
         const appMap = new Map(apps.map((app) => [app.id, app]));
@@ -5112,8 +5044,10 @@ export class Desktop extends Component {
         return orderedIds.map((id, index) => {
             const app = appMap.get(id);
             if (!app) return null;
-            const pos = this.state.window_positions[id];
-            const persistedSizes = this.state.window_sizes?.[id] || this.loadWindowSizes()?.[id];
+            const inactive = closed_windows[id] !== false;
+            const owner = inactive ? this.workspaceSnapshots[this.findWindowWorkspace(id)] : this.state;
+            const pos = owner.window_positions[id];
+            const persistedSizes = owner.window_sizes?.[id];
             const size = persistedSizes;
             const defaultWidth = size && typeof size.width === 'number' ? size.width : app.defaultWidth;
             const defaultHeight = size && typeof size.height === 'number' ? size.height : app.defaultHeight;
@@ -5121,13 +5055,15 @@ export class Desktop extends Component {
                 title: app.title,
                 id: app.id,
                 screen: app.screen,
+                icon: app.icon,
+                inactive,
                 addFolder: this.addToDesktop,
                 closed: this.closeApp,
                 openApp: this.openApp,
                 focus: this.focus,
-                isFocused: focused_windows[id],
+                isFocused: !inactive && focused_windows[id],
                 hasMinimised: this.hasMinimised,
-                minimized: minimized_windows[id],
+                minimized: owner.minimized_windows[id],
                 resizable: app.resizable,
                 allowMaximize: app.allowMaximize,
                 defaultWidth,
@@ -5136,8 +5072,8 @@ export class Desktop extends Component {
                 responsiveHeight: app.responsiveHeight,
                 initialX: pos ? pos.x : undefined,
                 initialY: pos ? clampWindowTopPosition(pos.y, safeTopOffset) : safeTopOffset,
-                onPositionChange: this.updateWindowPosition,
-                onSizeChange: this.updateWindowSize,
+                onPositionChange: inactive ? undefined : this.updateWindowPosition,
+                onSizeChange: inactive ? undefined : this.updateWindowSize,
                 snapEnabled: this.props.snapEnabled,
                 snapGrid,
                 zIndex: 100 + index,
@@ -5380,53 +5316,6 @@ export class Desktop extends Component {
         }
     }
 
-    toggleMinimizedShelf = () => {
-        this.setState((prev) => ({ minimizedShelfOpen: !prev.minimizedShelfOpen }));
-    };
-
-    toggleClosedShelf = () => {
-        this.setState((prev) => ({ closedShelfOpen: !prev.closedShelfOpen }));
-    };
-
-    handleMinimizedWindowActivate = (id) => {
-        if (!id) return;
-        if (this.isOverlayId(id)) {
-            this.openOverlay(id, { transitionState: 'entered' });
-        } else {
-            this.openApp(id);
-        }
-        this.setState({ minimizedShelfOpen: false });
-    };
-
-    handleClosedWindowActivate = (id) => {
-        if (!id) return;
-        if (this.isOverlayId(id)) {
-            this.openOverlay(id, { transitionState: 'entered' });
-        } else {
-            this.openApp(id);
-        }
-        this.setState({ closedShelfOpen: false });
-    };
-
-    dismissClosedWindowEntry = (id) => {
-        if (!id) return;
-        this.setState((prev) => {
-            const current = prev.closed_windows || {};
-            if (!Object.prototype.hasOwnProperty.call(current, id)) {
-                return null;
-            }
-            const closed_windows = { ...current };
-            delete closed_windows[id];
-            this.commitWorkspacePartial({ closed_windows }, prev.activeWorkspace);
-            return { closed_windows };
-        }, () => {
-            if (this.isOverlayId(id)) {
-                this.recentlyClosedOverlays.delete(id);
-            }
-            this.saveSession();
-        });
-    };
-
     checkAllMinimised = () => {
         const { closed_windows, minimized_windows } = this.state;
         return Object.keys(closed_windows).every((key) => closed_windows[key] || minimized_windows[key]);
@@ -5452,6 +5341,11 @@ export class Desktop extends Component {
         }
         if (this.isOverlayId(objId)) {
             this.openOverlay(objId);
+            return;
+        }
+        const otherWorkspace = this.findWindowWorkspace(objId);
+        if (otherWorkspace !== -1) {
+            this.switchWorkspace(otherWorkspace, () => this.openApp(objId, params));
             return;
         }
         const baseContext = params && typeof params === 'object'
@@ -5484,27 +5378,13 @@ export class Desktop extends Component {
 
         // if app is already open, focus it instead of spawning a new window
         if (this.state.closed_windows[objId] === false) {
-            const reopen = () => {
+            this.setWorkspaceState((prev) => ({
+                minimized_windows: { ...prev.minimized_windows, [objId]: false },
+                ...(context ? { window_context: contextState } : {}),
+            }), () => {
                 this.focus(objId);
-                if (!this.state.minimized_windows[objId]) {
-                    this.saveSession();
-                    return;
-                }
-                // Numeric and slash-containing registry IDs are valid HTML IDs
-                // but cannot be interpolated into an unescaped CSS selector.
-                const frame = document.getElementById(objId);
-                if (frame) {
-                    const { style } = frame;
-                    style.transform = `translate(${style.getPropertyValue("--window-transform-x")},${style.getPropertyValue("--window-transform-y")}) scale(1)`;
-                }
-                const minimized_windows = { ...this.state.minimized_windows, [objId]: false };
-                this.setWorkspaceState({ minimized_windows }, this.saveSession);
-            };
-            if (context) {
-                this.setState({ window_context: contextState }, reopen);
-            } else {
-                reopen();
-            }
+                this.saveSession();
+            });
             return;
         } else {
             let frequentApps = [];
@@ -5537,33 +5417,40 @@ export class Desktop extends Component {
 
             this.closeAllAppsOverlay();
 
-            const reopenWindow = () => {
-                const closed_windows = { ...this.state.closed_windows, [objId]: false }; // openes app's window
-                const favourite_apps = { ...this.state.favourite_apps, [objId]: true }; // adds opened app to sideBar
-                const minimized_windows = { ...this.state.minimized_windows, [objId]: false };
-                this.setWorkspaceState({ closed_windows, minimized_windows }, () => {
-                    const nextState = { closed_windows, favourite_apps, minimized_windows };
-                    if (context) {
-                        nextState.window_context = { ...this.state.window_context, [objId]: context };
-                    }
-                    this.setState(nextState, () => {
-                        this.focus(objId);
-                        this.saveSession();
-                    });
-                });
-            };
-
-            if (process.env.NODE_ENV === 'test') {
-                reopenWindow();
-            } else {
-                setTimeout(reopenWindow, 200);
-            }
+            this.setWorkspaceState((prev) => ({
+                closed_windows: { ...prev.closed_windows, [objId]: false },
+                favourite_apps: { ...prev.favourite_apps, [objId]: true },
+                minimized_windows: { ...prev.minimized_windows, [objId]: false },
+                ...(context ? { window_context: { ...prev.window_context, [objId]: context } } : {}),
+            }), () => {
+                this.focus(objId);
+                this.saveSession();
+            });
         }
     }
 
     closeApp = async (objId) => {
         if (this.isOverlayId(objId)) {
             this.closeOverlay(objId);
+            return;
+        }
+
+        // A close request can target a window on another desktop.
+        const owner = this.findWindowWorkspace(objId);
+        if (owner !== -1) {
+            const snapshot = this.workspaceSnapshots[owner];
+            this.workspaceStacks[owner] = this.workspaceStacks[owner].filter(id => id !== objId);
+            this.commitWorkspacePartial({
+                closed_windows: { ...snapshot.closed_windows, [objId]: true },
+                minimized_windows: { ...snapshot.minimized_windows, [objId]: false },
+                focused_windows: { ...snapshot.focused_windows, [objId]: false },
+            }, owner);
+            this.setState(({ window_context }) => {
+                const next = { ...window_context };
+                delete next[objId];
+                return { window_context: next };
+            }, this.broadcastWorkspaceState);
+            this.clearAppBadge(objId, { force: true });
             return;
         }
 
@@ -5751,7 +5638,7 @@ export class Desktop extends Component {
     addShortcutToDesktop = (app_id) => {
         const appIndex = apps.findIndex(app => app.id === app_id);
         if (appIndex === -1) return;
-        apps[appIndex].desktop_shortcut = true;
+        this.shortcutIds.add(app_id);
         let shortcuts = [];
         try { shortcuts = JSON.parse(safeLocalStorage?.getItem('app_shortcuts') || '[]'); } catch (e) { shortcuts = []; }
         if (!shortcuts.includes(app_id)) {
@@ -5762,6 +5649,22 @@ export class Desktop extends Component {
         this.updateAppsData();
     }
 
+    isDesktopShortcut = (app, groupedIds) => {
+        if (this.shortcutIds.has(app.id) || app.id.startsWith('new-folder-')) return true;
+        return this.state.showDefaultFolders && app.desktop_shortcut && !groupedIds.has(app.id);
+    };
+
+    dismissGuide = () => {
+        this.setState({ guideOpen: false }, () => this.desktopRef.current?.focus());
+    };
+
+    toggleDefaultFolders = () => {
+        this.setState(({ showDefaultFolders }) => ({ showDefaultFolders: !showDefaultFolders }), () => {
+            safeLocalStorage?.setItem(SHOW_FOLDERS_KEY, String(this.state.showDefaultFolders));
+            this.updateAppsData();
+        });
+    };
+
     checkForAppShortcuts = () => {
         const shortcuts = safeLocalStorage?.getItem('app_shortcuts');
         if (!shortcuts) {
@@ -5771,7 +5674,7 @@ export class Desktop extends Component {
                 JSON.parse(shortcuts).forEach(id => {
                     const appIndex = apps.findIndex(app => app.id === id);
                     if (appIndex !== -1) {
-                        apps[appIndex].desktop_shortcut = true;
+                        this.shortcutIds.add(id);
                     }
                 });
             } catch (e) {
@@ -5908,10 +5811,6 @@ export class Desktop extends Component {
         const launcherOverlay = overlayWindows.launcher || { open: false, minimized: false, maximized: false, transitionState: 'exited' };
         const shortcutOverlay = overlayWindows.shortcutSelector || { open: false, minimized: false, maximized: false };
         const windowSwitcherOverlay = overlayWindows.windowSwitcher || { open: false, minimized: false, maximized: false };
-        const minimizedEntries = this.getMinimizedWindowEntries();
-        const closedEntries = this.getClosedWindowEntries();
-        const showMinimizedShelf = this.state.mounted && (this.state.minimizedShelfOpen || minimizedEntries.length > 0);
-        const showClosedShelf = this.state.mounted && (this.state.closedShelfOpen || closedEntries.length > 0);
         const contextAppId = this.state.context_app;
         const contextApp = contextAppId ? this.getAppById(contextAppId) : null;
         const contextPinned = contextAppId ? this.getPinnedAppIds().includes(contextAppId) : false;
@@ -5922,6 +5821,8 @@ export class Desktop extends Component {
         return (
             <main
                 id="desktop"
+                data-context="desktop-area"
+                tabIndex={-1}
                 role="main"
                 ref={this.desktopRef}
                 className={" min-h-screen h-full w-full flex flex-col items-end justify-start content-start flex-wrap-reverse bg-transparent relative overflow-hidden overscroll-none window-parent"}
@@ -5931,8 +5832,10 @@ export class Desktop extends Component {
                 {/* Window Area */}
                 <div
                     id="window-area"
-                    className="absolute inset-0 h-full w-full bg-transparent"
+                    className="absolute inset-0 z-10 h-full w-full bg-transparent"
+                    style={{ pointerEvents: this.state.desktop_apps?.length ? 'none' : 'auto' }}
                     data-context="desktop-area"
+                    tabIndex={-1}
                 >
                     {this.renderWindows()}
                 </div>
@@ -5954,6 +5857,9 @@ export class Desktop extends Component {
                     iconSizeBucketLabel={this.getViewportBucketLabel(this.state.iconSizeBucket)}
                     setIconSizePreset={this.setIconSizePreset}
                     clearSession={this.props.clearSession}
+                    showDefaultFolders={this.state.showDefaultFolders}
+                    toggleDefaultFolders={this.toggleDefaultFolders}
+                    showTips={() => this.setState({ guideOpen: true })}
                     onClose={this.hideAllContextMenu}
                 />
                 <DefaultMenu openApp={this.openApp} active={this.state.context_menus.default} onClose={this.hideAllContextMenu} />
@@ -5967,6 +5873,7 @@ export class Desktop extends Component {
                 <TaskbarMenu
                     active={this.state.context_menus.taskbar}
                     minimized={contextAppId ? this.state.minimized_windows[contextAppId] : false}
+                    isRunning={this.state.closed_windows[contextAppId] === false}
                     pinned={contextPinned}
                     supportsNewWindow={supportsNewWindow}
                     isMaximized={contextIsMaximized}
@@ -6045,37 +5952,8 @@ export class Desktop extends Component {
                     )
                 }
 
-                {showMinimizedShelf ? (
-                    <MinimizedWindowShelf
-                        label="Minimized windows"
-                        entries={minimizedEntries}
-                        open={this.state.minimizedShelfOpen}
-                        onToggle={this.toggleMinimizedShelf}
-                        onActivate={this.handleMinimizedWindowActivate}
-                        emptyLabel="No windows are minimized"
-                    />
-                ) : null}
-
-                {showClosedShelf ? (
-                    <ClosedWindowShelf
-                        label="Application List"
-                        entries={closedEntries}
-                        open={this.state.closedShelfOpen}
-                        onToggle={this.toggleClosedShelf}
-                        onActivate={this.handleClosedWindowActivate}
-                        onRemove={this.dismissClosedWindowEntry}
-                        emptyLabel="No recently closed apps"
-                    />
-                ) : null}
-
-                <MobileTaskbar apps={this.getRunningAppSummaries()} onOpen={(id) => {
-                    if (this.isOverlayId(id)) this.openOverlay(id, { transitionState: 'entered' });
-                    else this.openApp(id);
-                }} onToggle={(id) => this.handleExternalTaskbarCommand({
-                    detail: { appId: id, action: 'toggle' },
-                })} onApplications={this.showAllApps} />
-
                 {this.renderOverlayWindows()}
+                {this.state.guideOpen && <DesktopGuide onDismiss={this.dismissGuide} />}
 
                 <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
                     {this.state.liveRegionMessage}

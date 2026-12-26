@@ -1,6 +1,17 @@
 /* Design tokens */
 
+@font-face {
+  font-family: 'Cantarell';
+  font-weight: 100 800;
+  src: url('/themes/Kali/desktop/cantarell.woff2') format('woff2');
+  font-display: swap;
+}
+
 :root {
+  --shell-font: 'Cantarell', 'Segoe UI', sans-serif;
+  --shell-surface: #22252e;
+  --shell-inset: #1b1e25;
+  --shell-highlight: #2778db;
   /* Theme colors tuned for Kali Linux aesthetic */
   --color-ub-grey: #0b121a;
   --color-ub-warm-grey: #16212d;

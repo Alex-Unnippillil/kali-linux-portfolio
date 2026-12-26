@@ -1,38 +1,156 @@
-.button {
-  min-width: 36px;
-  min-height: 36px;
+.panel {
+  --hit-area: 0px;
+  display: flex;
+  align-items: center;
+  position: fixed;
+  z-index: 260;
+  inset: 0 0 auto;
+  height: calc(var(--panel-height, 35px) + var(--safe-area-top, 0px));
+  box-sizing: border-box;
+  padding: var(--safe-area-top, 0px) var(--safe-area-right, 0px) 0 var(--safe-area-left, 0px);
+  border-bottom: 1px solid #131e32;
+  background: linear-gradient(95deg, #303e5b, #293550 40%, #27344c 85%, #334159);
+  color: #f2f4f7;
+  font: 14px/1.3 var(--shell-font, sans-serif);
+  text-shadow: 0 1px 1px #0006;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
+  isolation: isolate;
+}
+.panel button:focus-visible {
+  outline: 2px solid #62b1ff;
+  outline-offset: -2px;
+}
+.separator {
+  flex: none;
+  height: 25px;
+  width: 2px;
+  margin: 0 3px;
+  background: rgb(255 255 255 / 46%);
+  box-shadow: 1px 0 rgb(0 0 0 / 14%);
+}
+.quick {
+  --trigger-width: 24px;
+}
+.quick + .separator { margin-right: 2px; margin-left: 0; }
+.tasks {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.pinned, .running {
+  display: flex;
+  position: relative;
+  flex: none;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.pinned { max-width: 24vw; }
+.running::-webkit-scrollbar, .pinned::-webkit-scrollbar { display: none; }
+.pinned li, .running li {
+  height: 100%;
+  flex: none;
+}
+.button, .lock, .graph {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 34px;
+  height: 100%;
   touch-action: manipulation;
+}
+.lock {
+  flex: none;
+}
+.button:hover, .lock:hover, .graph:hover {
+  background: rgb(255 255 255 / 10%);
+}
+.button[data-window-state="focused"] { background: rgb(255 255 255 / 13%); }
+.button[data-window-state="minimized"] img { opacity: .7; }
+.pinned li:last-child .button { width: 28px; }
+@media (min-width: 768px) and (pointer: fine) {
+  /* Share the gap with the chevron while keeping both targets at least 24px wide. */
+  .pinned li:last-child .button { width: 26px; }
+}
+.running .button {
+  padding: 0 8px;
+  width: auto;
+}
+.icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.running .icon { width: 20px; height: 20px; }
+.appTitle {
+  max-width: 122px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
 }
 .indicator {
   position: absolute;
-  bottom: -4px;
+  bottom: -5px;
   left: 50%;
-  width: 6px;
-  height: 3px;
-  border-radius: 999px;
+  width: 12px;
+  height: 2px;
   transform: translateX(-50%);
-  background: var(--color-accent, #38bdf8);
-  opacity: 0.75;
+  background: #8fbdf1;
   pointer-events: none;
 }
+.running .indicator { bottom: -7px; }
 .button[data-window-state="focused"] .indicator {
-  width: 16px;
-  opacity: 1;
+  width: 24px;
+  background: #438ff4;
 }
 .button[data-window-state="minimized"] .indicator {
-  background: #94a3b8;
-  opacity: 0.7;
+  background: #abb7c6;
+  width: 8px;
+}
+.graph {
+  display: none;
+  width: 110px;
+  margin-right: 18px;
+  flex: none;
+  align-items: flex-end;
+}
+.preview {
+  max-height: calc(100dvh - var(--desktop-navbar-height, var(--panel-height, 35px)) - 6px);
+  overflow: auto;
+  width: min(280px, calc(100vw - 16px));
+  background: #22252e;
+  border: 1px solid #12141a;
+  box-shadow: 0 5px 16px rgb(0 0 0 / 36%);
+  border-radius: 3px;
+}
+.previewHeader { min-height: 36px; }
+.previewImage { min-height: 125px; }
+.previewAction { min-width: 36px; min-height: 36px; }
+@media (min-width: 1120px) {
+  .graph { display: flex; }
+}
+@media (max-width: 1119px) {
+  .appTitle { display: none; }
+}
+@media (max-width: 767px) {
+  .quick { --trigger-width: 32px; }
+  .separator { display: none; }
+  .running .button { padding: 0 9px; }
+}
+@media (max-width: 479px) {
+  .lock { display: none; }
 }
 @media (any-pointer: coarse) {
-  .button { min-width: 44px; min-height: 44px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .button { transition: none; }
-}
-.preview { width: 280px; max-width: calc(100vw - 16px); }
-.previewHeader { min-height: 44px; }
-.previewImage { min-height: 128px; }
-.previewAction { min-width: 40px; min-height: 40px; }
-@media (any-pointer: coarse) {
+  .panel { --panel-height: 45px; }
+  .running .button { min-width: 44px; }
   .previewAction { min-width: 44px; min-height: 44px; }
+  .quick { --trigger-width: 34px; }
 }

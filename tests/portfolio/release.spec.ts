@@ -11,6 +11,9 @@ async function desktop(page: Page, path = '/') {
   await expect(page.locator('#desktop')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('#about')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Desktop tips' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Desktop taskbar' })).toBeVisible();
+  await expect(page.locator('#desktop .opened-window')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Applications menu', exact: true })).toHaveAttribute('aria-expanded', 'false');
 }
 async function openApp(page: Page, title: string, id: string) {
   await page.getByRole('button', { name: 'Applications menu', exact: true }).click();
@@ -39,7 +42,8 @@ for (const [width,height] of sizes) {
       const rect = await page.locator('#about').boundingBox();
       expect(rect).not.toBeNull();
       expect(rect!.x).toBeGreaterThanOrEqual(-1);
-      expect(rect!.y).toBeGreaterThanOrEqual(40);
+      const panel = await page.getByRole('navigation', { name: 'Desktop taskbar' }).boundingBox();
+      expect(rect!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
       expect(rect!.x + rect!.width).toBeLessThanOrEqual(width + 1);
       expect(rect!.y + rect!.height).toBeLessThanOrEqual(height + 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -65,6 +69,7 @@ test('first and returning visits open the OS, including old overview URLs', asyn
   await expect(page.getByRole('button', { name: 'Portfolio overview', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.locator('#desktop')).toBeVisible();
+  await expect(page.locator('#desktop .opened-window')).toHaveCount(0);
   await expect(page.locator('#about')).toHaveCount(0);
   await desktop(page, '/?app=does-not-exist');
 });

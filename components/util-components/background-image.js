@@ -34,11 +34,31 @@ const hexToRgba = (hex, alpha = 1) => {
 
 export default function BackgroundImage({ theme, paused = false }) {
     const { workspacePreferences } = useSettings();
+    const { wallpaperDim, wallpaperFit } = workspacePreferences;
+
+    return (
+        <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none" aria-hidden="true">
+            {theme?.useKaliWallpaper ? (
+                <KaliWallpaper fit={wallpaperFit} />
+            ) : (
+                <CustomWallpaper theme={theme} fit={wallpaperFit} paused={paused} />
+            )}
+            <div
+                data-testid="wallpaper-dimming"
+                className="absolute inset-0 bg-black"
+                style={{ opacity: wallpaperDim / 100 }}
+            />
+        </div>
+    );
+}
+
+// Keep contrast sampling and ambient effects limited to the original custom themes.
+function CustomWallpaper({ theme, fit, paused }) {
     const [needsOverlay, setNeedsOverlay] = useState(false);
     const [imageError, setImageError] = useState(false);
 
     const accent = theme?.accent || '#1793d1';
-    const wallpaperUrl = theme?.useKaliWallpaper ? null : theme?.wallpaperUrl || null;
+    const wallpaperUrl = theme?.wallpaperUrl || null;
     const fallbackUrl = theme?.fallbackWallpaperUrl || null;
     const effectiveUrl = (!imageError && wallpaperUrl) || fallbackUrl;
     const prefersReducedMotion = usePrefersReducedMotion();
@@ -47,10 +67,10 @@ export default function BackgroundImage({ theme, paused = false }) {
 
     useEffect(() => {
         setImageError(false);
-    }, [wallpaperUrl, fallbackUrl, theme?.useKaliWallpaper]);
+    }, [wallpaperUrl, fallbackUrl]);
 
     useEffect(() => {
-        if (theme?.useKaliWallpaper || theme?.overlay) {
+        if (theme?.overlay) {
             setNeedsOverlay(false);
             return;
         }
@@ -136,7 +156,7 @@ export default function BackgroundImage({ theme, paused = false }) {
                 }
             }
         };
-    }, [effectiveUrl, theme?.useKaliWallpaper, theme?.overlay]);
+    }, [effectiveUrl, theme?.overlay]);
 
     const accentGlow = useMemo(() => {
         const strong = hexToRgba(accent, 0.38);
@@ -188,13 +208,8 @@ export default function BackgroundImage({ theme, paused = false }) {
     };
 
     return (
-        <div
-            className="absolute inset-0 -z-10 overflow-hidden pointer-events-none"
-            aria-hidden="true"
-        >
-            {theme?.useKaliWallpaper ? (
-                <KaliWallpaper className="h-full w-full" />
-            ) : effectiveUrl ? (
+        <>
+            {effectiveUrl ? (
                 <img
                     key={effectiveUrl}
                     src={effectiveUrl}
@@ -203,8 +218,8 @@ export default function BackgroundImage({ theme, paused = false }) {
                     decoding="async"
                     fetchPriority="high"
                     style={{
-                        objectFit: workspacePreferences.wallpaperFit,
-                        transform: workspacePreferences.wallpaperFit === 'contain' ? 'none' : 'scale(1.05)',
+                        objectFit: fit,
+                        transform: fit === 'contain' ? 'none' : 'scale(1.05)',
                     }}
                     onError={handleImageError}
                 />
@@ -264,7 +279,6 @@ export default function BackgroundImage({ theme, paused = false }) {
                     }}
                 />
             )}
-            <div data-testid="wallpaper-dimming" className="pointer-events-none absolute inset-0" style={{ backgroundColor: '#000', opacity: workspacePreferences.wallpaperDim / 100 }} />
-        </div>
+        </>
     );
 }

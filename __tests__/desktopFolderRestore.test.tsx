@@ -18,6 +18,7 @@ beforeEach(() => {
   // Exercise React's actual batched startup and storage callbacks without rendering windows.
   jest.spyOn(Desktop.prototype, 'render').mockReturnValue(null);
   localStorage.setItem('new_folders', JSON.stringify([custom]));
+  localStorage.setItem('desktop:show-default-folders', 'true');
 });
 
 afterEach(() => {
@@ -25,6 +26,19 @@ afterEach(() => {
   localStorage.clear();
   const index = apps.findIndex(app => app.id === customId);
   if (index !== -1) apps.splice(index, 1);
+});
+
+test('the clean desktop still exposes saved folders and keeps defaults accessible', () => {
+  localStorage.removeItem('desktop:show-default-folders');
+  const { desktop } = mountDesktop();
+  expect(desktop.state.desktop_apps).toContain(customId);
+  expect(desktop.state.desktop_apps).not.toContain('desktop-folder-games');
+  expect(desktop.getFolderContext('desktop-folder-games').folderItems).toContainEqual(
+    expect.objectContaining({ id: '2048' }),
+  );
+  act(() => desktop.toggleDefaultFolders());
+  expect(desktop.state.desktop_apps).toContain('desktop-folder-games');
+  expect(localStorage.getItem('desktop:show-default-folders')).toBe('true');
 });
 
 test('restores saved shortcuts before filling missing defaults and keeps deliberate empty folders', () => {

@@ -149,7 +149,7 @@ export const SETTINGS_INDEX: {
   {
     key: "useKaliWallpaper",
     section: "appearance",
-    label: "Kali gradient wallpaper",
+    label: "Kali desktop wallpaper",
     keywords: "background wallpaper gradient",
   },
   {
@@ -340,7 +340,7 @@ function DesktopPreview({
       role="img"
     >
       {settings.useKaliWallpaper ? (
-        <div className={styles.gradientWallpaper} />
+        <img alt="" src="/wallpapers/kali-desktop.jpg" style={{ objectFit: workspace.wallpaperFit }} />
       ) : (
         <img
           src={`/wallpapers/${settings.wallpaper}.webp`}
@@ -675,7 +675,7 @@ export default function SettingsCenter({
   const changes =
     dialog?.kind === "apply" ? preferenceChanges(current, dialog.patch) : [];
   const selectedName = settings.useKaliWallpaper
-    ? "Kali gradient"
+    ? "Kali desktop"
     : WALLPAPER_NAMES[WALLPAPERS.indexOf(settings.wallpaper)] || "Kali blue";
   const modeCards = (
     <div className={styles.modeGrid}>
@@ -1173,8 +1173,8 @@ export default function SettingsCenter({
                           </div>
                           <Switch
                             name="useKaliWallpaper"
-                            title="Kali gradient wallpaper"
-                            description="Use the generated blue gradient instead of a photo."
+                            title="Kali desktop wallpaper"
+                            description="Use the blue geometric Kali desktop background."
                             value={settings.useKaliWallpaper}
                             onChange={(value) =>
                               update({ useKaliWallpaper: value })

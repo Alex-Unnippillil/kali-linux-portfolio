@@ -24,7 +24,7 @@ const TaskbarPreviewFlyout = React.forwardRef(({
         const left = Number.isFinite(position.left) ? Math.round(position.left) : 0;
         const heading = title ? `${title} preview` : 'Window preview';
         const action = isMinimized ? 'Restore' : 'Switch to';
-        const actionClass = `${styles.previewAction} min-h-[40px] rounded-md px-3 text-xs font-medium transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 motion-reduce:transition-none`;
+        const actionClass = `${styles.previewAction} rounded-sm px-3 text-xs font-medium transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 motion-reduce:transition-none`;
 
         return (
                 <div
@@ -33,7 +33,7 @@ const TaskbarPreviewFlyout = React.forwardRef(({
                         aria-label={heading}
                         aria-modal="false"
                         tabIndex={-1}
-                        className={`${styles.preview} fixed z-[275] overflow-hidden rounded-xl border border-white/15 bg-slate-900/95 text-white shadow-2xl shadow-black/60 backdrop-blur-xl`}
+                        className={`${styles.preview} fixed z-[275] text-white`}
                         style={{ top: `${top}px`, left: `${left}px`, transform: 'translateX(-50%)' }}
                         onMouseEnter={onMouseEnter}
                         onMouseLeave={onMouseLeave}
@@ -47,7 +47,7 @@ const TaskbarPreviewFlyout = React.forwardRef(({
                                         type="button"
                                         onClick={onClose}
                                         aria-label={`Close ${title || 'window'}`}
-                                        className={`${actionClass} min-w-[40px] hover:bg-red-500/30`}
+                                        className={`${actionClass} hover:bg-red-500/30`}
                                 >
                                         <span aria-hidden="true">✕</span>
                                 </button>
