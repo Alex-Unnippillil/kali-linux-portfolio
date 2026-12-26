@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import SimulationBanner from '../SimulationBanner';
 import SimulationReportExport from '../SimulationReportExport';
@@ -494,7 +495,7 @@ const HydraApp = () => {
   };
 
   return (
-    <div className="h-full w-full p-4 bg-gray-900 text-white overflow-auto">
+    <div className={`${lab.lab} ${lab.forms} ${lab.page}`}>
       <SimulationBanner
         toolName="Hydra"
         message="Credential testing is replayed with deterministic timing. No packets ever leave this browser."

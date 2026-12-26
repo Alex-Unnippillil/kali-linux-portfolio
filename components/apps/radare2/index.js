@@ -280,7 +280,11 @@ const Radare2 = ({ initialData = {} }) => {
         </div>
         <div className="flex-1" />
         <button
-          onClick={() => setShowGuide(true)}
+          onClick={event => {
+            // Pointer clicks in WebKit do not focus the opener for dialog restoration.
+            event.currentTarget.focus({ preventScroll: true });
+            setShowGuide(true);
+          }}
           className="px-3 py-1 rounded"
           style={{
             backgroundColor: themeTokens.panel,

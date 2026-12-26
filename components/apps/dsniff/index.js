@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import { copyToClipboard } from '../../../utils/clipboard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import urlsnarfFixture from '../../../public/demo-data/dsniff/urlsnarf.json';
@@ -449,7 +450,7 @@ const Dsniff = () => {
   }, [arpspoofLogs.length, domainSummary, filters.length, pcapSummary.length, protocolFilter.length, search, urlsnarfLogs.length]);
 
   return (
-    <div className="h-full w-full overflow-auto bg-ub-cool-grey text-white">
+    <div className={`${lab.lab} h-full w-full overflow-auto`}>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
@@ -530,7 +531,7 @@ const Dsniff = () => {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
             Threat triage dashboard
           </h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
             {dashboardMetrics.map((metric) => (
               <article
                 key={metric.label}
@@ -546,7 +547,7 @@ const Dsniff = () => {
           </div>
         </section>
 
-        <section className="grid gap-4 md:grid-cols-2" data-testid="how-it-works">
+        <section className={lab.columns} data-testid="how-it-works">
           <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-4">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-300">How it works</h2>
             <svg
@@ -601,7 +602,7 @@ const Dsniff = () => {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
             PCAP credential leakage demo
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
             {pcapSummary.map((pkt, i) => (
               <SessionTile key={`tile-${i}`} session={pkt} copy={copy} onView={() => setSelectedPacket(i)} />
             ))}
@@ -809,7 +810,7 @@ const Dsniff = () => {
           </button>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className={lab.columns}>
           <div>
             <label
               id="dsniff-search-label"

@@ -1,5 +1,6 @@
 'use client';
 
+import lab from '../../components/apps/Simulation.module.css';
 import React, {
   useCallback,
   useEffect,
@@ -599,7 +600,7 @@ const HtmlRewriterApp: React.FC = () => {
   }, []);
 
   return (
-    <div className="h-full w-full overflow-auto bg-[var(--kali-bg)] p-6 text-[var(--kali-text)] space-y-6">
+    <div className={`${lab.lab} ${lab.page} space-y-4`}>
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="space-y-2">
           <h1 className="text-3xl font-semibold">HTML Rewriter</h1>
@@ -625,13 +626,13 @@ const HtmlRewriterApp: React.FC = () => {
       <div className="sr-only" role="status" aria-live="polite">
         {announce}
       </div>
-      <section className="space-y-4 rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] p-6 shadow-lg">
+      <section className="space-y-4 rounded-lg border border-[color:var(--kali-border)] bg-[color:var(--kali-panel)] p-4 shadow-lg">
         <h2 className="text-lg font-semibold text-[color:var(--kali-text)]">Quick start</h2>
         <p className="text-sm text-gray-300 max-w-3xl">
           Try the default rules below to remove inline scripts and overwrite headings before
           experimenting with your own selectors.
         </p>
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
           <div>
             <h3 className="text-sm font-semibold text-gray-200">Rules</h3>
             <pre
@@ -673,7 +674,7 @@ const HtmlRewriterApp: React.FC = () => {
             {state.validatedRules.length} validated rule{state.validatedRules.length === 1 ? '' : 's'}
           </p>
         </div>
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className={lab.columns}>
           {PRESETS.map((preset) => (
             <button
               key={preset.id}
@@ -743,7 +744,7 @@ const HtmlRewriterApp: React.FC = () => {
           </div>
         </details>
       </section>
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className={lab.columns}>
         <div className="flex flex-col rounded-lg border border-[color:var(--kali-border)] bg-[color:color-mix(in_srgb,_var(--kali-panel)_92%,_transparent)] p-4 shadow-lg">
           <label className="mb-2 text-sm font-semibold text-gray-200" htmlFor="html-rewriter-rules">
             Rewrite Rules (JSON)

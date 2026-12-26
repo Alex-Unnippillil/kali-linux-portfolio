@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SimulationBanner from '../SimulationBanner';
 import SimulationReportExport from '../SimulationReportExport';
@@ -422,17 +423,16 @@ const MetasploitApp = ({
   }, [output]);
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col overflow-auto bg-ub-cool-grey text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-10 [&_button]:focus-visible:ring-2 [&_input]:min-h-10 [&_select]:min-h-10">
+    <div className={`${lab.lab} flex h-full w-full min-w-0 flex-col overflow-auto bg-ub-cool-grey text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-10 [&_button]:focus-visible:ring-2 [&_input]:min-h-10 [&_select]:min-h-10`}>
       <SimulationBanner
         toolName="Metasploit"
-        className="[--color-muted:#bae6fd] [--color-text:#f8fafc] [&>span]:shrink-0 [&>span]:whitespace-nowrap"
         message="For authorized security testing and educational use only. Module searches and console output are deterministic and stay inside this browser."
       />
       <div className="flex items-center gap-2 px-2 pb-2 text-xs text-white/80">
         <button
           type="button"
           onClick={() => setShowHelp((prev) => !prev)}
-          className="shrink-0 rounded border border-slate-600 px-2 py-1 text-xs text-white/90 hover:bg-slate-800"
+          className={`${lab.secondary} shrink-0`}
           aria-expanded={showHelp}
         >
           {showHelp ? 'Hide' : 'About this tool'}

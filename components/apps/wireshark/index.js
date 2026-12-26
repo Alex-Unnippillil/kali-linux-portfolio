@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Waterfall from './Waterfall';
@@ -248,7 +249,7 @@ const WiresharkApp = ({ initialPackets = [] }) => {
 
   return (
     <div
-      className="w-full h-full flex flex-col bg-black text-green-400 [container-type:inline-size]"
+      className={`${lab.lab} flex h-full w-full flex-col overflow-auto bg-black text-green-400 [&>*]:shrink-0`}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
     >
@@ -302,7 +303,7 @@ const WiresharkApp = ({ initialPackets = [] }) => {
       {error && (
         <p className="text-red-400 text-xs p-2 bg-gray-900">{error}</p>
       )}
-      <div className="p-2 grid gap-2 md:grid-cols-2 bg-gray-900">
+      <div className={`${lab.columns} bg-gray-900 p-2`}>
         {interfaces.map((iface) => (
           <div
             key={iface.name}
@@ -510,6 +511,7 @@ const WiresharkApp = ({ initialPackets = [] }) => {
         <button
           className={`px-2 py-1 rounded border ${view === 'packets' ? 'bg-gray-700' : 'bg-gray-800'
             }`}
+          aria-pressed={view === 'packets'}
           onClick={() => setView('packets')}
         >
           Packets
@@ -517,6 +519,7 @@ const WiresharkApp = ({ initialPackets = [] }) => {
         <button
           className={`px-2 py-1 rounded border ${view === 'flows' ? 'bg-gray-700' : 'bg-gray-800'
             }`}
+          aria-pressed={view === 'flows'}
           onClick={() => setView('flows')}
         >
           Flows
@@ -524,7 +527,7 @@ const WiresharkApp = ({ initialPackets = [] }) => {
       </div>
       {view === 'packets' ? (
         <>
-          <div className="flex-1 overflow-auto">
+          <div className="min-h-36 flex-1 overflow-auto">
             <table className="min-w-full text-xs">
               <thead className="bg-gray-800">
                 <tr>

@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import data from './data.json';
 import ArpLab from './components/ArpLab';
@@ -476,7 +477,7 @@ const stopSpoof = () => {
   return (
     <div
       ref={containerRef}
-      className="relative flex h-full w-full min-w-0 flex-col overflow-auto bg-gray-900 p-3 text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-11 [&_button]:focus-visible:ring-2"
+      className={`${lab.lab} relative flex h-full w-full min-w-0 flex-col overflow-auto bg-gray-900 p-3 text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-11 [&_button]:focus-visible:ring-2`}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input
@@ -513,24 +514,24 @@ const stopSpoof = () => {
           </button>
         )}
       </div>
-      <div className="relative grid grid-cols-3 items-stretch gap-1">
+      <div className="relative grid grid-cols-3 items-stretch gap-2">
         <div
           ref={attackerRef}
-          className="min-w-0 rounded border border-slate-600 bg-gray-800 p-1 text-center text-sm"
+          className="min-w-0 rounded-xl border border-sky-400/30 bg-slate-800 px-1 py-3 text-center text-sm"
         >
           <div>Attacker</div>
           <div className="mt-1 break-all font-mono text-[10px] text-slate-300">{attackerMac}</div>
         </div>
         <div
           ref={target1Ref}
-          className="min-w-0 rounded border border-slate-600 bg-gray-800 p-1 text-center text-sm"
+          className="min-w-0 rounded-xl border border-sky-400/30 bg-slate-800 px-1 py-3 text-center text-sm"
         >
           <div>{target1 || 'Victim'}</div>
           <div className="mt-1 break-all font-mono text-[10px] text-slate-300">{mac1 || '--:--:--:--:--:--'}</div>
         </div>
         <div
           ref={target2Ref}
-          className="min-w-0 rounded border border-slate-600 bg-gray-800 p-1 text-center text-sm"
+          className="min-w-0 rounded-xl border border-sky-400/30 bg-slate-800 px-1 py-3 text-center text-sm"
         >
           <div>{target2 || 'Gateway'}</div>
           <div className="mt-1 break-all font-mono text-[10px] text-slate-300">{mac2 || '--:--:--:--:--:--'}</div>

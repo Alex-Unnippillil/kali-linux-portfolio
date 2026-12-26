@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, {
   useState,
   useEffect,
@@ -183,6 +184,9 @@ const deserializeWorkspaces = (storedWorkspaces = []) => {
 
   return hydrated.length > 0 ? hydrated : [createWorkspace(0)];
 };
+
+const tabStyle = (active) =>
+  `rounded-md px-3 py-1 ${active ? 'bg-sky-300 text-slate-950' : 'bg-slate-800 text-slate-100 hover:bg-slate-700'}`;
 
 const ReconNG = () => {
   const [selectedModule, setSelectedModule] = useState(modules[0]);
@@ -495,14 +499,15 @@ const ReconNG = () => {
   };
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col overflow-auto bg-gray-900 p-3 text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-11 [&_button]:rounded [&_button]:focus-visible:ring-2 [&_input]:max-w-full">
+    <div className={`${lab.lab} flex h-full w-full min-w-0 flex-col overflow-auto bg-gray-900 p-3 text-white [overflow-wrap:anywhere] [&>*]:shrink-0 [&_button]:min-h-11 [&_button]:rounded [&_button]:focus-visible:ring-2 [&_input]:max-w-full`}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         {workspaces.map((ws, i) => (
           <button
             key={ws.name}
             type="button"
+            aria-pressed={i === safeActiveWs}
             onClick={() => setActiveWs(i)}
-            className={`px-2 py-1 ${i === safeActiveWs ? 'bg-blue-600' : 'bg-gray-800'}`}
+            className={tabStyle(i === safeActiveWs)}
           >
             {ws.name}
           </button>
@@ -521,36 +526,41 @@ const ReconNG = () => {
       <div className="mb-3 flex flex-wrap gap-2 border-b border-slate-700 pb-3 [&_button]:grow">
         <button
           type="button"
+          aria-pressed={view === 'run'}
           onClick={() => setView('run')}
-          className={`px-2 py-1 ${view === 'run' ? 'bg-blue-600' : 'bg-gray-800'}`}
+          className={tabStyle(view === 'run')}
         >
           Run
         </button>
         <button
           type="button"
+          aria-pressed={view === 'builder'}
           onClick={() => setView('builder')}
-          className={`px-2 py-1 ${view === 'builder' ? 'bg-blue-600' : 'bg-gray-800'}`}
+          className={tabStyle(view === 'builder')}
         >
           Builder
         </button>
         <button
           type="button"
+          aria-pressed={view === 'reports'}
           onClick={() => setView('reports')}
-          className={`px-2 py-1 ${view === 'reports' ? 'bg-blue-600' : 'bg-gray-800'}`}
+          className={tabStyle(view === 'reports')}
         >
           Reports
         </button>
         <button
           type="button"
+          aria-pressed={view === 'settings'}
           onClick={() => setView('settings')}
-          className={`px-2 py-1 ${view === 'settings' ? 'bg-blue-600' : 'bg-gray-800'}`}
+          className={tabStyle(view === 'settings')}
         >
           Settings
         </button>
         <button
           type="button"
+          aria-pressed={view === 'marketplace'}
           onClick={() => setView('marketplace')}
-          className={`px-2 py-1 ${view === 'marketplace' ? 'bg-blue-600' : 'bg-gray-800'}`}
+          className={tabStyle(view === 'marketplace')}
         >
           Marketplace
         </button>

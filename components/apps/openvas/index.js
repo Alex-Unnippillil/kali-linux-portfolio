@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { parseReport } from './parseReport';
 import TaskOverview from './task-overview';
@@ -422,11 +423,11 @@ const OpenVASApp = () => {
   };
 
   return (
-    <div className="h-full w-full overflow-auto bg-kali-surface/95 p-4 text-white">
+    <div className={`${lab.lab} ${lab.page}`}>
       <TaskOverview />
       <PolicySettings key={profile} policy={templates[profile]} />
       {hostReports.length > 0 && (
-        <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 mb-4">
+        <div className={`${lab.columns} mb-4`}>
           {hostReports.map((h) => {
             const riskTheme = severityStyles[h.risk.toLowerCase()] ?? {};
             return (
@@ -475,7 +476,7 @@ const OpenVASApp = () => {
             onChange={(e) => setGroup(e.target.value)}
             aria-label="Asset group"
           />
-        <div className="flex items-center gap-2" role="tablist" aria-label="Scan profile">
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Scan profile">
           {profileTabs.map((p) => (
             <button
               key={p.id}

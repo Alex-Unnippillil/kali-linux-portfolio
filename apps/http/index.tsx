@@ -1,5 +1,6 @@
 'use client';
 
+import lab from '../../components/apps/Simulation.module.css';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import TabbedWindow, { TabDefinition } from '../../components/ui/TabbedWindow';
 
@@ -205,7 +206,7 @@ export const HTTPBuilder: React.FC = () => {
   }, [body, method, sanitizedHeaders, url]);
 
   return (
-    <div className="h-full overflow-auto bg-kali-background p-6 text-kali-text">
+    <div className={`${lab.lab} ${lab.page}`}>
       <header className="mb-6 space-y-3">
         <span className="inline-flex items-center rounded-full border border-kali-primary/40 bg-kali-primary/10 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.28em] text-kali-primary">
           HTTP Toolkit
@@ -224,7 +225,7 @@ export const HTTPBuilder: React.FC = () => {
           .
         </p>
       </header>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className={lab.builder}>
         <section className="rounded-2xl border border-kali-primary/30 bg-[var(--kali-panel)] shadow-lg">
           <div className="flex items-center justify-between gap-3 border-b border-kali-primary/20 px-6 py-4">
             <div className="flex items-center gap-3">
@@ -239,7 +240,7 @@ export const HTTPBuilder: React.FC = () => {
             onSubmit={(e) => e.preventDefault()}
             className="space-y-6 px-6 pb-6 pt-5"
           >
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,220px)_1fr]">
+            <div className={lab.columns}>
               <div className="space-y-2">
                 <label
                   id="http-preset-label"

@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useState, useEffect, useRef } from 'react';
 import progressInfo from './progress.json';
 import StatsChart from '../../StatsChart';
@@ -493,13 +494,13 @@ function HashcatApp() {
   };
 
   return (
-    <div className="h-full w-full overflow-auto flex flex-col items-center gap-4 bg-ub-cool-grey p-3 text-white [&>*]:max-w-full [&>*]:shrink-0 [&_input]:max-w-full [&_select]:max-w-full">
-      <div className="text-center space-y-2">
+    <div className={`${lab.lab} ${lab.forms} ${lab.page} flex flex-col items-center gap-4 [&>*]:w-full [&>*]:max-w-lg [&>*]:shrink-0`}>
+      <div className={`${lab.panel} space-y-2 text-center`}>
         <h1 className="text-xl font-semibold">Hashcat Simulator</h1>
         <button
           type="button"
           onClick={() => setShowHelp((prev) => !prev)}
-          className="rounded border border-white/10 px-3 py-1 text-xs text-white/80 hover:text-white"
+          className={lab.secondary}
           aria-expanded={showHelp}
         >
           {showHelp ? 'Hide' : 'About this tool'}
@@ -531,7 +532,7 @@ function HashcatApp() {
           id="hash-input"
           type="text"
           aria-label="Hash value"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={hashInput}
           onChange={handleHashChange}
         />
@@ -544,7 +545,7 @@ function HashcatApp() {
           id="hash-filter"
           type="text"
           aria-label="Filter hash modes"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={hashFilter}
           onChange={(e) => setHashFilter(e.target.value)}
         />
@@ -555,7 +556,7 @@ function HashcatApp() {
         </label>
         <select
           id="hash-type"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={hashType}
           onChange={(e) => setHashType(e.target.value)}
         >
@@ -576,7 +577,7 @@ function HashcatApp() {
         </label>
         <select
           id="attack-mode"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={attackMode}
           onChange={(e) => setAttackMode(e.target.value)}
         >
@@ -629,7 +630,7 @@ function HashcatApp() {
         </label>
         <select
           id="rule-set"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={ruleSet}
           onChange={(e) => setRuleSet(e.target.value)}
         >
@@ -658,7 +659,7 @@ function HashcatApp() {
         </label>
         <select
           id="wordlist-select"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={wordlist}
           onChange={(e) => setWordlist(e.target.value)}
         >
@@ -693,7 +694,7 @@ function HashcatApp() {
           id="word-pattern"
           type="text"
           aria-label="Wordlist pattern"
-          className="text-black px-2 py-1"
+          className="w-full"
           value={pattern}
           onChange={(e) => setPattern(e.target.value)}
         />

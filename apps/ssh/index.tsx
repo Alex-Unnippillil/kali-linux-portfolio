@@ -1,5 +1,6 @@
 'use client';
 
+import lab from '../../components/apps/Simulation.module.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TabbedWindow, { TabDefinition } from '../../components/ui/TabbedWindow';
 import { DEFAULT_SSH_CONFIG, SSH_PRESETS, type SSHConfig } from './config';
@@ -336,7 +337,7 @@ export const SSHBuilder: React.FC = () => {
     SSH_PRESETS.find((preset) => preset.id === selectedPreset)?.description ?? '';
 
   return (
-    <div className="h-full overflow-auto bg-kali-background p-6 text-kali-text">
+    <div className={`${lab.lab} ${lab.page}`}>
       <header className="mb-6 space-y-3">
         <span className="inline-flex items-center rounded-full border border-kali-primary/40 bg-kali-primary/10 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.28em] text-kali-primary">
           SSH Builder
@@ -355,7 +356,7 @@ export const SSHBuilder: React.FC = () => {
           .
         </p>
       </header>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className={lab.builder}>
         <section className="rounded-2xl border border-kali-primary/30 bg-[var(--kali-panel)] shadow-lg">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kali-primary/20 px-6 py-4">
             <div className="flex items-center gap-3">
@@ -401,7 +402,7 @@ export const SSHBuilder: React.FC = () => {
                   Define the remote host and optional account used for the session.
                 </p>
               </div>
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className={lab.columns}>
                 <div>
                   <label id="ssh-user-label" htmlFor="ssh-user" className="mb-1 block text-sm font-medium">
                     Username
@@ -491,7 +492,7 @@ export const SSHBuilder: React.FC = () => {
                   Toggle common SSH switches used during interactive sessions.
                 </p>
               </div>
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className={lab.columns}>
                 <label className="flex items-center space-x-2 text-sm">
                   <input
                     type="checkbox"
@@ -558,7 +559,7 @@ export const SSHBuilder: React.FC = () => {
                   Map common -o settings to prevent mistakes and keep sessions resilient.
                 </p>
               </div>
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className={lab.columns}>
                 <div>
                   <label htmlFor="ssh-host-key" className="mb-1 block text-sm font-medium">
                     StrictHostKeyChecking
@@ -632,7 +633,7 @@ export const SSHBuilder: React.FC = () => {
                     <p className="mt-1 text-xs text-kali-severity-high">{validationErrors.serverAliveCountMax}</p>
                   )}
                 </div>
-                <div className="md:col-span-2">
+                <div className="col-span-full">
                   <label id="ssh-known-hosts-label" htmlFor="ssh-known-hosts" className="mb-1 block text-sm font-medium">
                     UserKnownHostsFile
                   </label>

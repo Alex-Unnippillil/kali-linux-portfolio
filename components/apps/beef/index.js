@@ -197,7 +197,11 @@ export default function Beef() {
       {showGuide && <GuideOverlay onClose={() => setShowGuide(false)} />}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className={lab.caption}>Local demonstration · {step + 1} / {steps.length}</span>
-        <button type="button" className={lab.secondary} onClick={() => setShowGuide(true)}>Guide</button>
+        <button type="button" className={lab.secondary} onClick={event => {
+            // Pointer clicks in WebKit do not focus the opener for dialog restoration.
+            event.currentTarget.focus({ preventScroll: true });
+            setShowGuide(true);
+          }}>Guide</button>
       </div>
       <h2 className={lab.title}>{current.title}</h2>
       <p className="mb-4 text-sm">{current.body}</p>

@@ -1,3 +1,4 @@
+import lab from '../Simulation.module.css';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import SimulationBanner from '../SimulationBanner';
 import SimulationReportExport from '../SimulationReportExport';
@@ -471,7 +472,7 @@ const JohnApp = () => {
   );
 
   return (
-    <div className="relative h-full w-full flex flex-col bg-kali-surface text-kali-text">
+    <div className={`${lab.lab} relative flex h-full w-full flex-col overflow-auto [&>*]:shrink-0`}>
       <SimulationBanner
         toolName="John the Ripper"
         message={johnPlaceholders.banners.desktop}
@@ -485,7 +486,7 @@ const JohnApp = () => {
         <button
           type="button"
           onClick={() => setShowHelp((prev) => !prev)}
-          className="rounded border border-kali-border/70 px-3 py-1 text-xs text-kali-text/80 hover:text-kali-text"
+          className={lab.secondary}
           aria-expanded={showHelp}
         >
           {showHelp ? 'Hide' : 'About this tool'}
@@ -510,7 +511,7 @@ const JohnApp = () => {
         )}
         <div className="mt-4 rounded border border-kali-border bg-kali-dark/60 p-3">
           <p className="text-sm font-semibold text-kali-text">Guided scenario</p>
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <label htmlFor="john-scenario" className="sr-only" id="john-scenario-label">
               Select guided scenario
             </label>

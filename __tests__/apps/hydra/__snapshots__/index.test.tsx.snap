@@ -77,7 +77,7 @@ exports[`HydraPreview layout renders the hydra workbench layout 1`] = `
                 class="absolute inset-0 w-full h-full block"
               >
                 <div
-                  class="h-full w-full p-4 bg-gray-900 text-white overflow-auto"
+                  class="lab forms page"
                 >
                   <div
                     aria-live="polite"
