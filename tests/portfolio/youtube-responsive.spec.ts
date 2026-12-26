@@ -39,6 +39,51 @@ const clientApi = "https://www.googleapis.com/youtube/v3";
 const directoryRequestPattern = process.env.PLAYWRIGHT_YOUTUBE_CLIENT === "1"
   ? clientApi + "/channels?**"
   : "**/api/youtube/directory?**";
+
+// An export without a public key intentionally makes no directory request.
+// Choose the contract before navigation so a server failure cannot switch to
+// the saved library. PLAYWRIGHT_YOUTUBE_CLIENT=1 covers a keyed static build.
+const offline = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true" &&
+  process.env.PLAYWRIGHT_YOUTUBE_CLIENT !== "1";
+
+async function offlineQueue(page: Page, seed = true) {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/youtube/") || request.url().startsWith(clientApi + "/")) {
+      requests.push(url.pathname);
+    }
+  });
+  if (seed) {
+    await page.addInitScript((queue) => {
+      if (window !== window.top || localStorage.getItem("youtube:watch-later") !== null) return;
+      localStorage.setItem("youtube:watch-later", JSON.stringify(queue));
+    }, [
+      video("shared00001", "Inside the engineering portfolio"),
+      video("learnvid001", "Cloud architecture walkthrough"),
+    ].map(({ videoId, title, thumbnail }) => ({
+      id: videoId, title, thumbnail,
+      channelName: "Alex Unnippillil", channelId: "UCxPIJ3hw6AOwomUWh5B7SfQ",
+    })));
+  }
+  return requests;
+}
+
+async function expectOfflineLibrary(app: Locator) {
+  await expect(app.getByText("Live playlists are unavailable on this site.")).toBeVisible();
+  await expect(app.getByRole("button", { name: "Enable network", exact: true })).toHaveCount(0);
+  await expect(app.getByRole("button", { name: "Refresh channel playlists" })).toBeDisabled();
+  await expect(app.getByRole("button", { name: "Browse playlist collections" })).toBeDisabled();
+  await expect(app.getByRole("combobox", { name: "Choose a playlist" })).toBeDisabled();
+  await expect(app.locator("iframe")).toHaveCount(0);
+}
+
+async function openSavedVideo(app: Locator, touch: boolean) {
+  await expectOfflineLibrary(app);
+  await activate(app.getByRole("button", { name: /^Watch later/ }), touch);
+  await activate(app.getByRole("button", { name: "Watch Inside the engineering portfolio", exact: true }), touch);
+}
+
 function playlistPage(url: URL) {
   const lab = url.searchParams.get("playlistId") === "PL_LABS";
   const next = url.searchParams.has("pageToken");
@@ -194,9 +239,11 @@ for (const viewport of [
     page.on("pageerror", (error) => errors.push(error.message));
     try {
       await fixture(page);
+      const requests = offline ? await offlineQueue(page) : [];
       await page.goto("/?app=youtube");
       const app = page.getByTestId("youtube-app");
       await expect(app).toBeVisible();
+      if (offline) await openSavedVideo(app, touch);
       const enable = app.getByRole("button", {
         name: "Enable network",
         exact: true,
@@ -228,9 +275,9 @@ for (const viewport of [
         name: "Library navigation",
       });
       await expect(navigation).toBeVisible();
-      await expect(
-        navigation.getByRole("combobox", { name: "Choose a playlist" }),
-      ).toBeEnabled();
+      const picker = navigation.getByRole("combobox", { name: "Choose a playlist" });
+      if (offline) await expect(picker).toBeDisabled();
+      else await expect(picker).toBeEnabled();
       await expect(app.locator("iframe")).toHaveAttribute("loading", "eager");
       await expect(app.locator("iframe")).toHaveAttribute(
         "referrerpolicy",
@@ -252,44 +299,58 @@ for (const viewport of [
       );
       await noHorizontalOverflow(page);
       await intactWindowLayout(page);
-      await activate(
-        app.getByRole("button", {
-          name: "Save Inside the engineering portfolio for later",
-          exact: true,
-        }),
-        touch,
-      );
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              JSON.parse(localStorage.getItem("youtube:watch-later") || "[]")
-                .length,
-          ),
-        )
-        .toBe(1);
-      await activate(
-        app.getByRole("button", { name: "Load more videos", exact: true }),
-        touch,
-      );
-      await expect(
-        app.getByRole("button", {
-          name: "Watch Advanced engineering",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        app.getByRole("button", {
-          name: "Watch Learning next steps",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        app.getByRole("button", {
-          name: "Watch Inside the engineering portfolio",
-          exact: true,
-        }),
-      ).toHaveCount(1);
+      if (offline) {
+        await activate(app.getByRole("button", {
+          name: "Remove Inside the engineering portfolio from Watch later", exact: true,
+        }), touch);
+        const savedIds = () => page.evaluate(() => JSON.parse(
+          localStorage.getItem("youtube:watch-later") || "[]",
+        ).map((item: { id: string }) => item.id));
+        await expect.poll(savedIds).toEqual(["learnvid001"]);
+        // Removing a playing entry should keep playback and allow saving it again.
+        await activate(app.getByRole("button", { name: "Save video", exact: true }), touch);
+        await expect.poll(savedIds).toEqual(["learnvid001", "shared00001"]);
+        await expect(app.getByRole("button", { name: "Load more videos" })).toHaveCount(0);
+      } else {
+        await activate(
+          app.getByRole("button", {
+            name: "Save Inside the engineering portfolio for later",
+            exact: true,
+          }),
+          touch,
+        );
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () =>
+                JSON.parse(localStorage.getItem("youtube:watch-later") || "[]")
+                  .length,
+            ),
+          )
+          .toBe(1);
+        await activate(
+          app.getByRole("button", { name: "Load more videos", exact: true }),
+          touch,
+        );
+        await expect(
+          app.getByRole("button", {
+            name: "Watch Advanced engineering",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          app.getByRole("button", {
+            name: "Watch Learning next steps",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          app.getByRole("button", {
+            name: "Watch Inside the engineering portfolio",
+            exact: true,
+          }),
+        ).toHaveCount(1);
+      }
       await mkdir("portfolio-screenshots", { recursive: true });
       await page.screenshot({
         path: `portfolio-screenshots/${browserName}-youtube-library-${viewport.width}.png`,
@@ -342,7 +403,7 @@ for (const viewport of [
         });
         await expect(frame).toBeVisible();
         await noHorizontalOverflow(page);
-      await intactWindowLayout(page);
+        await intactWindowLayout(page);
         await page.setViewportSize(viewport);
       } else {
         // A keyboard user can return to search without a global shortcut stealing other apps' input.
@@ -354,13 +415,15 @@ for (const viewport of [
           .press("/");
         await expect(app.getByRole("searchbox")).toBeFocused();
       }
-      await activate(
-        app.getByRole("button", {
-          name: "Open playlist Learning library",
-          exact: true,
-        }),
-        touch,
-      );
+      if (!offline) {
+        await activate(
+          app.getByRole("button", {
+            name: "Open playlist Learning library",
+            exact: true,
+          }),
+          touch,
+        );
+      }
       await expect(frame).toBeVisible();
       await expect(
         app.getByRole("button", {
@@ -407,6 +470,7 @@ for (const viewport of [
         }),
       ).toBeVisible();
       expect(errors).toEqual([]);
+      if (offline) expect(requests).toEqual([]);
     } finally {
       await context.close();
     }
@@ -437,6 +501,7 @@ test("the first-visit hint is optional and does not replace the desktop", async 
 
 test("a fresh visitor opens YouTube from the launcher without enabling network", async ({ page }) => {
   await fixture(page);
+  const requests = offline ? await offlineQueue(page, false) : [];
   await page.goto("/");
   await expect(page.locator("#about")).toBeVisible();
   await page.getByRole("button", { name: "Applications menu", exact: true }).click();
@@ -445,6 +510,14 @@ test("a fresh visitor opens YouTube from the launcher without enabling network",
   await menu.getByTestId("whisker-menu-app-list")
     .getByRole("button", { name: "YouTube", exact: true }).click();
   const app = page.getByTestId("youtube-app");
+  if (offline) {
+    await expectOfflineLibrary(app);
+    await app.getByRole("button", { name: /^Watch later/ }).click();
+    await expect(app.getByText("Your next watch starts here")).toBeVisible();
+    await expect(app.locator("iframe")).toHaveCount(0);
+    expect(requests).toEqual([]);
+    return;
+  }
   await expect(app.getByRole("button", {
     name: "Watch Inside the engineering portfolio", exact: true,
   })).toBeVisible();
@@ -457,19 +530,23 @@ test("a fresh visitor opens YouTube from the launcher without enabling network",
 
 test("opening YouTube loads immediately despite an old network opt-out, including after reload", async ({ page }) => {
   await fixture(page);
+  const requests = offline ? await offlineQueue(page) : [];
   await page.goto("/");
   await expect(page.locator("#about")).toBeVisible();
   await page.evaluate(() => localStorage.setItem("allow-network", "false"));
-  const directoryRequest = page.waitForRequest(directoryRequestPattern);
+  const directoryRequest = offline ? null : page.waitForRequest(directoryRequestPattern);
   await page.goto("/?app=youtube");
-  await directoryRequest;
   const app = page.getByTestId("youtube-app");
+  if (offline) await openSavedVideo(app, false);
+  else await directoryRequest;
   await expect(app.getByRole("button", { name: "Enable network", exact: true })).toHaveCount(0);
   await expect(app.getByTitle("YouTube player for Inside the engineering portfolio", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("allow-network"))).toBe("false");
-  const reloadRequest = page.waitForRequest(directoryRequestPattern);
+  const reloadRequest = offline ? null : page.waitForRequest(directoryRequestPattern);
   await page.reload();
-  await reloadRequest;
+  if (offline) await openSavedVideo(app, false);
+  else await reloadRequest;
+  if (offline) expect(requests).toEqual([]);
   await expect(app.getByTitle("YouTube player for Inside the engineering portfolio", { exact: true })).toBeVisible();
   await expect(app.locator("iframe")).not.toHaveAttribute("src", /autoplay=1/);
   expect(await page.evaluate(() => localStorage.getItem("allow-network"))).toBe("false");

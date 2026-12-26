@@ -154,6 +154,12 @@ for (const viewport of [
         "https://x.com/AUnnippillil/status/2022722108921610324",
       );
       await expect(first).toContainText(snapshot.feed.posts[0].text);
+      // Clearing search restores keyboard focus above the timeline. In a short
+      // landscape window the photo is still outside the nested scrollport.
+      const photos = first.locator('img[loading="lazy"]');
+      await expect(photos).toHaveCount(snapshot.feed.posts[0].media.length);
+      await photos.first().scrollIntoViewIfNeeded();
+      await expect(photos.first()).toBeInViewport();
       await expect
         .poll(() =>
           first
