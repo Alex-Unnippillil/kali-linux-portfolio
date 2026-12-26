@@ -529,6 +529,7 @@
     "apps/quote/components/PlaylistBuilder.tsx",
     "apps/quote/components/Posterizer.tsx",
     "apps/quote/index.tsx",
+    "apps/quote/preferences.ts",
     "apps/radare2/components/GraphView.tsx",
     "apps/radare2/index.tsx",
     "apps/radare2/sample.json",

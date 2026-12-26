@@ -6,11 +6,33 @@ import styles from '../portfolio/portfolio.module.css';
 export default function ProjectGallery({ initialProject }: { initialProject?: string }) {
   const [selected, setSelected] = useState<Project | undefined>(() => projects.find((p) => p.slug === initialProject));
   const opener = useRef<HTMLButtonElement | null>(null);
+  const catalog = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const wasInDetails = useRef(false);
   useEffect(() => { setSelected(projects.find((p) => p.slug === initialProject)); }, [initialProject]);
-  const select = (project: Project, button: HTMLButtonElement) => { opener.current = button; setSelected(project); };
-  const back = () => { setSelected(undefined); requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
-  return <div className={styles.desktopCatalog}>
-    <div hidden={Boolean(selected)}><h1 className={styles.pageTitle}>Projects &amp; engineering labs</h1><p className={styles.pageIntro}>Source-backed projects, architecture notes and clearly labeled forks.</p><ProjectCatalog onSelect={select} /></div>
-    {selected && <ProjectDetails project={selected} onBack={back} />}
+  useEffect(() => {
+    if (!catalog.current) return;
+    if (selected) {
+      catalog.current.scrollTop = 0;
+      wasInDetails.current = true;
+    } else if (wasInDetails.current) {
+      catalog.current.scrollTop = scrollTop.current;
+      (opener.current ?? heading.current)?.focus({ preventScroll: true });
+      wasInDetails.current = false;
+    }
+  }, [selected]);
+  const select = (project: Project, button: HTMLButtonElement) => {
+    opener.current = button;
+    scrollTop.current = catalog.current?.scrollTop ?? 0;
+    setSelected(project);
+  };
+  return <div ref={catalog} className={styles.desktopCatalog}>
+    <div hidden={Boolean(selected)}>
+      <h1 ref={heading} tabIndex={-1} className={styles.pageTitle}>Projects &amp; engineering labs</h1>
+      <p className={styles.pageIntro}>Source-backed projects, architecture notes and clearly labeled forks.</p>
+      <ProjectCatalog onSelect={select} />
+    </div>
+    {selected && <ProjectDetails project={selected} onBack={() => setSelected(undefined)} />}
   </div>;
 }

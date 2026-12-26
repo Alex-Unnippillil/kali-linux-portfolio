@@ -1,4 +1,5 @@
 'use client';
+import { readPreference, savePreference } from '../preferences';
 import { useState, useMemo, useEffect } from 'react';
 
 interface Quote {
@@ -18,22 +19,22 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
   const [playlistName, setPlaylistName] = useState('');
   const [saved, setSaved] = useState<Record<string, number[]>>({});
 
+  const [notice, setNotice] = useState('');
+  const count = quotes.length;
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const stored = localStorage.getItem('quote-playlists');
-    if (stored) {
-      try {
-        setSaved(JSON.parse(stored));
-      } catch {
-        /* ignore */
-      }
-    }
-  }, []);
+    const stored = readPreference('quote-playlists');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return;
+    setSaved(Object.fromEntries(Object.entries(stored).flatMap(([name, list]) => {
+      if (!Array.isArray(list)) return [];
+      const valid = list.filter(i => Number.isInteger(i) && i >= 0 && i < count);
+      return valid.length ? [[name, Array.from(new Set(valid))]] : [];
+    })));
+  }, [count]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    localStorage.setItem('quote-playlists', JSON.stringify(saved));
-  }, [saved]);
+  const persist = (next: Record<string, number[]>) => {
+    setSaved(next);
+    setNotice(savePreference('quote-playlists', next) ? '' : 'Changes are available only until this window closes.');
+  };
 
   const items = useMemo(
     () =>
@@ -57,7 +58,7 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
   const saveCurrent = () => {
     const name = playlistName.trim();
     if (!name || !playlist.length) return;
-    setSaved((s) => ({ ...s, [name]: [...playlist] }));
+    persist({ ...saved, [name]: [...playlist] });
     setPlaylistName('');
   };
 
@@ -67,11 +68,9 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
   };
 
   const deletePlaylist = (name: string) => {
-    setSaved((s) => {
-      const next = { ...s };
-      delete next[name];
-      return next;
-    });
+    const next = { ...saved };
+    delete next[name];
+    persist(next);
   };
 
   useEffect(() => {
@@ -79,7 +78,7 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
     const url = new URL(window.location.href);
     if (playlist.length) url.searchParams.set('playlist', playlist.join(','));
     else url.searchParams.delete('playlist');
-    window.history.replaceState(null, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
   }, [playlist]);
 
   return (
@@ -88,8 +87,9 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
       <input
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search quotes"
-        className="px-2 py-1 mb-2 w-full rounded text-black"
+        placeholder="Find a quote for your playlist"
+        aria-label="Find a quote for your playlist"
+        className="px-2 py-1 mb-2 min-w-0 w-full rounded bg-slate-900 text-slate-100 border border-slate-600 min-h-10"
       />
       <ul className="max-h-40 overflow-auto border border-gray-700 rounded mb-2">
         {items.map(({ q, i }) => (
@@ -102,7 +102,7 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
             </span>
             <button
               onClick={() => toggle(i)}
-              className="px-2 py-1 bg-gray-700 rounded"
+              className="px-3 py-1 min-h-9 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-lg"
             >
               {playlist.includes(i) ? 'Remove' : 'Add'}
             </button>
@@ -114,16 +114,18 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
           value={playlistName}
           onChange={(e) => setPlaylistName(e.target.value)}
           placeholder="Playlist name"
-          className="px-2 py-1 w-full rounded text-black"
+          aria-label="Playlist name"
+          className="px-2 py-1 min-w-0 w-full rounded bg-slate-900 text-slate-100 border border-slate-600 min-h-10"
         />
         <button
           onClick={saveCurrent}
-          className="px-2 py-1 bg-gray-700 rounded"
-          disabled={!playlist.length}
+          className="px-3 py-1 min-h-9 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-lg"
+          disabled={!playlist.length || !playlistName.trim()}
         >
           Save
         </button>
       </div>
+      {notice && <p role="status">{notice}</p>}
       {Object.keys(saved).length > 0 && (
         <div className="mb-2">
           <h3 className="text-md mb-1">Saved Playlists</h3>
@@ -139,13 +141,14 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
                 <div className="flex gap-1">
                   <button
                     onClick={() => loadPlaylist(name)}
-                    className="px-2 py-1 bg-gray-700 rounded"
+                    className="px-3 py-1 min-h-9 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-lg"
                   >
                     Load
                   </button>
                   <button
+                    aria-label={`Delete playlist ${name}`}
                     onClick={() => deletePlaylist(name)}
-                    className="px-2 py-1 bg-gray-700 rounded"
+                    className="px-3 py-1 min-h-9 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-lg"
                   >
                     ✕
                   </button>
@@ -156,6 +159,7 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
         </div>
       )}
       <h3 className="text-md mb-1">Current Playlist</h3>
+      {!playlist.length && <p className="mb-2 text-sm">Add quotes above to start a playlist.</p>}
       <ol className="max-h-32 overflow-auto border border-gray-700 rounded">
         {playlist.map((i, idx) => (
           <li
@@ -166,10 +170,11 @@ export default function PlaylistBuilder({ quotes, playlist, setPlaylist }: Playl
               {quotes[i]?.content.slice(0, 50)} - {quotes[i]?.author}
             </span>
             <button
+              aria-label={`Remove quote ${idx + 1} from playlist`}
               onClick={() =>
                 setPlaylist(playlist.filter((_, j) => j !== idx))
               }
-              className="px-2 py-1 bg-gray-700 rounded"
+              className="px-3 py-1 min-h-9 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-lg"
             >
               ✕
             </button>

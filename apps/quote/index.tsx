@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { readPreference, savePreference } from './preferences';
 import Filter from 'bad-words';
 import { toPng } from 'html-to-image';
 import offlineQuotes from '../../public/quotes/quotes.json';
@@ -46,13 +47,15 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   humor: ['laugh', 'funny', 'humor'],
 };
 
-const processQuotes = (data: any[]): Quote[] => {
+const processQuotes = (data: unknown): Quote[] => {
+  if (!Array.isArray(data)) return [];
   const filter = new Filter();
   return data
+    .filter((q) => typeof (q?.content || q?.quote) === 'string' && (q.content || q.quote).trim())
     .map((q) => {
       const content = q.content || q.quote || '';
-      const author = q.author || 'Unknown';
-      let tags = Array.isArray(q.tags) ? q.tags.map((t: string) => t.toLowerCase()) : [];
+      const author = typeof q.author === 'string' && q.author.trim() ? q.author : 'Unknown';
+      let tags = Array.isArray(q.tags) ? q.tags.filter((t: unknown) => typeof t === 'string').map((t: string) => t.toLowerCase()) : [];
       if (!tags.length) {
         const lower = content.toLowerCase();
         Object.entries(CATEGORY_KEYWORDS).forEach(([cat, keywords]) => {
@@ -70,7 +73,11 @@ const processQuotes = (data: any[]): Quote[] => {
 const keyOf = (q: Quote) => `${q.content}—${q.author}`;
 
 export default function QuoteApp() {
-  const [quotes, setQuotes] = useState<Quote[]>(processQuotes(offlineQuotes as any[]));
+  const [base] = useState(() => processQuotes(offlineQuotes));
+  const [quotes, setQuotes] = useState(base);
+  const [notice, setNotice] = useState('');
+  const [ready, setReady] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [current, setCurrent] = useState<Quote | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [category, setCategory] = useState('');
@@ -88,52 +95,25 @@ export default function QuoteApp() {
   const [shuffle, setShuffle] = useState(false);
 
   useEffect(() => {
-    const fav = localStorage.getItem('quote-favorites');
-    if (fav) {
-      try { setFavorites(JSON.parse(fav)); } catch { /* ignore */ }
+    const favorites = readPreference('quote-favorites');
+    if (Array.isArray(favorites)) setFavorites(favorites.filter(item => typeof item === 'string'));
+    const all = [...base, ...processQuotes(readPreference('custom-quotes'))];
+    setQuotes(all);
+    const playlist = new URLSearchParams(window.location.search).get('playlist');
+    if (playlist) {
+      const ids = playlist.split(',').filter(n => /^\d+$/.test(n)).map(Number).filter(i => i < all.length);
+      setPlaylist(Array.from(new Set(ids)));
+      if (ids.length) setCurrent(all[ids[0]]);
     }
-    const custom = localStorage.getItem('custom-quotes');
-    if (custom) {
-      try {
-        const parsed = JSON.parse(custom);
-        setQuotes((q) => [...q, ...processQuotes(parsed)]);
-      } catch { /* ignore */ }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!quotes.length) return;
-    const params = new URLSearchParams(window.location.search);
-    const p = params.get('playlist');
-    if (p) {
-      const ids = p
-        .split(',')
-        .map((n) => parseInt(n, 10))
-        .filter((n) => !Number.isNaN(n) && n >= 0 && n < quotes.length);
-      if (ids.length) {
-        setPlaylist(ids);
-        setCurrent(quotes[ids[0]]);
-      }
-    }
-  }, [quotes]);
-
-  useEffect(() => {
-    if (!quotes.length) return;
+    setReady(true);
+    if (!all.length) return;
     const today = new Date().toISOString().slice(0, 10);
-    const stored = localStorage.getItem('daily-quote');
-    if (stored) {
-      try {
-        const obj = JSON.parse(stored);
-        if (obj.date === today) {
-          setDailyQuote(obj.quote);
-          return;
-        }
-      } catch { /* ignore */ }
-    }
-    const q = quotes[Math.floor(Math.random() * quotes.length)];
-    setDailyQuote(q);
-    localStorage.setItem('daily-quote', JSON.stringify({ date: today, quote: q }));
-  }, [quotes]);
+    const stored = readPreference('daily-quote') as { date?: string; quote?: unknown } | null;
+    const cached = stored?.date === today ? processQuotes([stored.quote])[0] : null;
+    const quote = cached ?? all[Math.floor(Math.random() * all.length)];
+    setDailyQuote(quote);
+    if (!cached) savePreference('daily-quote', { date: today, quote });
+  }, [base]);
 
   const filtered = useMemo(() => {
     const lower = search.toLowerCase();
@@ -187,21 +167,9 @@ export default function QuoteApp() {
   }, [filtered, currentIndex]);
 
   useEffect(() => {
-    changeQuote();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') {
-        nextQuote();
-      } else if (e.key === 'ArrowLeft') {
-        prevQuote();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [nextQuote, prevQuote]);
+    if (playing || !ready) return;
+    setCurrent(prev => prev && filtered.includes(prev) ? prev : filtered[0] ?? null);
+  }, [filtered, playing, ready]);
 
   useEffect(() => {
     if (!playing || !playOrder.length) return;
@@ -232,32 +200,42 @@ export default function QuoteApp() {
   const toggleFavorite = () => {
     if (!current) return;
     const key = keyOf(current);
-    setFavorites((favs) => {
-      const updated = favs.includes(key)
-        ? favs.filter((f) => f !== key)
-        : [...favs, key];
-      localStorage.setItem('quote-favorites', JSON.stringify(updated));
-      return updated;
-    });
+    const next = favorites.includes(key) ? favorites.filter(f => f !== key) : [...favorites, key];
+    setFavorites(next);
+    setNotice(savePreference('quote-favorites', next) ? '' : 'Favorites are available only until this window closes.');
   };
 
-  const importQuotes = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const importQuotes = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    file
-      .text()
-      .then((text) => {
-        try {
-          const parsed = JSON.parse(text);
-          setQuotes((q) => {
-            const processed = processQuotes(parsed);
-            const next = [...q, ...processed];
-            localStorage.setItem('custom-quotes', JSON.stringify(parsed));
-            return next;
-          });
-        } catch { /* ignore */ }
-      })
-      .catch(() => { /* ignore */ });
+    e.target.value = '';
+    setImporting(true);
+    try {
+      const processed = processQuotes(JSON.parse(await file.text()));
+      if (!processed.length) {
+        setNotice('No usable quotes found. Choose a JSON array with a content field for each quote.');
+        return;
+      }
+      const seen = new Set(quotes.map(keyOf));
+      const additions = processed.filter(q => {
+        if (seen.has(keyOf(q))) return false;
+        seen.add(keyOf(q));
+        return true;
+      });
+      if (!additions.length) {
+        setNotice('These quotes are already in your collection.');
+        return;
+      }
+      const next = [...quotes, ...additions];
+      setQuotes(next);
+      const saved = savePreference('custom-quotes', next.slice(base.length));
+      setNotice('Added ' + additions.length + (additions.length === 1 ? ' quote.' : ' quotes.') +
+        (saved ? '' : ' Available only until this window closes.'));
+    } catch {
+      setNotice('Unable to read this file. Choose a JSON array of quotes.');
+    } finally {
+      setImporting(false);
+    }
   };
 
   const shareCard = () => {
@@ -270,7 +248,7 @@ export default function QuoteApp() {
         link.href = dataUrl;
         link.click();
       })
-      .catch(() => { /* ignore */ });
+      .catch(() => setNotice('Unable to save this image. Try copying the quote.'));
   };
 
   const shareQuote = () => {
@@ -282,14 +260,14 @@ export default function QuoteApp() {
   const copyQuote = () => {
     if (!current) return;
     const text = `"${current.content}" — ${current.author}`;
-    copyToClipboard(text);
+    copyToClipboard(text).then(ok => setNotice(ok ? 'Quote copied.' : 'Copy failed. Select the quote to copy it manually.'));
   };
 
   const tweetQuote = () => {
     if (!current) return;
     const text = `"${current.content}" — ${current.author}`;
     const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const startPlaylist = () => {
@@ -321,9 +299,10 @@ export default function QuoteApp() {
     <div className="h-full w-full flex flex-col items-center justify-start bg-[var(--kali-bg)] text-[var(--color-text)] p-4 overflow-auto">
       {dailyQuote && (
         <div
-          className="mb-6 w-full max-w-2xl rounded-lg p-4 text-left shadow-lg backdrop-blur kali-panel"
+          className="mb-4 w-full max-w-2xl [overflow-wrap:anywhere] rounded-lg p-4 text-left shadow-lg backdrop-blur kali-panel"
           id="daily-quote"
         >
+          <h2 className="mb-1 text-xs tracking-widest uppercase font-semibold">Quote of the day</h2>
           <p className="text-base font-medium italic leading-relaxed daily-quote-text">
             &ldquo;{dailyQuote.content}&rdquo;
           </p>
@@ -332,7 +311,22 @@ export default function QuoteApp() {
           </p>
         </div>
       )}
-      <div className="w-full max-w-2xl flex flex-col items-center">
+      <div className="w-full max-w-2xl flex flex-col items-center [overflow-wrap:anywhere]">
+        <div
+          role="group"
+          aria-label="Browse quotes"
+          tabIndex={0}
+          className="w-full rounded-2xl focus-visible:outline focus-visible:outline-sky-400"
+          onKeyDown={(e) => {
+            if (playing || e.altKey || e.ctrlKey || e.metaKey) return;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === 'ArrowRight') nextQuote();
+              else prevQuote();
+            }
+          }}
+        >
         <div
           ref={cardRef}
           id="quote-card"
@@ -349,67 +343,42 @@ export default function QuoteApp() {
               <p className="mb-6 text-xl font-medium leading-8 tracking-tight quote-card-content sm:text-2xl sm:leading-9">
                 {current.content}
               </p>
-              <p className="text-right text-base font-semibold uppercase tracking-[0.35em] quote-card-author">
+              <p className="text-right text-sm font-semibold uppercase tracking-wider quote-card-author">
                 {current.author}
               </p>
-              <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                <button
-                  onClick={copyQuote}
-                  className="rounded-full p-1.5 transition kali-icon-button"
-                  aria-label="Copy quote"
-                >
-                  <CopyIcon className="w-6 h-6" />
-                </button>
-                <button
-                  onClick={tweetQuote}
-                  className="rounded-full p-1.5 transition kali-icon-button"
-                  aria-label="Tweet quote"
-                >
-                  <TwitterIcon className="w-6 h-6" />
-                </button>
-              </div>
-              <div className="absolute left-4 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                <button
-                  onClick={prevQuote}
-                  className="rounded-full p-2 text-lg font-semibold transition kali-icon-button"
-                  aria-label="Previous quote"
-                >
-                  ←
-                </button>
-                <kbd className="text-[10px] font-semibold tracking-widest kbd-hint">←</kbd>
-              </div>
-              <div className="absolute right-4 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                <button
-                  onClick={nextQuote}
-                  className="rounded-full p-2 text-lg font-semibold transition kali-icon-button"
-                  aria-label="Next quote"
-                >
-                  →
-                </button>
-                <kbd className="text-[10px] font-semibold tracking-widest kbd-hint">→</kbd>
-              </div>
             </div>
           ) : (
             <p>No quotes found.</p>
           )}
         </div>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <div className="mt-3 flex flex-wrap justify-center items-center gap-3">
+          <button className="rounded-full h-10 w-10 kali-icon-button" onClick={prevQuote} disabled={playing || !filtered.length} aria-label="Previous quote">←</button>
+          <span className="text-sm tabular-nums" aria-live="polite">
+            {playing ? (playIndex + 1) + ' / ' + playOrder.length : (current ? currentIndex + 1 : 0) + ' / ' + filtered.length}
+          </span>
+          <button className="rounded-full h-10 w-10 kali-icon-button" onClick={nextQuote} disabled={playing || !filtered.length} aria-label="Next quote">→</button>
+          <button className="rounded-full h-10 w-10 kali-icon-button" onClick={copyQuote} disabled={!current} aria-label="Copy quote"><CopyIcon className="w-5 h-5" /></button>
+          <button className="rounded-full h-10 w-10 kali-icon-button" onClick={tweetQuote} disabled={!current} aria-label="Tweet quote"><TwitterIcon className="w-5 h-5" /></button>
+        </div>
+        </div>
+        <p role="status" className="mt-2 text-center text-sm">{notice}</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-3">
           <button
             className="px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button kali-chip-button--accent"
             onClick={changeQuote}
-            disabled={playing}
+            disabled={playing || !filtered.length}
           >
             New Quote
           </button>
           <button
             className="px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button"
-            onClick={toggleFavorite}
+            onClick={toggleFavorite} disabled={!current}
           >
             {isFav ? 'Unfavorite' : 'Favorite'}
           </button>
           <button
             className="px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button"
-            onClick={shareCard}
+            onClick={shareCard} disabled={!current}
           >
             Share as Card
           </button>
@@ -422,18 +391,19 @@ export default function QuoteApp() {
           {canShare() && (
             <button
               className="px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button"
-              onClick={shareQuote}
+              onClick={shareQuote} disabled={!current}
             >
               Share
             </button>
           )}
-          <label className="cursor-pointer px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button kali-chip-button--dashed">
+          <label className="cursor-pointer focus-within:ring-2 px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button kali-chip-button--dashed">
             Import
             <input
               type="file"
               accept="application/json"
-              className="hidden"
+              className="sr-only"
               aria-label="Import custom quotes"
+              disabled={importing || !ready}
               onChange={importQuotes}
             />
           </label>
@@ -472,7 +442,7 @@ export default function QuoteApp() {
             ))}
           </select>
         </div>
-        <PlaylistBuilder quotes={quotes} playlist={playlist} setPlaylist={setPlaylist} />
+        {ready && <PlaylistBuilder quotes={quotes} playlist={playlist} setPlaylist={ids => { setPlaying(false); setPlaylist(ids); }} />}
         <div className="mt-4 flex flex-wrap justify-center gap-3">
           <button
             className="px-5 py-2 text-sm font-semibold uppercase tracking-wide transition kali-chip-button"
@@ -560,9 +530,8 @@ export default function QuoteApp() {
           outline-offset: 2px;
           box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus-ring) 35%, transparent);
         }
-        .kbd-hint {
-          color: color-mix(in srgb, var(--color-text) 55%, transparent);
-        }
+        .kali-icon-button:disabled { opacity: 0.45; }
+        @media (prefers-reduced-motion: reduce) { .animate-quote { animation: none !important; } }
         .kali-chip-button {
           border-radius: 9999px;
           border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);

@@ -76,5 +76,5 @@ self.onmessage = (e) => {
     width,
     horizontalLayout: layout === 'smush' ? 'controlled smushing' : layout,
   });
-  self.postMessage({ type: 'render', output: rendered });
+  self.postMessage({ type: 'render', id: e.data.id, output: rendered });
 };

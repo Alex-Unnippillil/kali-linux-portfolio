@@ -23,6 +23,8 @@ const FigletApp = () => {
   const [wrap, setWrap] = useState(false);
   const [announce, setAnnounce] = useState('');
   const workerRef = useRef(null);
+  const renderId = useRef(0);
+  const uploadId = useRef(0);
   const frameRef = useRef(null);
   const announceTimer = useRef(null);
   const preRef = useRef(null);
@@ -52,7 +54,12 @@ const FigletApp = () => {
       const controller = new AbortController();
       const { signal } = controller;
       const sharedFont = readFigletOptions(location.search).font;
-      workerRef.current = new Worker(new URL('./worker.js', import.meta.url));
+      try {
+        workerRef.current = new Worker(new URL('./worker.js', import.meta.url));
+      } catch {
+        setError('Unable to start the FIGlet renderer. Check browser permissions and reopen this window.');
+        return undefined;
+      }
       workerRef.current.onerror = () => setError('Unable to load the FIGlet renderer.');
       workerRef.current.onmessage = (e) => {
         if (signal.aborted) return;
@@ -72,6 +79,7 @@ const FigletApp = () => {
             { name: e.data.font, preview: e.data.preview, mono: e.data.mono },
           ]);
         } else if (e.data?.type === 'render') {
+          if (e.data.id !== renderId.current) return;
           setRawOutput(e.data.output);
           setAnnounce('Preview updated');
           clearTimeout(announceTimer.current);
@@ -124,12 +132,15 @@ const FigletApp = () => {
   }, [setFont]);
 
   const updateFiglet = useCallback(() => {
-    if (workerRef.current && fontReady && Number.isInteger(width) && width >= 20 && width <= 200) {
-      workerRef.current.postMessage({ type: 'render', text, font, width, layout });
+    if (text.trim() && workerRef.current && fontReady && Number.isInteger(width) && width >= 20 && width <= 200) {
+      workerRef.current.postMessage({ type: 'render', id: renderId.current, text, font, width, layout });
     }
   }, [text, font, width, layout, fontReady]);
 
   useEffect(() => {
+    renderId.current += 1;
+    setRawOutput('');
+    setAnnounce('');
     if (frameRef.current) cancelAnimationFrame(frameRef.current);
     frameRef.current = requestAnimationFrame(updateFiglet);
     return () => cancelAnimationFrame(frameRef.current);
@@ -206,7 +217,7 @@ const FigletApp = () => {
         announceTimer.current = setTimeout(() => setAnnounce(''), 2000);
       })
       .catch(() => {
-        /* ignore export errors */
+        setAnnounce('PNG export failed. Try downloading the text file.');
       });
   };
 
@@ -228,15 +239,16 @@ const FigletApp = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const name = file.name.replace(/\.flf$/i, '');
+    const id = ++uploadId.current;
     e.target.value = '';
     try {
       const data = await file.text();
-      if (!workerRef.current) return;
+      if (!workerRef.current || id !== uploadId.current) return;
       uploadedFonts.current[name] = data;
       setError('');
       workerRef.current.postMessage({ type: 'load', name, data, select: true });
     } catch {
-      setError('Unable to read the selected file.');
+      if (id === uploadId.current) setError('Unable to read the selected file.');
     }
   };
 
@@ -276,8 +288,16 @@ const FigletApp = () => {
 
   return (
     <div className="flex flex-col h-full w-full overflow-auto bg-ub-cool-grey text-white font-mono">
-      {error && <p role="alert">{error}</p>}
-      <div className="p-2 flex flex-wrap gap-2 bg-ub-gedit-dark items-center">
+      {error && <p className="p-3 text-amber-100 bg-amber-950" role="alert">{error}</p>}
+      <div className="shrink-0 p-3 flex flex-wrap gap-3 bg-slate-900 items-center accent-sky-400 [&_button]:min-h-9 [&_button]:px-3 [&_button:disabled]:opacity-50 [&_input]:max-w-full [&_select]:min-h-8">
+        <input
+          type="text"
+          className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 text-white"
+          placeholder="Type a message to preview your banner"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label="Text to convert"
+        />
         <label className="flex items-center gap-1 text-sm">
           <input
             type="checkbox"
@@ -316,14 +336,6 @@ const FigletApp = () => {
             ))}
           </select>
         )}
-        <input
-          type="text"
-          className="flex-1 px-2 bg-gray-700 text-white"
-          placeholder="Type here"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          aria-label="Text to convert"
-        />
         <label className="flex items-center gap-1 text-sm">
           Size
           <input
@@ -407,11 +419,13 @@ const FigletApp = () => {
           onClick={() => setWrap((w) => !w)}
           className="px-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
           aria-label="Toggle wrap"
+          aria-pressed={wrap}
         >
           {wrap ? 'No Wrap' : 'Wrap'}
         </button>
         <button
           onClick={copyAll}
+          disabled={!output}
           className="px-2 bg-blue-700 hover:bg-blue-600 rounded text-white"
           aria-label="Copy all"
         >
@@ -419,6 +433,7 @@ const FigletApp = () => {
         </button>
         <button
           onClick={exportPNG}
+          disabled={!output}
           className="px-2 bg-green-700 hover:bg-green-600 rounded text-white"
           aria-label="Export PNG"
         >
@@ -426,6 +441,7 @@ const FigletApp = () => {
         </button>
         <button
           onClick={exportText}
+          disabled={!output}
           className="px-2 bg-purple-700 hover:bg-purple-600 rounded text-white"
           aria-label="Export text file"
         >
@@ -445,6 +461,10 @@ const FigletApp = () => {
         </label>
       </div>
       <div className="flex-1 min-h-36 overflow-auto bg-black">
+        {!text.trim() && !error && <p className="p-4 text-sm text-sky-200">Type above to preview a banner, then copy it or save a PNG or TXT file.</p>}
+        {text.trim() && (!Number.isInteger(width) || width < 20 || width > 200) && (
+          <p role="alert" className="p-4 text-amber-200">Choose a whole width from 20 to 200.</p>
+        )}
         <pre
           ref={preRef}
           aria-label="ASCII preview"
