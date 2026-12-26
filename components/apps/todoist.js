@@ -18,9 +18,9 @@ const WIP_LIMITS = {
 };
 
 const PRIORITY_COLORS = {
-  high: 'bg-red-500',
-  medium: 'bg-ubt-gedit-orange',
-  low: 'bg-ubt-green',
+  high: 'bg-red-100 text-red-900',
+  medium: 'bg-amber-100 text-amber-900',
+  low: 'bg-emerald-100 text-emerald-900',
 };
 
 function localDay(date = new Date()) {
@@ -534,10 +534,12 @@ export default function Todoist() {
   const renderTask = (group, task) => {
     const isEditing = editingTask.group === group && editingTask.id === task.id;
     const today = localDay();
-    let chipColor = 'bg-blue-100 text-blue-700';
+    const priority = task.priority === 'low' || task.priority === 'high' ? task.priority : 'medium';
+    const priorityLabel = priority[0].toUpperCase() + priority.slice(1) + ' priority';
+    let chipColor = 'bg-blue-100 text-blue-900';
     if (task.due) {
-      if (task.due < today) chipColor = 'bg-red-100 text-red-700';
-      else if (task.due === today) chipColor = 'bg-yellow-100 text-yellow-700';
+      if (task.due < today) chipColor = 'bg-red-100 text-red-900';
+      else if (task.due === today) chipColor = 'bg-yellow-100 text-yellow-900';
     }
     return (
       <div key={JSON.stringify([group, task.id])} className="mb-1.5">
@@ -562,9 +564,13 @@ export default function Todoist() {
           <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
             <div className="flex items-center">
               <span
-                className={`w-2 h-2 rounded-full mr-2 ${PRIORITY_COLORS[task.priority]}`}
-                aria-label={`priority ${task.priority}`}
-              />
+                role="img"
+                className={`grid h-5 w-5 shrink-0 place-items-center rounded-md mr-2 text-xs font-bold ${PRIORITY_COLORS[priority]}`}
+                aria-label={priorityLabel}
+                title={priorityLabel}
+              >
+                {priorityLabel[0]}
+              </span>
               <div className={`min-w-0 font-medium ${task.completed ? 'line-through text-slate-600' : ''}`}>{task.title}</div>
             </div>
             <div className="flex flex-wrap gap-2 text-xs text-slate-600">
@@ -764,7 +770,7 @@ export default function Todoist() {
 
   return (
     <div
-      className="flex h-full w-full flex-col overflow-auto bg-slate-100 text-slate-900 [&_input]:bg-white [&_select]:bg-white [&_input]:text-slate-900 [&_select]:text-slate-900 [&_input]:rounded [&_select]:rounded [&_input]:min-w-0 [&_input]:max-w-full [&_input]:placeholder:text-slate-600 [&_input]:border-slate-400 [&_select]:border-slate-400 [&_button:focus-visible]:outline [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-blue-600"
+      className="relative flex h-full w-full flex-col overflow-auto bg-slate-100 text-slate-900 [&_input]:bg-white [&_select]:bg-white [&_input]:text-slate-900 [&_select]:text-slate-900 [&_input]:rounded [&_select]:rounded [&_input]:min-w-0 [&_input]:max-w-full [&_input]:placeholder:text-slate-700 [&_input]:border-slate-500 [&_select]:border-slate-500 [&_button:focus-visible]:outline [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-blue-600"
       role="region"
       aria-label="Tasks"
       onKeyDown={(event) => {
@@ -775,7 +781,7 @@ export default function Todoist() {
         }
       }}
     >
-      <aside aria-label="Projects" className="flex gap-1 flex-wrap border-b border-slate-700 p-2 bg-slate-900">
+      <div role="group" aria-label="Projects" className="flex gap-1 flex-wrap border-b border-slate-700 p-2 bg-slate-900">
         <button
           aria-pressed={activeProject === 'all'}
           onClick={() => setActiveProject('all')}
@@ -801,7 +807,7 @@ export default function Todoist() {
             {name}
           </button>
         ))}
-      </aside>
+      </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div aria-live="polite" className="sr-only" ref={liveRef} />
         {storageWarning && <p role="alert" className="bg-amber-100 p-2">{storageWarning}</p>}
@@ -932,13 +938,13 @@ export default function Todoist() {
                   key={id}
                   aria-pressed={view === id}
                   onClick={() => setView(id)}
-                  className="rounded border border-slate-400 bg-white px-2 py-1 text-sm font-medium text-slate-800 hover:bg-sky-100 aria-pressed:border-sky-800 aria-pressed:bg-sky-800 aria-pressed:text-white"
+                  className="rounded border border-slate-500 bg-white px-2 py-1 text-sm font-medium text-slate-800 hover:bg-sky-100 aria-pressed:border-sky-800 aria-pressed:bg-sky-800 aria-pressed:text-white"
                 >
                   {title}
                 </button>
               ))}
             </div>
-            <div role="group" aria-label="Transfer tasks" className="flex flex-wrap gap-1 text-sm text-blue-900">
+            <div role="group" aria-label="Transfer tasks" className="flex flex-wrap gap-1 text-sm font-medium text-blue-900">
               <button className="rounded px-2 py-1 hover:bg-blue-100" onClick={() => handleExport(false)}>Export</button>
               <button className="rounded px-2 py-1 hover:bg-blue-100" onClick={() => handleExport(true)}>Export CSV</button>
               <label className="cursor-pointer rounded px-2 py-1 hover:bg-blue-100 focus-within:ring-2 focus-within:ring-blue-600">

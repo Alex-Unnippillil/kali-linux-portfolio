@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useOPFS from '../../hooks/useOPFS';
 import useFileSystemNavigator from '../../hooks/useFileSystemNavigator';
+import { fileDraftKey } from '../../services/fileExplorer/recents';
 import { ensureHandlePermission } from '../../services/fileExplorer/permissions';
 import {
   findNodeByPathIds,
@@ -325,9 +326,7 @@ export default function FileExplorer({ context, initialPath, path: pathProp } = 
     try {
       setLoading(true);
       const { text: streamed, file: fetched, binary } = await readFileContent(file.handle);
-      // Scope drafts to their folder. Root drafts keep the original name.
-      const key = [...path.map(entry => entry.name).filter(Boolean), file.name];
-      const draftKey = key.length === 1 ? file.name : encodeURIComponent(JSON.stringify(key));
+      const draftKey = !binary && opfsSupported ? await fileDraftKey(path, file.name, root) : null;
       const unsaved = !binary && opfsSupported ? await loadBuffer(draftKey) : null;
       if (fileRequest.current !== request) return;
       const text = unsaved ?? streamed;

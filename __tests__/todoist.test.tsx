@@ -111,3 +111,14 @@ it('preserves unreadable task storage and reports unsaved changes', () => {
   expect(localStorage.getItem('portfolio-tasks')).toBe('{"Today":false}');
   expect(screen.getByText('Temporary')).toBeInTheDocument();
 });
+
+it('names the project controls and exposes task priorities without relying on color', () => {
+  localStorage.setItem('portfolio-tasks', JSON.stringify({
+    Today: [{ id: '1', title: 'Plan', priority: 'high' }, { id: '2', title: 'Imported' }],
+  }));
+  render(<Todoist />);
+  const projects = screen.getByRole('group', { name: 'Projects' });
+  expect(within(projects).getByRole('button', { name: 'All Projects' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('img', { name: 'High priority' })).toHaveTextContent('H');
+  expect(screen.getByRole('img', { name: 'Medium priority' })).toHaveTextContent('M');
+});

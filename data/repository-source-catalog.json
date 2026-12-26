@@ -1486,6 +1486,7 @@
     "tests/portfolio/taskbar-os.spec.ts",
     "tests/portfolio/utilities-polish.spec.ts",
     "tests/portfolio/word-search-page.spec.ts",
+    "tests/portfolio/workspace-layout.spec.ts",
     "tests/portfolio/workspace-media.spec.ts",
     "tests/portfolio/workspace-polish.spec.ts",
     "tests/portfolio/workspace-productivity.spec.ts",
