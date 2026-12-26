@@ -208,14 +208,19 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
     [genInvert, genLevel],
   );
 
-  const { png: genPng, svg: genSvg, error: genError } = useQrPreview(genText, genOpts, mode === 'generate');
+  const { png: genPng, svg: genSvg, error: genError } = useQrPreview(genText, genOpts, mode === 'generate' && !!genText);
+  const copyRequest = useRef(0);
+  useEffect(() => {
+    copyRequest.current += 1;
+  }, [genText, mode, result]);
 
   const copy = async (text: string) => {
+    const id = ++copyRequest.current;
     try {
       await navigator.clipboard.writeText(text);
-      setNotice('Copied to clipboard');
+      if (id === copyRequest.current) setNotice('Copied to clipboard');
     } catch {
-      setNotice('Clipboard unavailable. Select the text and copy it manually.');
+      if (id === copyRequest.current) setNotice('Clipboard unavailable. Select the text and copy it manually.');
     }
   };
 
@@ -371,10 +376,18 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
       )}
 
       {mode === 'generate' && (
-        <div className="flex h-full flex-col gap-3 overflow-auto rounded-xl border border-kali-border/70 bg-kali-surface/80 p-3">
-          <label htmlFor="qr-generate-text" className="text-sm text-kali-text">
-            Content
-          </label>
+        <div className="flex shrink-0 flex-col gap-3 rounded-xl border border-kali-border/70 bg-kali-surface/80 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="qr-generate-text" className="font-semibold">Content</label>
+            <button
+              type="button"
+              disabled={!genText}
+              onClick={() => { setGenText(''); setNotice(''); }}
+              className="rounded-lg border border-kali-border/70 px-3 py-2 text-sm disabled:opacity-40 hover:bg-kali-surface"
+            >
+              Clear content
+            </button>
+          </div>
           <textarea
             id="qr-generate-text"
             value={genText}
@@ -416,6 +429,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
             </label>
           </div>
 
+          {!genText && <p className="rounded-lg border border-dashed border-kali-border p-4 text-sm">Enter text or a link to preview your code. Generation runs locally.</p>}
           {genError && (
             <p className="rounded-lg border border-kali-error/60 bg-kali-error/10 px-3 py-2 text-sm text-kali-error">
               {genError}
@@ -426,7 +440,7 @@ const QRTool = ({ windowMeta }: QRToolProps) => {
             <img
               src={genPng}
               alt="Generated QR preview"
-              className="h-48 w-48 rounded-lg border border-kali-border/70 bg-white p-1"
+              className="mx-auto aspect-square h-auto w-48 max-w-full rounded-lg border border-kali-border/70 bg-white p-1"
             />
           )}
 

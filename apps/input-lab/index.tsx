@@ -52,7 +52,7 @@ export default function InputLab() {
   ).length;
   const caretEvents = eventLog.filter((event) => event.type === 'caret').length;
   const keyboardEvents = eventLog.filter((event) => event.type === 'keydown').length;
-  const latestEvent = eventLog[eventLog.length - 1];
+  const latestEvent = visibleEvents[visibleEvents.length - 1];
 
   const logEvent = (type: string, details: Record<string, unknown> = {}) => {
     if (isLoggingPaused) return;
@@ -147,7 +147,7 @@ export default function InputLab() {
     : 'border-[color:var(--kali-blue)] bg-[color:color-mix(in_srgb,var(--kali-blue),transparent_86%)] text-[color:var(--kali-text)] motion-safe:animate-pulse motion-reduce:animate-none';
 
   return (
-    <div className="min-h-full bg-kali-background p-4 text-kali-text">
+    <div className="h-full overflow-auto bg-kali-background p-4 text-kali-text [&_button]:min-h-9 [&_select]:min-h-9">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
         <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-kali-surface/90 p-5 text-[color:var(--kali-text)] shadow-kali-panel backdrop-blur-xl">
           <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(140%_120%_at_50%_-30%,rgba(80,157,255,0.38),rgba(25,48,108,0.16)_45%,transparent)]" />
@@ -249,6 +249,7 @@ export default function InputLab() {
                 onClick={handleCaret}
                 className="w-full rounded-lg border border-[color:color-mix(in_srgb,var(--kali-panel-border),transparent_25%)] bg-kali-background/80 px-3 py-2 text-base text-[color:var(--kali-text)] placeholder:text-[color:color-mix(in_srgb,var(--kali-text)_55%,transparent)] focus:border-kali-control focus:outline-none focus:ring-2 focus:ring-kali-control/40"
                 aria-label="Text"
+                placeholder="Type here or move the caret"
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'input-lab-error' : undefined}
               />
@@ -350,9 +351,16 @@ export default function InputLab() {
                   </option>
                 ))}
               </select>
+              <span className="tabular-nums">{visibleEvents.length} of {eventLog.length} shown</span>
+              {eventFilter !== 'all' && (
+                <button type="button" onClick={() => setEventFilter('all')} className="rounded-lg bg-kali-panel px-3 text-kali-text underline">
+                  Show all events
+                </button>
+              )}
             </div>
+            <p className="mt-2 text-xs">The log keeps the last {MAX_LOG_ENTRIES} events. Export includes only visible entries.</p>
             <pre className="mt-4 max-h-64 flex-1 overflow-y-auto rounded-lg border border-[color:color-mix(in_srgb,var(--kali-terminal-green),transparent_80%)] bg-[color:color-mix(in_srgb,var(--kali-panel)_82%,var(--kali-terminal-green)_12%)] p-4 text-xs text-[color:var(--kali-terminal-text)] shadow-inner shadow-black/40">
-              <code className="block whitespace-pre-wrap font-mono text-[color:var(--kali-terminal-green)]">
+              <code className="block whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[color:var(--kali-terminal-green)]">
                 {isExportDisabled && eventFilter !== 'all'
                   ? 'No matching events. Choose another event type.'
                   : isExportDisabled

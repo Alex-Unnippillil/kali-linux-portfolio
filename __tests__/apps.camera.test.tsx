@@ -183,6 +183,22 @@ describe('Camera app', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
+  it('stops capturing if the active device disconnects', async () => {
+    const target = Object.assign(new EventTarget(), mediaTrack);
+    getUserMedia.mockResolvedValueOnce({
+      ...mockStream,
+      getVideoTracks: () => [target],
+    } as MediaStream);
+    render(<CameraApp />);
+    expect(screen.getByRole('button', { name: 'Stop camera' })).toBeDisabled();
+    await startCamera();
+    act(() => { target.dispatchEvent(new Event('ended')); });
+    expect(screen.getByRole('alert')).toHaveTextContent('camera disconnected');
+    expect(screen.getByRole('button', { name: 'Shoot' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Start camera' })).toBeEnabled();
+    expect(trackStop).toHaveBeenCalled();
+  });
+
   it('Stop stops tracks', async () => {
     render(<CameraApp />);
     await startCamera();

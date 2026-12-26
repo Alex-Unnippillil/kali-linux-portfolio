@@ -246,6 +246,9 @@ export default function AsciiArt() {
     frameRef.current = requestAnimationFrame(step);
   }, [imageFile, charSet, density, cellSize, paletteName, useColor, contrast, brightness]);
 
+  const validSize = Number.isInteger(cellSize) && cellSize >= 4 && cellSize <= 32;
+  const canExport = !!plainAscii && (!imageFile || (!!colors && validSize && !!charSet));
+
   const handleFile = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -257,11 +260,19 @@ export default function AsciiArt() {
     undoStack.current = [];
     redoStack.current = [];
     setTypingMode(false);
+    setMessage('');
     setImageFile(file);
   };
 
   useEffect(() => {
     let active = true;
+    if (imageFile) {
+      setColors(null);
+      setPlainAscii('');
+      setAsciiHtml('');
+      setAnsiAscii('');
+      setAltText('');
+    }
     void processFile(() => active).catch(() => {
       if (active) setMessage('This image could not be processed. Choose a different image.');
     });
@@ -269,7 +280,7 @@ export default function AsciiArt() {
       active = false;
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     };
-  }, [processFile]);
+  }, [processFile, imageFile]);
 
   const copyAscii = async () => {
     try {
@@ -355,6 +366,7 @@ export default function AsciiArt() {
 
   // Typing mode handlers
   const toggleTypingMode = () => {
+    setMessage('');
     setTypingMode(!typingMode);
     setAltText('Custom ASCII art typing mode');
   };
@@ -414,14 +426,15 @@ export default function AsciiArt() {
   };
 
   return (
-    <div className="h-full w-full flex flex-col p-4 bg-ub-cool-grey text-white overflow-auto">
-      <div className="mb-2 flex flex-wrap gap-2">
+    <div className="h-full w-full flex flex-col p-4 bg-slate-950 text-white overflow-auto accent-sky-400 [&_button]:min-h-9 [&_button:disabled]:opacity-40 [&_input]:min-w-0 [&_label]:max-w-full [&_select]:min-h-9 [&_select]:rounded-lg">
+      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-3 rounded-xl bg-slate-900 p-3 text-sm">
+        <p className="w-full text-sky-200">Choose an image up to 2 MB and 4 megapixels, or start in Typing Mode.</p>
         <input
           type="file"
           accept="image/*"
           aria-label="Choose an image"
           onChange={handleFile}
-          className="mb-2"
+          className="max-w-full file:rounded-lg file:bg-sky-300 file:border-0 file:px-3 file:py-2 file:mr-2"
         />
         <label className="flex items-center gap-2">
           Charset:
@@ -444,8 +457,9 @@ export default function AsciiArt() {
               setDensity(chars.length);
             }}
             className="bg-gray-700"
-            defaultValue="standard"
+            value={Object.keys(presetCharSets).find(key => presetCharSets[key] === charSet) ?? 'custom'}
           >
+            <option value="custom" disabled>Custom</option>
             {Object.keys(presetCharSets).map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -544,7 +558,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={copyAscii}
-          disabled={!plainAscii}
+          disabled={!canExport}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           Copy Text
@@ -552,7 +566,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={downloadAnsi}
-          disabled={!plainAscii}
+          disabled={!canExport}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           ANSI
@@ -560,7 +574,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={downloadTxt}
-          disabled={!plainAscii}
+          disabled={!canExport}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           TXT
@@ -568,7 +582,7 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={downloadPng}
-          disabled={!plainAscii}
+          disabled={!canExport || !validSize}
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           Export PNG
@@ -585,6 +599,7 @@ export default function AsciiArt() {
             <button
               type="button"
               onClick={undo}
+              disabled={!undoStack.current.length}
               className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
             >
               Undo
@@ -592,6 +607,7 @@ export default function AsciiArt() {
             <button
               type="button"
               onClick={redo}
+              disabled={!redoStack.current.length}
               className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
             >
               Redo
@@ -601,12 +617,15 @@ export default function AsciiArt() {
         <button
           type="button"
           onClick={playAltText}
+          disabled={!altText}
+          title="Read image description aloud"
           className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded"
         >
           Alt
         </button>
       </div>
       {message && <p role="status" className="mb-2">{message}</p>}
+      {!validSize && <p role="alert">Choose a whole cell size between 4 and 32.</p>}
       {!charSet && <p role="alert">Enter at least one character to convert an image.</p>}
       {imgSrc && !typingMode && (
         <img
@@ -622,7 +641,7 @@ export default function AsciiArt() {
           value={plainAscii}
           onChange={handleEditorChange}
           onKeyDown={handleEditorKeyDown}
-          className="flex-1 font-mono bg-gray-800 text-white resize-none"
+          className="min-h-36 flex-1 font-mono bg-gray-800 text-white resize-none"
           style={{
             lineHeight: `${cellSize}px`,
             fontSize: `${cellSize}px`,
@@ -634,7 +653,7 @@ export default function AsciiArt() {
       ) : (
         <pre
           aria-label="ASCII preview"
-          className="min-h-32 font-mono whitespace-pre overflow-auto flex-1"
+          className="min-h-32 rounded-xl border border-slate-700 bg-slate-900 p-3 font-mono whitespace-pre overflow-auto flex-1"
           dangerouslySetInnerHTML={{ __html: asciiHtml }}
         />
       )}

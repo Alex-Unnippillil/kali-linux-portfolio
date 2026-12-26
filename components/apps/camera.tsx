@@ -175,6 +175,22 @@ const CameraApp = () => {
     setStatus('idle');
   }, [stopTracks]);
 
+  useEffect(() => {
+    if (status !== 'streaming') return;
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    const disconnected = () => {
+      stopStream();
+      setError('The camera disconnected. Reconnect it or choose another source, then start again.');
+    };
+    if (track.readyState === 'ended') {
+      disconnected();
+      return;
+    }
+    track.addEventListener?.('ended', disconnected);
+    return () => track.removeEventListener?.('ended', disconnected);
+  }, [status, stopStream]);
+
   const loadDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     try {
@@ -741,7 +757,7 @@ const CameraApp = () => {
     if (event.key === 'Escape') {
       if (countdown > 0) cancelCountdown();
       else if (isRecording) stopRecording();
-      else if (status === 'streaming') stopStream();
+      else if (status === 'streaming' || status === 'loading') stopStream();
       else return;
       event.stopPropagation();
       return;
@@ -770,15 +786,15 @@ const CameraApp = () => {
   const canPause = !!mediaRecorderRef.current && typeof mediaRecorderRef.current.pause === 'function';
 
   return (
-    <div className="flex h-full w-full flex-col overflow-auto bg-[#11141a] text-slate-100" onKeyDown={onKeyDown}>
+    <div className="flex h-full w-full flex-col overflow-auto bg-slate-950 text-slate-100 accent-sky-400 [&_button]:min-h-9 [&_button:disabled]:opacity-50 [&_button:disabled]:cursor-not-allowed [&_button:focus-visible]:outline-sky-400 [&_button:enabled:hover]:brightness-125" onKeyDown={onKeyDown}>
       <div className="sr-only" aria-live="polite">
         {liveMessage} {countdown > 0 ? `Countdown ${countdown}` : ''}
       </div>
 
       <div className="mx-auto flex h-full w-full max-w-6xl flex-1 flex-col p-2">
-        <section className="mx-auto flex h-full w-full max-w-5xl flex-1 rounded-xl border border-black/20 bg-[#d2d6d6]">
+        <section className="mx-auto flex h-full w-full max-w-5xl flex-1 rounded-xl border border-slate-700 bg-slate-900">
           <div className="flex h-full w-full flex-col">
-            <div className="flex flex-wrap gap-2 items-center justify-between border-b border-black/10 bg-[#e6e8e8] px-3 py-2 text-sm">
+            <div className="flex flex-wrap gap-2 items-center justify-between border-b border-slate-700 bg-slate-900 rounded-t-xl px-3 py-2 text-sm">
               <div className="flex items-center gap-2">
                 <button
                   aria-label="Start camera"
@@ -788,16 +804,16 @@ const CameraApp = () => {
                 >
                   Start Camera
                 </button>
-                <button aria-label="Stop camera" className="rounded-md bg-slate-200 px-3 py-1.5 text-sm text-slate-700" onClick={stopStream}>
+                <button aria-label="Stop camera" className="rounded-md bg-slate-700 px-3 py-1.5 text-sm text-slate-100" onClick={stopStream} disabled={status !== 'streaming' && status !== 'loading'}>
                   Stop
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-slate-900">
+              <div className="flex flex-wrap items-center gap-2 text-slate-100">
                 {hasMediaRecorder && (['photo', 'video'] as const).map((choice) => (
                   <button key={choice} disabled={isRecording || countdown > 0 || status === 'loading'}
                     aria-pressed={mode === choice}
-                    className="rounded px-2 py-1.5 aria-pressed:bg-slate-800 aria-pressed:text-white disabled:opacity-50"
+                    className="rounded px-2 py-1.5 aria-pressed:bg-sky-300 aria-pressed:text-slate-950 disabled:opacity-50"
                     onClick={() => {
                       if (mode === choice) return;
                       if (audioEnabled) stopStream();
@@ -806,17 +822,17 @@ const CameraApp = () => {
                     {choice === 'photo' ? 'Photo' : 'Video'}
                   </button>
                 ))}
-                <button className="rounded bg-white px-2 py-1.5" aria-expanded={optionsOpen}
+                <button className="rounded bg-slate-700 px-2 py-1.5 aria-expanded:bg-sky-700" aria-expanded={optionsOpen}
                   onClick={() => setOptionsOpen((open) => !open)}>Options</button>
                 {status === 'streaming' && <span className="rounded-full bg-emerald-400 px-2 py-0.5 text-xs font-semibold text-black">Live</span>}
               </div>
             </div>
 
             {optionsOpen && (
-              <div className="flex flex-wrap items-center gap-3 bg-slate-100 p-3 text-sm text-slate-900">
+              <div className="flex flex-wrap items-center gap-3 bg-slate-800 p-3 text-sm text-slate-100">
                 {mode === 'photo' ? (
                   <>
-                    <label>Timer <select aria-label="Timer" className="rounded bg-white p-1" value={timerOption}
+                    <label>Timer <select aria-label="Timer" className="rounded bg-slate-700 p-1" value={timerOption}
                       disabled={countdown > 0} onChange={(e) => setTimerOption(Number(e.target.value) as TimerOption)}>
                       <option value="0">Off</option><option value="3">3 seconds</option><option value="10">10 seconds</option>
                     </select></label>
@@ -832,7 +848,7 @@ const CameraApp = () => {
                 <label><input aria-label="Mirror preview" type="checkbox" checked={isPreviewMirrored} onChange={(e) => setPreviewMirrored(e.target.checked)} /> Mirror preview</label>
                 <label><input aria-label="Grid" type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} /> Grid</label>
                 {devices.length > 1 && (
-                  <select aria-label="Camera source" className="max-w-full rounded bg-white p-1" value={selectedDevice}
+                  <select aria-label="Camera source" className="max-w-full rounded bg-slate-700 p-1" value={selectedDevice}
                     disabled={isRecording || status === 'loading' || countdown > 0}
                     onChange={(e) => {
                       setSelectedDevice(e.target.value);
@@ -850,7 +866,7 @@ const CameraApp = () => {
               </div>
             )}
             {!hasMediaSupport && <p role="status" className="bg-amber-50 p-2 text-amber-900">Camera access is unavailable in this browser.</p>}
-            <div className="relative min-h-40 flex-1 overflow-hidden bg-[#cfd4d4] p-2">
+            <div className="relative min-h-40 flex-1 overflow-hidden bg-slate-950 p-2">
               <div className="relative h-full w-full overflow-hidden rounded-lg border border-black/25 bg-black">
                 <video ref={videoRef} playsInline autoPlay muted aria-label="Camera source feed" className="hidden" />
                 <canvas ref={previewCanvasRef} aria-label="Camera preview" tabIndex={0} className="h-full w-full object-contain" />
@@ -872,7 +888,7 @@ const CameraApp = () => {
               </div>
             </div>
 
-            {error && <div className="border-t border-red-500/40 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
+            {error && <div role="alert" className="border-t border-red-500/40 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
             {cameraPermissionState === 'denied' && (
               <div className="border-t border-amber-400/60 bg-amber-50 px-4 py-2 text-xs text-amber-900">
                 Camera access is blocked in browser/site settings. Allow camera access, then click “Start Camera”.
@@ -880,18 +896,23 @@ const CameraApp = () => {
             )}
             {videoUnavailableMessage && <div className="border-t border-yellow-500/60 bg-yellow-50 px-4 py-2 text-xs text-yellow-900">{videoUnavailableMessage}</div>}
 
-            <div className="flex flex-wrap gap-2 border-t border-black/10 bg-[#bec7be] p-2">
-              <aside className="order-3 min-w-0 flex-[1_1_14rem] rounded-md border border-black/10 bg-[#c7ceca] p-2">
+            {status === 'streaming' && (
+              <p className="bg-slate-900 px-3 py-2 text-center text-xs text-sky-200">
+                {mode === 'photo' ? 'Space to shoot from the preview' : 'R to start or stop recording'} · Esc to cancel or stop
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2 border-t border-slate-700 bg-slate-900 rounded-b-xl p-2">
+              <aside className="order-3 min-w-0 flex-[1_1_14rem] rounded-md border border-black/10 bg-slate-800 p-2">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">Recent shots</p>
-                  <button className="rounded border border-black/15 bg-[#e6e8e8] px-2 py-1 text-[11px] text-slate-700 hover:bg-white" onClick={openInFiles}>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-100">Recent shots</p>
+                  <button className="rounded border border-black/15 bg-slate-700 px-2 py-1 text-[11px] text-slate-100 hover:bg-sky-700" onClick={openInFiles}>
                     Open Files
                   </button>
                 </div>
                 <div className="flex gap-2 overflow-x-auto">
-                  {allCaptures.length === 0 && <p className="col-span-full text-xs text-slate-600">No captures yet.</p>}
+                  {allCaptures.length === 0 && <p className="col-span-full text-xs text-slate-300">No captures yet.</p>}
                   {allCaptures.map((item) => (
-                    <div key={item.id} className="relative h-16 w-24 shrink-0 overflow-hidden rounded border border-black/25 bg-black/70">
+                    <div key={item.id} className="relative h-20 w-28 shrink-0 overflow-hidden rounded border border-black/25 bg-black/70">
                       {item.type === 'photo' ? (
                         <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
                       ) : (
@@ -913,7 +934,7 @@ const CameraApp = () => {
                 </div>
               </aside>
 
-              <div className="order-1 flex items-center justify-center rounded-md border border-black/10 bg-[#c7ceca] p-1.5 lg:order-2 lg:h-24">
+              <div className="order-1 flex items-center justify-center rounded-md border border-black/10 bg-slate-800 p-1.5 lg:order-2 lg:h-24">
                 {mode === 'photo' ? (
                   <button
                     className="h-16 w-16 rounded-full border-4 border-red-200 bg-red-500 text-sm font-semibold text-white shadow"
@@ -923,7 +944,7 @@ const CameraApp = () => {
                     Shoot
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       className="rounded-full bg-red-500 px-5 py-2 font-semibold text-white disabled:opacity-50"
                       aria-label={isRecording ? 'Stop recording' : 'Record'}
@@ -932,25 +953,25 @@ const CameraApp = () => {
                     >
                       {isRecording ? 'Stop' : 'Record'}
                     </button>
-                    <button className="rounded-full bg-slate-100 px-4 py-2 text-slate-700 disabled:opacity-50" disabled={!isRecording || !canPause} onClick={togglePause}>
+                    <button className="rounded-full bg-slate-800 px-4 py-2 text-slate-100 disabled:opacity-50" disabled={!isRecording || !canPause} onClick={togglePause}>
                       {isPaused ? 'Resume' : 'Pause'}
                     </button>
                   </div>
                 )}
               </div>
 
-              <div className="order-2 min-w-0 flex-[1_1_12rem] rounded-md border border-black/15 bg-[#c7ceca] p-2 text-sm">
-                <div className="rounded bg-[#e6e8e8] px-2 py-1 text-right font-semibold text-slate-700">Effects</div>
-                <div className="mt-2 grid gap-1 text-slate-700">
+              <div className="order-2 min-w-0 flex-[1_1_12rem] rounded-md border border-black/15 bg-slate-800 p-2 text-sm">
+                <div className="rounded bg-slate-700 px-2 py-1 text-right font-semibold text-slate-100">Effects</div>
+                <div className="mt-2 grid gap-1 text-slate-100">
                   <label className="flex flex-col gap-1">
-                    <select aria-label="Effects" className="rounded border border-black/15 bg-white px-2 py-1.5" value={effect} onChange={(event) => setEffect(event.target.value as EffectMode)}>
+                    <select aria-label="Effects" className="max-w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5" value={effect} onChange={(event) => setEffect(event.target.value as EffectMode)}>
                       {EFFECT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
                       ))}
                     </select>
-                    <span className="text-xs text-slate-500">{EFFECT_DETAILS[effect]}</span>
+                    <span className="text-xs text-slate-300">{EFFECT_DETAILS[effect]}</span>
                   </label>
                 </div>
               </div>
