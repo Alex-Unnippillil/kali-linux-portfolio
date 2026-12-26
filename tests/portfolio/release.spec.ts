@@ -47,6 +47,23 @@ for (const [width,height] of sizes) {
       expect(rect!.x + rect!.width).toBeLessThanOrEqual(width + 1);
       expect(rect!.y + rect!.height).toBeLessThanOrEqual(height + 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      const controls = await page.locator('#about [data-window-titlebar]').evaluate((bar) => {
+        const bounds = bar.getBoundingClientRect();
+        return Array.from(bar.querySelectorAll('[data-window-controls] button'), (button) => {
+          const box = button.getBoundingClientRect();
+          return {
+            width: box.width, height: box.height, radius: getComputedStyle(button).borderRadius,
+            inset: Math.min(box.top - bounds.top, bounds.bottom - box.bottom),
+          };
+        });
+      });
+      expect(controls).toHaveLength(3);
+      for (const control of controls) {
+        expect(control.width).toBe(controls[0].width);
+        expect(control.height).toBe(control.width);
+        expect(control.radius).toBe('0px');
+        expect(control.inset).toBeGreaterThan(0);
+      }
       if (width < 640 || (width < 1024 && height < 500)) {
         await expect(page.locator('#about')).toHaveAttribute('data-window-compact', 'true');
         await expect(page.locator('#about').getByRole('button', { name: 'Window maximize', exact: true })).toBeDisabled();

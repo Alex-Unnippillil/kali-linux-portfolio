@@ -207,12 +207,16 @@
 }
 
 .windowControlButton {
+  /* Keep the global button minimum inside the title bar. */
+  --hit-area: 24px;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 23px;
-  height: 23px;
-  border-radius: 50%;
+  width: var(--hit-area);
+  height: var(--hit-area);
+  padding: 0;
+  border-radius: 0;
   background-color: transparent;
   color: #eeeff4;
 }
@@ -227,8 +231,8 @@
 }
 
 .windowControlButton:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.75);
+  --focus-outline-color: #7dd3fc;
+  outline-offset: 0;
 }
 
 .windowControlButton:disabled,
@@ -251,7 +255,7 @@
 @media (pointer: coarse) {
   .windowFrame { --window-titlebar-height: 40px; }
   .guideTrigger { min-width: 44px; }
-  .windowControlButton { width: 34px; height: 34px; }
+  .windowControlButton { --hit-area: 34px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -424,4 +428,12 @@
   transition: opacity var(--motion-fast) ease;
 }
 .windowFrameCompact .windowTitlebar { min-height: 44px; cursor: default; }
-.windowFrameCompact .windowControlButton { min-width: 44px; min-height: 44px; }
+.windowFrameCompact .windowControls { gap: 6px; }
+.windowFrameCompact .windowControlButton { --hit-area: 38px; position: relative; }
+
+/* Preserve the 44px touch target without painting over the bar edges. */
+.windowFrameCompact .windowControlButton::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}

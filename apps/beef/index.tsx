@@ -205,11 +205,11 @@ const BeefPage: React.FC = () => {
 
   const controlButtonClass = clsx(
     windowStyles.windowControlButton,
-    'mx-1 flex h-7 w-7 items-center justify-center rounded-full bg-[color:var(--kali-control-overlay)] text-kali-text transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-accent)_22%,var(--kali-control-overlay))] focus-visible:outline-none',
+    'mx-1 bg-[color:var(--kali-control-overlay)] text-kali-text transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-accent)_22%,var(--kali-control-overlay))] focus-visible:outline-none',
   );
   const closeButtonClass = clsx(
     windowStyles.windowControlButton,
-    'mx-1 flex h-7 w-7 items-center justify-center rounded-full bg-kali-error text-kali-inverse transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-error)_85%,var(--kali-overlay))] focus-visible:outline-none',
+    'mx-1 bg-kali-error text-kali-inverse transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-error)_85%,var(--kali-overlay))] focus-visible:outline-none',
   );
 
   if (isClosed) {
