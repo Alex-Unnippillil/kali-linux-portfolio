@@ -13,12 +13,15 @@ it('starts without network probes, renders stress particles and stops every fram
   try {
     const { unmount, rerender, container } = render(<ResourceMonitor />);
     expect(screen.getAllByRole('img')).toHaveLength(4);
+    expect(screen.getAllByRole('figure')).toHaveLength(4);
+    expect(screen.getByRole('status')).toHaveTextContent('Live');
     expect(frames.size).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Stress Test' }));
     expect(container.querySelectorAll('.pointer-events-none')).toHaveLength(40);
     expect(frames.size).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     expect(frames.size).toBe(0);
+    expect(screen.getByRole('status')).toHaveTextContent('Paused');
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     expect(frames.size).toBe(2);
     rerender(<ResourceMonitor windowMeta={{ isMinimized: true }} />);

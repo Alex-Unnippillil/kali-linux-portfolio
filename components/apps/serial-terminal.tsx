@@ -23,6 +23,7 @@ const SerialTerminalApp: React.FC = () => {
   const [bytesReceived, setBytesReceived] = useState(0);
   const [autoScroll, setAutoScroll] = useState(true);
   const [error, setError] = useState('');
+  const [sample, setSample] = useState(false);
   const mounted = useRef(false);
   const opening = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -86,6 +87,7 @@ const SerialTerminalApp: React.FC = () => {
   const connect = async () => {
     if (!supported || opening.current) return;
     opening.current = true;
+    if (sample) clearOutput();
     setBusy(true);
     setError('');
     try {
@@ -124,19 +126,28 @@ const SerialTerminalApp: React.FC = () => {
     }
   }, [logs, autoScroll]);
 
+  const showSample = () => {
+    const lines = ['[00:00] Sensor ready', '[00:01] 21.8 °C   48% RH', '[00:02] 21.9 °C   47% RH'].join('\r\n');
+    setSample(true);
+    setLogs(lines);
+    setBytesReceived(new TextEncoder().encode(lines).byteLength);
+    setError('');
+  };
+
   const clearOutput = () => {
+    setSample(false);
     setLogs('');
     setBytesReceived(0);
   };
 
   return (
-    <div className="relative h-full w-full overflow-auto bg-black p-4 text-green-400 font-mono">
+    <div className="flex h-full w-full flex-col overflow-auto bg-[#091321] p-3 text-emerald-300 font-mono">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {!port ? (
           <button
             onClick={connect}
             disabled={!supported || busy}
-            className="rounded bg-gray-700 px-2 py-1 text-white disabled:opacity-50"
+            className="rounded-md bg-sky-300 px-3 py-2 text-slate-950 font-semibold hover:bg-sky-200 disabled:opacity-50"
           >
             {busy ? 'Connecting…' : 'Connect'}
           </button>
@@ -151,7 +162,7 @@ const SerialTerminalApp: React.FC = () => {
         )}
         <button
           onClick={clearOutput}
-          className="rounded bg-gray-800 px-2 py-1 text-white"
+          className="rounded-md bg-slate-700 px-3 py-2 text-white hover:bg-slate-600"
         >
           Clear Output
         </button>
@@ -182,7 +193,7 @@ const SerialTerminalApp: React.FC = () => {
         </label>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-green-300">
-        <span>Status: {port ? 'Connected' : 'Disconnected'}</span>
+        <span role="status">Status: {sample ? 'Sample data' : port ? 'Connected' : 'Disconnected'}</span>
         <span>Baud: {baudRate}</span>
         <span>Bytes received: {bytesReceived}</span>
       </div>
@@ -192,9 +203,17 @@ const SerialTerminalApp: React.FC = () => {
         </p>
       )}
       {error && <FormError className="mb-2 mt-0">{error}</FormError>}
+      {!logs && !port && !busy && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-300">
+          <span>Preview sensor readings without a device.</span>
+          <button onClick={showSample} className="rounded-md border border-sky-400/60 px-3 py-2 text-sky-200 hover:bg-slate-800">Load sample</button>
+        </div>
+      )}
       <pre
+        aria-label="Serial output"
+        tabIndex={0}
         ref={outputRef}
-        className="h-[calc(100%-7rem)] overflow-auto whitespace-pre-wrap break-words rounded border border-green-900/70 bg-black/80 p-2"
+        className="min-h-24 flex-1 overflow-auto whitespace-pre-wrap break-words rounded border border-green-900/70 bg-black/80 p-2"
       >
         {logs || 'No data'}
       </pre>

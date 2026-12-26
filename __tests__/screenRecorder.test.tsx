@@ -113,3 +113,21 @@ it('pauses, resumes, finalizes and releases the local playback URL', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:recording'));
 });
+
+it('keeps playback available when saving is canceled', async () => {
+  const before = Object.getOwnPropertyDescriptor(window, 'showSaveFilePicker');
+  const picker = jest.fn().mockRejectedValue(new DOMException('Canceled', 'AbortError'));
+  Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: picker });
+  try {
+    render(<ScreenRecorder />);
+    start();
+    fireEvent.click(await screen.findByTitle('Stop'));
+    fireEvent.click(await screen.findByRole('button', { name: /Save as/ }));
+    expect(await screen.findByText(/save canceled/i)).toBeVisible();
+    expect(screen.getByLabelText('Recorded screen playback')).toHaveAttribute('src', 'blob:recording');
+    expect(picker).toHaveBeenCalledTimes(1);
+  } finally {
+    if (before) Object.defineProperty(window, 'showSaveFilePicker', before);
+    else Reflect.deleteProperty(window, 'showSaveFilePicker');
+  }
+});

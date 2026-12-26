@@ -15,6 +15,19 @@ describe('SerialTerminalApp', () => {
     expect(screen.getByText(/web serial api not supported/i)).toBeInTheDocument();
   });
 
+  it('previews and clears local UTF-8 data without opening a port', async () => {
+    const user = userEvent.setup();
+    render(<SerialTerminalApp />);
+    await user.click(screen.getByRole('button', { name: 'Load sample' }));
+    const output = screen.getByLabelText('Serial output').textContent!;
+    expect(output).toContain('21.8 °C');
+    expect(screen.getByText('Bytes received: ' + new TextEncoder().encode(output).byteLength)).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Sample data');
+    await user.click(screen.getByRole('button', { name: 'Clear Output' }));
+    expect(screen.getByText('Bytes received: 0')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Disconnected');
+  });
+
   it('allows changing baud rate while disconnected', async () => {
     const user = userEvent.setup();
     render(<SerialTerminalApp />);

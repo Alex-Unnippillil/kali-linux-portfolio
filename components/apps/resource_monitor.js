@@ -19,13 +19,12 @@ const ResourceMonitor = ({ windowMeta }) => {
   const [paused, setPaused] = useState(false);
   const suspended = paused || hidden || windowMeta?.isMinimized;
   const [stress, setStress] = useState(false);
-  const [fps, setFps] = useState(0);
+  const [readings, setReadings] = useState({});
   const [themeTokens, setThemeTokens] = useState(() => ({
     cpu: '#0f94d2',
     mem: '#45ff9a',
     fps: '#38bdf8',
     net: '#f59e0b',
-    label: '#f8fafc',
   }));
 
   const stressWindows = useRef([]);
@@ -42,15 +41,20 @@ const ResourceMonitor = ({ windowMeta }) => {
 
   const drawCharts = useCallback(
     (dataset = dataRef.current) => {
-      drawChart(cpuCanvas.current, dataset.cpu, themeTokens.cpu, themeTokens.label, 'Frame loss vs 60 Hz (%)', 100);
-      drawChart(memCanvas.current, dataset.mem, themeTokens.mem, themeTokens.label, 'JS heap (%)', 100);
-      drawChart(fpsCanvas.current, dataset.fps, themeTokens.fps, themeTokens.label, 'FPS', 250);
-      drawChart(netCanvas.current, dataset.net, themeTokens.net, themeTokens.label, 'Page traffic (Mbps)', 100);
+      drawChart(cpuCanvas.current, dataset.cpu, themeTokens.cpu, 100);
+      drawChart(memCanvas.current, dataset.mem, themeTokens.mem, 100);
+      drawChart(fpsCanvas.current, dataset.fps, themeTokens.fps, 250);
+      drawChart(netCanvas.current, dataset.net, themeTokens.net, 100);
     },
     [themeTokens],
   );
 
   const animateCharts = useCallback(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      drawCharts();
+      displayRef.current = Object.fromEntries(Object.entries(dataRef.current).map(([key, values]) => [key, values.slice()]));
+      return;
+    }
     const from = { ...displayRef.current };
     const to = Object.fromEntries(Object.entries(dataRef.current).map(([k, v]) => [k, v.slice()]));
     const start = performance.now();
@@ -95,7 +99,6 @@ const ResourceMonitor = ({ windowMeta }) => {
       mem: style.getPropertyValue('--kali-terminal-green')?.trim() || prev.mem,
       fps: style.getPropertyValue('--color-info')?.trim() || prev.fps,
       net: style.getPropertyValue('--color-warning')?.trim() || prev.net,
-      label: style.getPropertyValue('--kali-terminal-text')?.trim() || prev.label,
     }));
   }, []);
 
@@ -132,12 +135,14 @@ const ResourceMonitor = ({ windowMeta }) => {
       const elapsed = now - lastSample;
       if (elapsed >= 1000) {
         const rate = frames * 1000 / elapsed;
-        setFps(rate);
         pushSample('cpu', Math.max(0, (1 - rate / 60) * 100));
         const heap = performance.memory;
         if (heap?.totalJSHeapSize > 0) pushSample('mem', heap.usedJSHeapSize / heap.totalJSHeapSize * 100);
         pushSample('fps', rate);
         if (observer) pushSample('net', bytes * 8 / elapsed / 1000);
+        setReadings(Object.fromEntries(
+          Object.entries(dataRef.current).map(([key, values]) => [key, values.at(-1)]),
+        ));
         scheduleDraw();
         lastSample = now;
         frames = 0;
@@ -188,12 +193,18 @@ const ResourceMonitor = ({ windowMeta }) => {
     setStress(!stress);
   };
 
+  const metrics = [
+    ['cpu', 'Frame loss chart', 'Loss vs 60 Hz', '%', cpuCanvas],
+    ['mem', 'JavaScript heap chart', 'JS heap used', '%', memCanvas],
+    ['fps', 'FPS chart', 'Frame rate', 'FPS', fpsCanvas],
+    ['net', 'Page traffic chart', 'Page traffic', 'Mbps', netCanvas],
+  ];
   return (
     <div
       ref={containerRef}
       className="relative h-full w-full flex flex-col bg-[color:var(--kali-panel)] text-white font-ubuntu overflow-hidden"
     >
-      <div className="p-2 flex flex-wrap gap-2 items-center">
+      <div className="p-3 flex flex-wrap gap-2 items-center border-b border-white/10">
         <button
           onClick={togglePause}
           className="px-3 py-1.5 rounded border border-[color:var(--kali-panel-border)] bg-kali-control text-kali-inverse font-semibold transition-colors hover:bg-kali-control/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-control focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--kali-bg)]"
@@ -206,41 +217,20 @@ const ResourceMonitor = ({ windowMeta }) => {
         >
           {stress ? 'Stop Stress' : 'Stress Test'}
         </button>
-        <span className="ml-auto text-sm">FPS: {fps.toFixed(1)}</span>
+        <span role="status" className="ml-auto text-sm text-slate-200">{suspended ? 'Paused' : 'Live'} · Last 60 samples</span>
       </div>
       <div className="grid min-h-0 flex-1 items-center gap-3 overflow-auto p-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))' }}>
-        <canvas
-          ref={cpuCanvas}
-          width={300}
-          height={100}
-          role="img"
-          aria-label="Frame loss chart"
-          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
-        />
-        <canvas
-          ref={memCanvas}
-          width={300}
-          height={100}
-          role="img"
-          aria-label="JavaScript heap chart"
-          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
-        />
-        <canvas
-          ref={fpsCanvas}
-          width={300}
-          height={100}
-          role="img"
-          aria-label="FPS chart"
-          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
-        />
-        <canvas
-          ref={netCanvas}
-          width={300}
-          height={100}
-          role="img"
-          aria-label="Page traffic chart"
-          className="mx-auto w-full max-w-[420px] rounded border border-[color:var(--kali-panel-border)] bg-[color:var(--kali-panel-highlight)]"
-        />
+        {metrics.map(([key, label, title, unit, canvas]) => (
+          <figure key={key} className="w-full max-w-[420px] mx-auto rounded-xl border border-white/10 bg-slate-950/50 p-3">
+            <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-1 text-sm text-slate-200">
+              {title}
+              <strong className="tabular-nums" style={{ color: themeTokens[key] }}>
+                {readings[key] != null ? readings[key].toFixed(1) + ' ' + unit : readings.fps == null ? 'Sampling…' : 'Unavailable'}
+              </strong>
+            </figcaption>
+            <canvas ref={canvas} width={600} height={180} role="img" aria-label={label} className="w-full" />
+          </figure>
+        ))}
       </div>
       {stressWindows.current.map((_, i) => (
         <div
@@ -255,27 +245,32 @@ const ResourceMonitor = ({ windowMeta }) => {
   );
 };
 
-function drawChart(canvas, values, strokeColor, labelColor, label, maxVal) {
+function drawChart(canvas, values, strokeColor, maxVal) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+  const scale = Math.max(maxVal, ...values);
+  ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const y of [2, h / 3, 2 * h / 3, h - 2]) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+  }
+  ctx.stroke();
   ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 4;
   ctx.beginPath();
   values.forEach((v, i) => {
     const x = (i / (values.length - 1 || 1)) * w;
-    const y = h - (v / maxVal) * h;
+    const y = h - 2 - (v / scale) * (h - 4);
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  const latest = values.at(-1);
-  ctx.fillStyle = labelColor;
-  ctx.font = '12px sans-serif';
-  ctx.fillText(`${label}: ${latest == null ? 'N/A' : latest.toFixed(1)}`, 4, 12);
 }
 
 export default ResourceMonitor;

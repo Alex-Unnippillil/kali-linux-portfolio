@@ -141,11 +141,15 @@ function ScreenRecorder() {
                 const writable = await handle.createWritable();
                 await writable.write(blob);
                 await writable.close();
+                setSaveMessage('Recording saved.');
                 return;
             }
             throw new Error('File System Access API not supported');
         } catch (err: any) {
-            if (err?.name === 'AbortError') return;
+            if (err?.name === 'AbortError') {
+                setSaveMessage('Save canceled. You can try again.');
+                return;
+            }
             const tempUrl = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.style.display = 'none';
@@ -153,6 +157,7 @@ function ScreenRecorder() {
             a.download = filename;
             document.body.appendChild(a);
             a.click();
+            setSaveMessage('Download requested. Check your browser downloads.');
             setTimeout(() => {
                 document.body.removeChild(a);
                 URL.revokeObjectURL(tempUrl);
@@ -395,7 +400,7 @@ function ScreenRecorder() {
             await loadPersistedRecordings();
         } catch (err) {
             console.warn('Save to Files failed, falling back to external save.', err);
-            setSaveMessage('Could not save to Files. Downloaded using browser save instead.');
+            setError('Could not save to Files. Trying a browser download.');
             await downloadBlobExternally(blob, filename);
         }
     };
@@ -406,16 +411,27 @@ function ScreenRecorder() {
     };
 
     const downloadSavedRecording = async (recording: SavedRecording) => {
-        const fileResponse = await fetch(recording.url);
-        const blob = await fileResponse.blob();
-        await downloadBlobExternally(blob, recording.name);
+        setError(null);
+        setSaveMessage(null);
+        try {
+            const fileResponse = await fetch(recording.url);
+            if (!fileResponse.ok) throw new Error('Unavailable recording');
+            await downloadBlobExternally(await fileResponse.blob(), recording.name);
+        } catch {
+            setError('Unable to read the recording. Reopen Files to check the original.');
+        }
     };
 
     const deleteSavedRecording = async (recording: SavedRecording) => {
         if (!recording.persisted) return;
         const dir = await getDir('Media/Screen Recorder', { create: true });
-        if (!dir) return;
-        await deleteFile(recording.name, dir);
+        setError(null);
+        setSaveMessage(null);
+        if (!dir || !await deleteFile(recording.name, dir)) {
+            setError('Could not delete the recording. Check access to Files and try again.');
+            return;
+        }
+        if (videoUrl === recording.url) reset();
         await loadPersistedRecordings();
     };
 
@@ -457,11 +473,11 @@ function ScreenRecorder() {
                 )}
             </div>
             {savedRecordings.length === 0 ? (
-                <p className="text-xs text-gray-500">No recordings saved to Files yet.</p>
+                <p className="text-xs text-gray-300">No recordings saved to Files yet.</p>
             ) : (
                 <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
                     {savedRecordings.map((recording) => (
-                        <div key={recording.id} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2">
+                        <div key={recording.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2 py-2">
                             <div className="min-w-0">
                                 <p className="truncate text-sm text-gray-200">{recording.name}</p>
                                 <p className="text-xs text-gray-400">{new Date(recording.createdAt).toLocaleString()} • {formatSize(recording.sizeBytes)}</p>
@@ -509,7 +525,7 @@ function ScreenRecorder() {
             }} />
 
             {/* Header */}
-            <div className="relative z-10 w-full p-4 flex justify-between items-center border-b border-white/10 bg-white/5 backdrop-blur-md">
+            <div className="relative z-10 w-full p-3 flex flex-wrap gap-2 justify-between items-center border-b border-white/10 bg-white/5 backdrop-blur-md">
                 <div className="flex items-center gap-2">
                     <div className="w-3 h-3 rounded-full bg-red-500 animate-pulse hidden" style={{ display: status === 'recording' ? 'block' : 'none' }} />
                     <h1 className="text-lg font-medium tracking-wide">Screen Recorder</h1>
@@ -520,7 +536,7 @@ function ScreenRecorder() {
             </div>
 
             {/* Main Content */}
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-8 gap-8">
+            <div className="relative z-10 min-h-0 flex-1 overflow-auto flex flex-col items-center p-3">
                 {/* Permission denial can resolve before the first animation frame. */}
                 <AnimatePresence mode="wait" initial={false}>
                     {status === 'idle' && (
@@ -528,12 +544,12 @@ function ScreenRecorder() {
                             initial={{ opacity: 0, y: 20 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -20 }}
-                            className="flex w-full max-w-2xl flex-col items-center gap-6"
+                            className="my-auto flex w-full max-w-2xl flex-col items-center gap-3"
                         >
                             <div className="text-center space-y-2">
                                 <h2 className="text-2xl font-light text-gray-200">Ready to Capture</h2>
                                 <p className="text-gray-400 text-sm max-w-xs">Record your screen, windows, or specific tabs with system audio.</p>
-                                <p className="text-gray-500 text-xs mt-2 font-mono">Format: {supportedMimeType.includes('mp4') ? 'MP4' : 'WebM'}</p>
+                                <p className="text-gray-300 text-xs mt-2 font-mono">Format: {supportedMimeType.includes('mp4') ? 'MP4' : 'WebM'}</p>
                             </div>
 
                             <div className="flex items-center gap-4 bg-black/30 p-2 rounded-2xl border border-white/10">
@@ -572,7 +588,7 @@ function ScreenRecorder() {
                             initial={{ opacity: 0, scale: 0.9 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.9 }}
-                            className="flex flex-col items-center gap-8"
+                            className="my-auto flex flex-col items-center gap-6"
                         >
                             <div className="relative w-48 h-48 flex items-center justify-center">
                                 <motion.div
@@ -628,9 +644,9 @@ function ScreenRecorder() {
                         <motion.div
                             initial={{ opacity: 0, y: 20 }}
                             animate={{ opacity: 1, y: 0 }}
-                            className="w-full h-full flex flex-col items-center gap-4 overflow-hidden"
+                            className="w-full flex flex-col items-center gap-3"
                         >
-                            <div className="flex-1 w-full min-h-0 bg-black rounded-xl overflow-hidden border border-white/20 shadow-2xl flex items-center justify-center">
+                            <div className="aspect-video w-full max-w-2xl bg-black rounded-xl overflow-hidden border border-white/20 shadow-2xl flex items-center justify-center">
                                 <video aria-label="Recorded screen playback" src={videoUrl} controls playsInline className="w-full h-full object-contain" />
                             </div>
 
@@ -676,7 +692,7 @@ function ScreenRecorder() {
                                 )}
                             </div>
                             {saveMessage && <p className="text-emerald-300 text-xs">{saveMessage}</p>}
-                            {error && <p className="text-red-400 text-xs">{error}</p>}
+                            {error && <p role="alert" className="text-red-300 text-xs">{error}</p>}
 
                             {renderRecentRecordings()}
                         </motion.div>
