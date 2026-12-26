@@ -1,71 +1,132 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import VolumeControl from '../ui/VolumeControl';
-import BatteryIndicator from '../ui/BatteryIndicator';
-import ControlCenter from '../ui/ControlCenter';
+import { useSettings } from "../../hooks/useSettings";
+import { useNotifications } from "../../hooks/useNotifications";
+import VolumeControl from "../ui/VolumeControl";
+import BatteryIndicator from "../ui/BatteryIndicator";
+import NotificationBell from "../ui/NotificationBell";
+import PanelPopup, { TrayIcon } from "../panel/PanelPopup";
+import styles from "../panel/PanelPopup.module.css";
 
-export default function Status({ className = "", activeDropdown, onDropdownToggle }) {
+function Connections({ online, openSettings }) {
+  const { allowNetwork, setAllowNetwork, preferencesReady } = useSettings();
+  const [message, setMessage] = useState("");
+  const share = async () => {
+    const data = { title: document.title, url: window.location.href };
+    try {
+      if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+        await navigator.share(data);
+      } else {
+        await navigator.clipboard.writeText(data.url);
+        setMessage("Portfolio link copied.");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") setMessage("Sharing is unavailable. Copy the address from your browser.");
+    }
+  };
+  return (
+    <>
+      <p>{online ? "Browser online" : "Browser offline"}</p>
+      <label>
+        <input type="checkbox" aria-label="Optional external requests" disabled={!preferencesReady} checked={allowNetwork}
+          onChange={event => setAllowNetwork(event.target.checked)} />
+        Optional external requests
+      </label>
+      <p>Applies to portfolio apps. Approved media and GitHub requests remain available.</p>
+      <button type="button" onClick={share}>Share portfolio link</button>
+      {message && <p role="status">{message}</p>}
+      <button type="button" onClick={openSettings}>Open Settings</button>
+    </>
+  );
+}
+
+function CompactTray({ items }) {
+  const [selection, select] = useState("volume");
+  const selected = items.find(item => item.id === selection);
+  return (
+    <>
+      <div className={styles.compactItems}>
+        {items.map(item => (
+          <button key={item.id} type="button" title={item.title} aria-label={item.label}
+            aria-pressed={selection === item.id} onClick={() => select(item.id)}>
+            {item.icon}
+          </button>
+        ))}
+      </div>
+      <h3>{selected.title}</h3>
+      {selected.body}
+    </>
+  );
+}
+
+export default function Status({ activeDropdown, onDropdownToggle, openSettings }) {
+  const { volume, setVolume, preferencesReady } = useSettings();
+  const adjustVolume = event => {
+    if (!preferencesReady || event.ctrlKey || event.metaKey || !event.deltaY) return;
+    const delta = Math.sign(event.deltaY) * (event.shiftKey ? 2 : 5);
+    setVolume(Math.min(100, Math.max(0, volume - delta)));
+  };
+  const { unreadCount, dndEnabled } = useNotifications();
   const [online, setOnline] = useState(true);
-
   useEffect(() => {
-    const pingServer = async () => {
-      if (!window?.location) return;
-      try {
-        const url = new URL('/favicon.ico', window.location.href).toString();
-        await fetch(url, { method: 'HEAD', cache: 'no-store' });
-        setOnline(true);
-      } catch (e) {
-        setOnline(false);
-      }
-    };
-
-    const updateStatus = () => {
-      const isOnline = navigator.onLine;
-      setOnline(isOnline);
-      if (isOnline) {
-        pingServer();
-      }
-    };
-
-    updateStatus();
-    window.addEventListener('online', updateStatus);
-    window.addEventListener('offline', updateStatus);
+    const update = () => setOnline(navigator.onLine !== false);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
     return () => {
-      window.removeEventListener('online', updateStatus);
-      window.removeEventListener('offline', updateStatus);
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
     };
   }, []);
 
-  const containerClasses = [
-    "status-cluster flex items-center gap-0.5 text-[0.75rem] font-medium text-white/80",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  // Modern pill-style button for each control
-  const controlClasses =
-    "flex items-center justify-center h-8 w-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] transition-all duration-150 backdrop-blur-sm border border-white/[0.06] hover:border-white/[0.12]";
+  const unread = unreadCount > 0 && !dndEnabled;
+  const badge = unread && <span className={styles.unread} aria-hidden />;
+  const items = [
+    {
+      id: "network",
+      title: "Network",
+      label: `Network · ${online ? "Online" : "Offline"}`,
+      icon: <><TrayIcon name="wired" />{!online && <span className={styles.offline} />}</>,
+      body: <Connections online={online} openSettings={openSettings} />,
+    },
+    {
+      id: "volume",
+      title: "Site volume",
+      label: `Volume ${volume ? `${Math.round(volume)}%` : "muted"}`,
+      icon: <TrayIcon name={volume ? "volume" : "muted"} />,
+      body: <VolumeControl />,
+    },
+    {
+      id: "notifications",
+      title: "Notifications",
+      label: `Notifications${unread ? ` · ${unreadCount} unread` : ""}`,
+      icon: <><TrayIcon name="bell" />{badge}</>,
+      body: <NotificationBell />,
+    },
+    {
+      id: "battery",
+      title: "Power",
+      label: "Power and battery",
+      icon: <TrayIcon name="power" />,
+      body: <BatteryIndicator />,
+    },
+  ];
 
   return (
-    <div className={containerClasses} role="status" aria-live="polite">
-      <ControlCenter
-        className={controlClasses}
-        isOpen={activeDropdown === 'control-center'}
-        onToggle={() => onDropdownToggle && onDropdownToggle('control-center')}
-      />
-
-      <VolumeControl
-        className={controlClasses}
-        isOpen={activeDropdown === 'volume'}
-        onToggle={() => onDropdownToggle && onDropdownToggle('volume')}
-      />
-      <BatteryIndicator
-        className={controlClasses}
-        isOpen={activeDropdown === 'battery'}
-        onToggle={() => onDropdownToggle && onDropdownToggle('battery')}
-      />
+    <div id="status-bar" className={styles.status}>
+      {items.map(({ id, label, icon, title, body }) => (
+        <PanelPopup key={id} className={styles.trayItem} label={label} icon={icon} title={title}
+          onWheel={id === "volume" ? adjustVolume : undefined}
+          isOpen={activeDropdown === id} onToggle={open => onDropdownToggle(id, open)}>
+          {body}
+        </PanelPopup>
+      ))}
+      <PanelPopup className={styles.compact} title="System tray" label="System tray"
+        isOpen={activeDropdown === "tray"} onToggle={open => onDropdownToggle("tray", open)}
+        icon={<><TrayIcon name={volume ? "volume" : "muted"} />{badge}</>}>
+        <CompactTray items={items} />
+      </PanelPopup>
     </div>
   );
 }

@@ -27,6 +27,14 @@ describe('ErrorBoundary', () => {
     jest.restoreAllMocks();
   });
 
+  it('keeps a failed app isolated across shell rerenders until retried', () => {
+    const { rerender } = render(<ErrorBoundary windowTitle="Editor"><ProblemChild shouldThrow /></ErrorBoundary>);
+    rerender(<ErrorBoundary windowTitle="Editor"><ProblemChild /></ErrorBoundary>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Editor');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('All good')).toBeInTheDocument();
+  });
+
   it('renders fallback UI when an error is thrown', () => {
     render(
       <ErrorBoundary>

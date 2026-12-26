@@ -44,6 +44,8 @@ interface NotificationsContextValue {
   notificationsByApp: Record<string, AppNotification[]>;
   notifications: AppNotification[];
   unreadCount: number;
+  dndEnabled: boolean;
+  setDndEnabled: (value: boolean) => void;
   pushNotification: (input: PushNotificationInput) => string;
   dismissNotification: (appId: string, id: string) => void;
   clearNotifications: (appId?: string) => void;
@@ -167,7 +169,8 @@ export const NotificationCenter: React.FC<{ children?: React.ReactNode }> = ({ c
     [notifications],
   );
 
-  const [dndEnabled] = usePersistentState('cc-dnd-enabled', false);
+  const [dndEnabled, setDndEnabled] = usePersistentState('cc-dnd-enabled', false,
+    (value): value is boolean => typeof value === 'boolean');
 
   useEffect(() => {
     const nav: any = navigator;
@@ -183,6 +186,8 @@ export const NotificationCenter: React.FC<{ children?: React.ReactNode }> = ({ c
         notificationsByApp,
         notifications,
         unreadCount,
+        dndEnabled,
+        setDndEnabled,
         pushNotification,
         dismissNotification,
         clearNotifications,

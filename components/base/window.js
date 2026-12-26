@@ -99,37 +99,6 @@ const getSnapLabel = (position) => {
 };
 
 
-const parseDurationToMs = (value, fallback) => {
-    if (typeof value !== 'string') return fallback;
-    const trimmed = value.trim();
-    if (!trimmed) return fallback;
-    const number = parseFloat(trimmed);
-    if (!Number.isFinite(number)) return fallback;
-    if (trimmed.endsWith('ms')) {
-        return number;
-    }
-    if (trimmed.endsWith('s')) {
-        return number * 1000;
-    }
-    return number;
-};
-
-const readMotionDuration = (customProperty, fallback) => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') {
-        return fallback;
-    }
-    const root = document.documentElement;
-    if (!root || typeof window.getComputedStyle !== 'function') {
-        return fallback;
-    }
-    const computed = window.getComputedStyle(root).getPropertyValue(customProperty);
-    if (!computed) {
-        return fallback;
-    }
-    const first = computed.split(',')[0];
-    return parseDurationToMs(first, fallback);
-};
-
 const scheduleTimeout = (callback, delay) => {
     if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
         return window.setTimeout(callback, delay);
@@ -218,7 +187,6 @@ export class Window extends Component {
         this._usageTimeout = null;
         this._uiExperiments = process.env.NEXT_PUBLIC_UI_EXPERIMENTS === 'true';
         this._menuOpener = null;
-        this._closeTimeout = null;
         this._resizeSession = null;
         this._dragFrame = null;
         this._pendingDragUpdate = null;
@@ -355,10 +323,6 @@ export class Window extends Component {
         root?.removeEventListener('super-action', this.handleSuperAction);
         if (this._usageTimeout) {
             clearTimeout(this._usageTimeout);
-        }
-        if (this._closeTimeout) {
-            clearScheduledTimeout(this._closeTimeout);
-            this._closeTimeout = null;
         }
         if (this._dragFrame) {
             cancelScheduledAnimationFrame(this._dragFrame);
@@ -1851,6 +1815,7 @@ export class Window extends Component {
     }
 
     focusWindow = () => {
+        if (this.props.inactive || this.props.minimized || this.state.closed) return;
         this.props.focus(this.id);
         const node = this.getWindowNode();
         if (!node || typeof node.focus !== 'function') return;
@@ -2002,19 +1967,19 @@ export class Window extends Component {
             if (node) {
                 this.setTransformMotionPreset(node, 'maximize');
                 const translateYOffset = Math.max(0, (viewportTop + containerTopOffset) - translateBase);
-                const transformValue = `translate(-1pt, ${translateYOffset}px)`;
+                const transformValue = `translate(0px, ${translateYOffset}px)`;
                 node.style.transform = transformValue;
                 const { style } = node;
                 if (style && typeof style.setProperty === 'function') {
-                    style.setProperty('--window-transform-x', '-1pt');
+                    style.setProperty('--window-transform-x', '0px');
                     style.setProperty('--window-transform-y', `${translateYOffset}px`);
                 } else if (style) {
-                    style['--window-transform-x'] = '-1pt';
+                    style['--window-transform-x'] = '0px';
                     style['--window-transform-y'] = `${translateYOffset}px`;
                 }
-                this.updatePositionState(-1, translateYOffset);
+                this.updatePositionState(0, translateYOffset);
             }
-            this.setState({ maximized: true, height: heightPercent, width: 100.2, preMaximizeBounds: preBounds }, () => {
+            this.setState({ maximized: true, height: heightPercent, width: 100, preMaximizeBounds: preBounds }, () => {
                 this.notifySizeChange();
                 this.persistLayout();
             });
@@ -2025,21 +1990,9 @@ export class Window extends Component {
         this.setWinowsPosition();
         this.setState({ closed: true, preMaximizeBounds: null }, () => {
             this.deactivateOverlay();
-            const prefersReducedMotion = typeof window !== 'undefined'
-                && typeof window.matchMedia === 'function'
-                && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            const duration = readMotionDuration('--window-motion-duration-close', 180);
-            const delay = prefersReducedMotion ? 0 : Math.max(0, Math.round(duration));
-            if (this._closeTimeout) {
-                clearScheduledTimeout(this._closeTimeout);
-            }
-            this._closeTimeout = scheduleTimeout(() => {
-                const targetId = this.id ?? this.props.id;
-                if (typeof this.props.closed === 'function' && targetId) {
-                    this.props.closed(targetId);
-                }
-                this._closeTimeout = null;
-            }, delay);
+            // Commit before another launcher action can target this closing instance.
+            const targetId = this.id ?? this.props.id;
+            if (targetId) this.props.closed?.(targetId);
         });
     }
 
@@ -2090,9 +2043,10 @@ export class Window extends Component {
     }
 
     handleKeyDown = (e) => {
-        if (e.defaultPrevented || e.nativeEvent?.isComposing) return;
-        const inEditor = e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
-        if (inEditor || (e.key === 'Escape' && e.target !== e.currentTarget && !e.target?.closest?.('[data-window-titlebar]'))) return;
+        // App content owns Escape, selection, game and editor shortcuts.
+        if (this.props.inactive || this.props.minimized || e.defaultPrevented || e.nativeEvent?.isComposing) return;
+        const inApp = e.target?.closest?.('.windowMainScreen,input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
+        if (inApp || (e.key === 'Escape' && e.target !== e.currentTarget && !e.target?.closest?.('[data-window-titlebar]'))) return;
         if (e.key === 'Escape') {
             this.closeWindow();
         } else if (e.key === 'Tab') {
@@ -2202,6 +2156,8 @@ export class Window extends Component {
         const boundsRight = viewportLeft + this.state.parentSize.width;
         const boundsBottom = boundsTop + this.state.parentSize.height;
 
+        const hidden = Boolean(this.props.inactive || this.props.minimized);
+        const isFocused = !hidden && this.props.isFocused;
         const windowState = this.props.minimized
             ? 'minimized'
             : (this.state.maximized
@@ -2237,6 +2193,7 @@ export class Window extends Component {
                         ref={this.windowRef}
                         style={{
                             position: 'absolute',
+                            display: this.props.inactive ? 'none' : undefined,
                             width: compact ? compactBounds.width : `${this.state.width}%`,
                             height: compact ? compactBounds.height : `${this.state.height}%`,
                             minWidth: compact ? 0 : `${this.state.minWidth}%`,
@@ -2253,7 +2210,7 @@ export class Window extends Component {
                             'opened-window overflow-hidden min-w-1/4 min-h-1/4 main-window absolute flex flex-col window-shadow',
                             styles.windowFrame,
                             compact ? styles.windowFrameCompact : '',
-                            this.props.isFocused ? styles.windowFrameActive : styles.windowFrameInactive,
+                            isFocused ? styles.windowFrameActive : styles.windowFrameInactive,
                             this.state.maximized ? styles.windowFrameMaximized : '',
                             this.state.resizing ? styles.windowFrameResizing : '',
                         ].filter(Boolean).join(' ')}
@@ -2261,9 +2218,9 @@ export class Window extends Component {
                         role="dialog"
                         data-window-state={compact && !this.props.minimized ? 'compact' : windowState}
                         data-window-compact={compact ? 'true' : undefined}
-                        data-window-focused={this.props.isFocused ? 'true' : 'false'}
-                        inert={this.props.minimized || undefined}
-                        aria-hidden={this.props.minimized ? true : false}
+                        data-window-focused={isFocused ? 'true' : 'false'}
+                        inert={hidden || undefined}
+                        aria-hidden={hidden}
                         aria-label={this.props.title}
                         tabIndex={0}
                         onKeyDown={this.handleKeyDown}
@@ -2283,6 +2240,7 @@ export class Window extends Component {
                             </>
                         )}
                         <WindowTopBar
+                            icon={this.props.icon}
                             title={this.props.title}
                             onKeyDown={this.handleTitleBarKeyDown}
                             onBlur={this.releaseGrab}
@@ -2301,13 +2259,13 @@ export class Window extends Component {
                             )}
                         />
                         <ErrorBoundary windowTitle={this.props.title || this.id}>
-                        {(this.id === "settings"
-                            ? <Settings context={this.props.context} />
-                            : <WindowMainScreen screen={this.props.screen} title={this.props.title}
-                                addFolder={this.props.id === "terminal" ? this.props.addFolder : null}
-                                openApp={this.props.openApp}
-                                context={this.props.context}
-                                windowMeta={{ windowId: this.props.id, isFocused: this.props.isFocused, isMinimized: this.props.minimized }} />)}
+                            {(this.id === "settings"
+                                ? <Settings context={this.props.context} />
+                                : <WindowMainScreen screen={this.props.screen} title={this.props.title}
+                                    addFolder={this.props.id === "terminal" ? this.props.addFolder : null}
+                                    openApp={this.props.openApp}
+                                    context={this.props.context}
+                                    windowMeta={{ windowId: this.props.id, isFocused, isMinimized: hidden }} />)}
                         </ErrorBoundary>
                     </div>
                 </Draggable >
@@ -2319,7 +2277,7 @@ export class Window extends Component {
 export default Window
 
 // Window's title bar
-export function WindowTopBar({ title, onKeyDown, onBlur, grabbed, onPointerDown, onDoubleClick, controls }) {
+export function WindowTopBar({ icon, title, onKeyDown, onBlur, grabbed, onPointerDown, onDoubleClick, controls }) {
     return (
         <div
             className={`${styles.windowTitlebar} bg-ub-window-title text-white select-none`}
@@ -2334,7 +2292,9 @@ export function WindowTopBar({ title, onKeyDown, onBlur, grabbed, onPointerDown,
             data-window-titlebar=""
             data-window-drag-handle=""
         >
-            <span className={styles.windowTitleBalancer} aria-hidden="true" />
+            <span className={styles.windowTitleBalancer} aria-hidden="true">
+                {icon && <img src={icon} width="16" height="16" alt="" draggable={false} />}
+            </span>
             <div className={`${styles.windowTitle} text-sm font-bold`} title={title}>
                 {title}
             </div>

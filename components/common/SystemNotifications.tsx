@@ -16,19 +16,8 @@ export const SystemNotifications = () => {
 
         window.addEventListener('system-notification', handleSystemNotification);
 
-        // Initial Welcome Notification
-        const timer = setTimeout(() => {
-            pushNotification({
-                appId: 'system',
-                title: 'Welcome to Kali Linux Portfolio',
-                body: 'Explore the applications, try the terminal, and check out the new features!',
-                priority: 'normal',
-            });
-        }, 1500);
-
         return () => {
             window.removeEventListener('system-notification', handleSystemNotification);
-            clearTimeout(timer);
         };
     }, [pushNotification]);
 

@@ -10,9 +10,9 @@ jest.mock('figlet', () => ({
   parseFont: jest.fn(),
 }));
 
-jest.mock('figlet/importable-fonts/Standard.js', () => ({}), { virtual: true });
-jest.mock('figlet/importable-fonts/Slant.js', () => ({}), { virtual: true });
-jest.mock('figlet/importable-fonts/Big.js', () => ({}), { virtual: true });
+jest.mock('figlet/importable-fonts/Standard.js', () => ({}));
+jest.mock('figlet/importable-fonts/Slant.js', () => ({}));
+jest.mock('figlet/importable-fonts/Big.js', () => ({}));
 
 import AsciiArtApp from '../../../apps/ascii-art';
 

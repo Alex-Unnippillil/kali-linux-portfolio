@@ -536,19 +536,19 @@ describe('Desktop and native editor shortcut ownership', () => {
     }
   );
 
-  it('retains Super on the desktop and explicit desktop shortcuts from an editor', () => {
+  it('leaves launcher keys to Whisker and allows Alt+Tab from an editor', () => {
     const desktop = mountDesktop();
     const launcher = jest.spyOn(desktop, 'openAllAppsOverlay').mockImplementation(() => {});
     const switcher = jest.spyOn(desktop, 'openWindowSwitcher').mockImplementation(() => {});
     fireEvent.keyDown(document.body, { key: 'Meta', metaKey: true });
-    expect(launcher).toHaveBeenCalledWith('Meta');
+    expect(launcher).not.toHaveBeenCalled();
     launcher.mockClear();
     const target = document.createElement('textarea');
     document.body.appendChild(target);
     try {
       target.focus();
       fireEvent.keyDown(target, { key: 'Escape', ctrlKey: true });
-      expect(launcher).toHaveBeenCalledWith('Ctrl+Escape');
+      expect(launcher).not.toHaveBeenCalled();
       fireEvent.keyDown(target, { key: 'Tab', altKey: true });
       expect(switcher).toHaveBeenCalledTimes(1);
     } finally {

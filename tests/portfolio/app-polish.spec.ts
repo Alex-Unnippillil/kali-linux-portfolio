@@ -40,6 +40,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     try {
       await page.goto("/");
       await expect(page.locator("#desktop")).toBeVisible();
+      const bar = page.getByRole("navigation", { name: "Desktop taskbar" });
+      await expect(bar).toBeVisible();
+      await expect(page.locator("#about")).toHaveCount(0);
       await openApp(page, "Calculator", "calculator");
       const calc = page.locator("#calculator");
       const display = calc.getByLabel("Calculator display");
@@ -67,17 +70,19 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       await openApp(page, "Sticky Notes", "sticky_notes");
       await expect(notes.getByRole("textbox", { name: "Note text", exact: true })).toHaveValue("A copy costs 7 dollars.");
       if (phone) {
-        const bar = page.getByRole("navigation", { name: "Phone taskbar" });
-        await expect(bar).toBeVisible();
-        await bar.getByRole("button", { name: "Switch to Calculator", exact: true }).click();
+        const task = bar.getByRole("button", { name: "Calculator", exact: true });
+        await expect(task).toHaveAttribute("title", "Switch to Calculator");
+        await task.click();
+        await expect(task).toHaveAttribute("title", "Minimize Calculator");
         await expect(calc).toHaveAttribute("data-window-state", "compact");
         await calc.getByRole("button", { name: "Window minimize", exact: true }).click();
-        await bar.getByRole("button", { name: "Restore Calculator", exact: true }).click();
+        await expect(task).toHaveAttribute("title", "Restore Calculator");
+        await task.click();
         await expect(calc).toHaveAttribute("aria-hidden", "false");
         await expect(display).toHaveValue("42");
-        await bar.getByRole("button", { name: "Switch to Sticky Notes", exact: true }).click();
-        await bar.getByRole("button", { name: "Browse applications", exact: true }).click();
-        const launcher = page.getByRole("dialog", { name: "All applications", exact: true });
+        await bar.getByRole("button", { name: "Sticky Notes", exact: true }).click();
+        await bar.getByRole("button", { name: "Applications menu", exact: true }).click();
+        const launcher = page.getByRole("dialog", { name: "Applications", exact: true });
         await expect(launcher).toBeVisible();
         const search = launcher.getByRole("searchbox", { name: "Search applications", exact: true });
         await expect(search).toBeVisible();
@@ -85,7 +90,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
         await launcher.getByRole("button", { name: "YouTube", exact: true }).first().click();
         await expect(page.getByTestId("youtube-app")).toBeVisible();
         await expect(launcher).toHaveCount(0);
-        await bar.getByRole("button", { name: "Switch to Calculator", exact: true }).click();
+        await expect(task).toHaveAttribute("title", "Switch to Calculator");
+        await task.click();
         await expect(display).toHaveValue("42");
       } else {
         await expect(page.getByRole("navigation", { name: "Phone taskbar" })).toHaveCount(0);

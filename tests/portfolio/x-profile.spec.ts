@@ -51,20 +51,27 @@ async function intactLayout(page: Page) {
       }),
     )
     .toBe(true);
-  const taskbar = page.getByRole("navigation", { name: "Phone taskbar" });
+  const taskbar = page.getByRole("navigation", { name: "Desktop taskbar" });
   if (await taskbar.isVisible()) {
     await expect
       .poll(async () => {
         const bar = await taskbar.boundingBox();
+        const session = await taskbar
+          .getByRole("button", { name: "Session actions", exact: true })
+          .boundingBox();
         const running = await taskbar
-          .getByLabel("Running applications")
+          .getByLabel("Open applications", { exact: true })
           .boundingBox();
         return Boolean(
           bar &&
+          session &&
           running &&
           running.y >= bar.y &&
           running.y + running.height <= bar.y + bar.height + 1 &&
-          running.x + running.width <= bar.x + bar.width + 1,
+          session.y >= bar.y &&
+          session.y + session.height <= bar.y + bar.height + 1 &&
+          session.x + session.width <= bar.x + bar.width + 1 &&
+          running.x + running.width <= session.x,
         );
       })
       .toBe(true);
@@ -202,16 +209,15 @@ for (const viewport of [
       await menu
         .getByRole("searchbox", { name: "Search applications" })
         .fill("X");
-      const taskbar = page.getByRole("navigation", { name: "Phone taskbar" });
-      if (await taskbar.isVisible()) {
-        await expect
-          .poll(async () => {
-            const bounds = await menu.boundingBox();
-            const bar = await taskbar.boundingBox();
-            return Boolean(bounds && bar && bounds.y + bounds.height <= bar.y);
-          })
-          .toBe(true);
-      }
+      const taskbar = page.getByRole("navigation", { name: "Desktop taskbar" });
+      await expect
+        .poll(async () => {
+          const bounds = await menu.boundingBox();
+          const bar = await taskbar.boundingBox();
+          return Boolean(bounds && bar && bounds.y >= bar.y + bar.height &&
+            bounds.y + bounds.height <= viewport.height);
+        })
+        .toBe(true);
       await menu
         .getByTestId("whisker-menu-app-list")
         .getByRole("button", { name: "X", exact: true })

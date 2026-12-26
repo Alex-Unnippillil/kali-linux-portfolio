@@ -32,7 +32,7 @@ test('real desktop taskbar toggles, previews, keyboard navigation and selective 
 
   await task(page, 'calculator').focus();
   await page.keyboard.press('Home');
-  const buttons = page.getByRole('navigation', { name: 'Desktop taskbar', exact: true }).locator('button[data-context="taskbar"]');
+  const buttons = page.getByRole('navigation', { name: 'Desktop taskbar', exact: true }).locator('button[data-context="taskbar"]:visible');
   await expect(buttons.first()).toBeFocused();
   await page.keyboard.press('End');
   await expect(buttons.last()).toBeFocused();
@@ -82,20 +82,19 @@ test('phone taskbar shares desktop state across toggles, keyboard and rotation',
     await page.goto('/');
     await expect(page.locator('#desktop')).toBeVisible();
     await openApp(page, 'Calculator', 'calculator');
-    const bar = page.getByRole('navigation', { name: 'Phone taskbar', exact: true });
-    await bar.getByRole('button', { name: 'Minimize Calculator', exact: true }).click();
+    const bar = page.getByRole('navigation', { name: 'Desktop taskbar', exact: true });
+    await bar.getByRole('button', { name: 'Calculator', exact: true }).click();
     await expect(page.locator('#calculator')).toHaveAttribute('aria-hidden', 'true');
-    await bar.getByRole('button', { name: 'Restore Calculator', exact: true }).click();
+    await bar.getByRole('button', { name: 'Calculator', exact: true }).click();
     await expect(page.locator('#calculator')).toHaveAttribute('aria-hidden', 'false');
-    await bar.getByRole('button', { name: 'Minimize Calculator', exact: true }).focus();
+    await bar.getByRole('button', { name: 'Calculator', exact: true }).focus();
     await page.keyboard.press('Home');
-    await expect(bar.getByRole('button', { name: 'Browse applications', exact: true })).toBeFocused();
+    await expect(bar.locator('button[data-context="taskbar"]:visible').first()).toBeFocused();
     await bar.getByRole('button', { name: 'Show desktop', exact: true }).click();
     await expect(page.locator('#calculator')).toHaveAttribute('aria-hidden', 'true');
     await expect(bar.getByRole('button', { name: 'Restore windows', exact: true })).toBeEnabled();
     await page.setViewportSize({ width: 844, height: 390 });
-    // Coarse-pointer landscape retains the phone bar; Firefox uses a narrow viewport.
-    if (browserName === 'firefox') await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bar).toBeInViewport({ ratio: 0.99 });
     await bar.getByRole('button', { name: 'Restore windows', exact: true }).click();
     await expect(page.locator('#calculator')).toHaveAttribute('aria-hidden', 'false');
     await page.setViewportSize({ width: 390, height: 844 });

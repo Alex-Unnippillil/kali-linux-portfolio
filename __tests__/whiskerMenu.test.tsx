@@ -64,11 +64,11 @@ describe('WhiskerMenu keyboard shortcuts', () => {
   it('opens the menu when the Alt+F1 fallback shortcut is pressed', () => {
     render(<WhiskerMenu />);
 
-    expect(screen.queryByText('Categories')).not.toBeInTheDocument();
+    expect(screen.queryByRole('listbox', { name: 'Application categories' })).not.toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'F1', altKey: true });
 
-    expect(screen.getByText('Categories')).toBeInTheDocument();
+    expect(screen.getByRole('listbox', { name: 'Application categories' })).toBeVisible();
   });
 });
 
@@ -126,7 +126,7 @@ describe('WhiskerMenu dismissal', () => {
     await screen.findByTestId('whisker-menu-dropdown');
     const search = screen.getByRole('searchbox', { name: 'Search applications' });
     fireEvent.blur(search, { relatedTarget: null });
-    expect(screen.getByTestId('whisker-menu-dropdown')).toHaveClass('opacity-100');
+    expect(screen.getByTestId('whisker-menu-dropdown')).toBeVisible();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('whisker-menu-dropdown')).not.toBeInTheDocument());
   });

@@ -8,7 +8,6 @@ import Navbar from './screen/navbar';
 import Layout from './desktop/Layout';
 import { logEvent, logPageView } from '../utils/analytics';
 import { safeLocalStorage } from '../utils/safeStorage';
-import NotificationCenter from './common/NotificationCenter';
 import SystemNotifications from './common/SystemNotifications';
 
 export default class Ubuntu extends Component {
@@ -227,24 +226,24 @@ export default class Ubuntu extends Component {
         render() {
                 return (
                         <Layout id="monitor-screen">
-                                <NotificationCenter>
-                                        <SystemNotifications />
-                                        <LockScreen
-                                                isLocked={this.state.screen_locked}
-                                                bgImgName={this.state.bg_image_name}
-                                                unLockScreen={this.unLockScreen}
-                                        />
-                                        <BootingScreen
-                                                visible={this.state.booting_screen}
-                                                isShutDown={this.state.shutDownScreen}
-                                                turnOn={this.turnOn}
-                                                disableMessageSequence={typeof jest !== 'undefined'}
-                                        />
+                                <SystemNotifications />
+                                <LockScreen
+                                        isLocked={this.state.screen_locked}
+                                        bgImgName={this.state.bg_image_name}
+                                        unLockScreen={this.unLockScreen}
+                                />
+                                <BootingScreen
+                                        visible={this.state.booting_screen}
+                                        isShutDown={this.state.shutDownScreen}
+                                        turnOn={this.turnOn}
+                                        disableMessageSequence={typeof jest !== 'undefined'}
+                                />
+                                <div className="contents" inert={this.state.screen_locked || this.state.shutDownScreen || this.state.booting_screen}>
                                         <Navbar lockScreen={this.lockScreen} shutDown={this.shutDown} />
                                         {this.state.desktopMounted ? (
                                                 <Desktop initialApp={this.props.initialApp} initialContext={this.props.initialContext} bg_image_name={this.state.bg_image_name} changeBackgroundImage={this.changeBackgroundImage} />
                                         ) : null}
-                                </NotificationCenter>
+                                </div>
                         </Layout>
                 );
         }

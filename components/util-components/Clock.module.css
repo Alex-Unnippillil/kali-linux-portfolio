@@ -1,0 +1,32 @@
+.trigger {
+  min-width: 43px;
+  padding-inline: 4px;
+  height: 100%;
+  font: 15px var(--shell-font, sans-serif);
+  color: #f2f4f7;
+}
+.trigger:hover, .trigger[aria-expanded="true"] {
+  background: rgb(255 255 255 / 10%);
+}
+.calendar {
+  --hit-area: 0px;
+  position: fixed;
+  width: min(320px, calc(100vw - 8px));
+  max-height: calc(100dvh - var(--desktop-navbar-height, var(--panel-height, 35px)) - 8px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #12141a;
+  background: #22252e;
+  color: #f1f3f6;
+  padding: 10px;
+  font: 14px/1.4 var(--shell-font, sans-serif);
+  box-shadow: 0 5px 16px rgb(0 0 0 / 36%);
+}
+.calendar table { table-layout: fixed; }
+.calendar :focus-visible {
+  outline: 2px solid #79baff;
+  outline-offset: -2px;
+}
+@media (max-width: 479px) {
+  .trigger { font-size: 13px; }
+}

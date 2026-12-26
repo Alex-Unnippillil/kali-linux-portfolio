@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { render, screen } from '@testing-library/react';
 import Ubuntu from '../components/ubuntu';
+import NotificationCenter from '../components/common/NotificationCenter';
 
 jest.mock('../components/screen/desktop', () => function DesktopMock() {
   return <div data-testid="desktop" />;
@@ -34,7 +35,7 @@ describe('Ubuntu component', () => {
     });
 
     try {
-      render(<Ubuntu />);
+      render(<Ubuntu />, { wrapper: NotificationCenter });
       const bootScreen = screen.getByRole('status');
       expect(bootScreen).toHaveClass('visible');
 
@@ -56,7 +57,7 @@ describe('Ubuntu component', () => {
 
   it('handles lockScreen when status bar is missing', () => {
     let instance: Ubuntu | null = null;
-    render(<Ubuntu ref={(c) => (instance = c)} />);
+    render(<Ubuntu ref={(c) => (instance = c)} />, { wrapper: NotificationCenter });
     expect(instance).not.toBeNull();
     act(() => {
       instance!.lockScreen();
@@ -67,7 +68,7 @@ describe('Ubuntu component', () => {
 
   it('handles shutDown when status bar is missing', () => {
     let instance: Ubuntu | null = null;
-    render(<Ubuntu ref={(c) => (instance = c)} />);
+    render(<Ubuntu ref={(c) => (instance = c)} />, { wrapper: NotificationCenter });
     expect(instance).not.toBeNull();
     act(() => {
       instance!.shutDown();

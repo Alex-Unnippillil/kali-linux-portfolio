@@ -1,0 +1,58 @@
+.switcher {
+  display: flex;
+  height: 100%;
+  flex: none;
+}
+.switcher button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 100%;
+  font-size: 15px;
+}
+.switcher button[aria-pressed="true"], .mobile > button {
+  background: #34435f;
+  box-shadow: inset 0 -2px #388bf4;
+}
+.switcher button:hover { background-color: #415170; }
+.preview {
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 180px;
+  background: #22252e;
+  border: 1px solid #12141a;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 30%);
+  font-size: 12px;
+  padding: 6px;
+}
+.map {
+  display: block;
+  max-height: min(140px, 40vh);
+  position: relative;
+  margin: 0 auto 4px;
+  overflow: hidden;
+  background: #25467d;
+}
+.map span {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  background: #20252f;
+  border: solid;
+  border-width: 3px 1px 1px;
+  overflow: hidden;
+}
+@media (min-width: 640px) {
+  .mobile { display: none; }
+}
+@media (max-width: 639px) {
+  .switcher { display: none; }
+}
+@media (hover: none) {
+  .preview { display: none; }
+}

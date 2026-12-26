@@ -1,5 +1,6 @@
 'use client';
 
+import Image from "next/image";
 import { useEffect, useSyncExternalStore } from 'react';
 import { createShowDesktopController, type DesktopSnapshot } from '../../utils/showDesktopController';
 import styles from './ShowDesktopButton.module.css';
@@ -41,13 +42,9 @@ export default function ShowDesktopButton() {
       aria-pressed={state.showing}
       aria-busy={state.busy}
       disabled={state.busy || !state.available}
-      onClick={(event) => { event.stopPropagation(); controller.toggle(); }}
+      onClick={() => controller.toggle()}
     >
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="13" rx="2" />
-        <path d="M8 21h8M12 17v4" />
-        {state.showing && <path d="m8 10 3 3 5-5" />}
-      </svg>
+      <Image src="/themes/Kali/desktop/show-desktop.svg" width={24} height={24} alt="" draggable={false} />
     </button>
   );
 }

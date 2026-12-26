@@ -65,11 +65,11 @@ describe('theme persistence and unlocking', () => {
     ).toBe('red');
   });
 
-  test('defaults to system preference when no stored theme', () => {
+  test('keeps the reference desktop in both system color schemes', () => {
     // simulate dark mode preference
     // @ts-ignore
     window.matchMedia = jest.fn().mockReturnValue({ matches: true });
-    expect(getTheme()).toBe('dark');
+    expect(getTheme()).toBe('default');
     // simulate light mode preference
     // @ts-ignore
     window.matchMedia = jest.fn().mockReturnValue({ matches: false });

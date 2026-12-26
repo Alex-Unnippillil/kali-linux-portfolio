@@ -38,16 +38,15 @@ describe('WhiskerMenu recent applications', () => {
   });
 
   it('populates the Recent category after fetching stored ids when opened', async () => {
-    mockedReadRecentAppIds
-      .mockReturnValueOnce([])
-      .mockReturnValueOnce(['wireshark', 'calculator']);
+    mockedReadRecentAppIds.mockReturnValue([]);
 
     render(<WhiskerMenu />);
 
+    mockedReadRecentAppIds.mockReturnValue(['wireshark', 'calculator', 'obsolete', 'wireshark']);
     fireEvent.keyDown(window, { key: 'F1', altKey: true });
 
     await waitFor(() => {
-      expect(mockedReadRecentAppIds).toHaveBeenCalledTimes(2);
+      expect(mockedReadRecentAppIds).toHaveBeenCalled();
     });
 
     const menu = await screen.findByTestId('whisker-menu-dropdown');
@@ -57,6 +56,8 @@ describe('WhiskerMenu recent applications', () => {
     await waitFor(() => {
       const items = within(menu).getAllByRole('listitem');
       expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent('Wireshark');
+      expect(items[1]).toHaveTextContent('Calculator');
     });
 
     expect(within(menu).getByText('Wireshark')).toBeInTheDocument();
