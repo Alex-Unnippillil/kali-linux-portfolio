@@ -409,7 +409,12 @@ const PhaserMatter: React.FC<PhaserMatterProps> = ({ getDailySeed, windowMeta })
     const handleVisibility = () => { if (document.hidden) pause(); };
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('blur', pause);
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => game.scale?.refresh());
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([entry]) => {
+      // Desktop windows resize independently of the browser. A plain refresh
+      // reuses Phaser's last parent size while the sidebar is changing width.
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) game.scale?.setParentSize(width, height);
+    });
     resize?.observe(containerRef.current);
     return () => {
       resize?.disconnect();
