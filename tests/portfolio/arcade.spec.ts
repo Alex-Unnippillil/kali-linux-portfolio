@@ -101,6 +101,7 @@ test('Help is opt-in and can be closed by keyboard or button without trapping pl
 
 test('Frogger waits for a hop and keeps the theme and difficulty across restarts', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
   const game = await enterGame(page, 'frogger');
   const press = (name: string) => game.getByRole('button', { name, exact: true }).click();
   await press('Settings');
@@ -109,9 +110,17 @@ test('Frogger waits for a hop and keeps the theme and difficulty across restarts
   await press('Close settings');
   await press('Restart');
   await expect(game.getByText('72s')).toBeVisible();
+  // A slow runner may miss the one-second label between polls. Advance
+  // animation frames explicitly and verify that idle time costs no life.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 5000));
+  await page.clock.runFor(1200);
+  await expect(game.getByText('72s')).toBeVisible();
   await press('Hop up');
   await expect(game.getByText('Score: 10', { exact: true })).toBeVisible();
+  await page.clock.runFor(1100);
   await expect(game.getByText('71s')).toBeVisible();
+  await page.clock.resume();
   await press('Settings');
   await expect(game.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('spring');
   await press('Close settings');
