@@ -386,7 +386,11 @@ function DesktopPreview({
   );
 }
 
-export default function SettingsCenter() {
+export default function SettingsCenter({
+  context,
+}: {
+  context?: { section?: string; setting?: string };
+} = {}) {
   const settings = useSettings();
   const current = snapshotOf(settings);
   const [active, setActive] = useState<Section>("home");
@@ -538,16 +542,36 @@ export default function SettingsCenter() {
       document.removeEventListener("fullscreenchange", syncFullscreen);
     };
   }, []);
+  // Desktop commands may target a section in an already open window. Accept
+  // only registered destinations and leave any destructive action to its dialog.
   useEffect(() => {
-    if (!target || searching) return;
+    const section = SECTIONS.find(item => item.id === context?.section);
+    if (!section) return;
+    const setting = SETTINGS_INDEX.find(item =>
+      item.section === section.id && item.key === context?.setting,
+    );
+    navigate(section.id, setting?.key);
+  }, [context]);
+  useEffect(() => {
+    if (!target || searching || !settings.preferencesReady) return;
     const row = root.current?.querySelector<HTMLElement>(
       `[data-setting="${target}"]`,
     );
-    row?.scrollIntoView({ block: "center", behavior: "auto" });
-    row
-      ?.querySelector<HTMLElement>("button, input, select")
-      ?.focus({ preventScroll: true });
-  }, [target, active, searching]);
+    const focusTarget = () => {
+      const control = row?.querySelector<HTMLElement>("button, input, select");
+      // A wallpaper grid can be taller than the window. Keep the focused
+      // option visible even when the whole setting cannot fit.
+      (control ?? row)?.scrollIntoView({ block: "center", behavior: "auto" });
+      control?.focus({ preventScroll: true });
+    };
+    focusTarget();
+    if (!context?.setting) return;
+    // The opening menu releases its focus trap after the Settings render.
+    const frame = requestAnimationFrame(() => {
+      if (!root.current?.contains(document.activeElement)) focusTarget();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, active, searching, settings.preferencesReady, context]);
   const doExport = () => {
     try {
       const blob = new Blob([exportBackup(current)], {

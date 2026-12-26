@@ -50,3 +50,59 @@ test('a saved custom folder keeps its shortcuts and opens them after a reload', 
   expect(await saved()).toEqual(expected);
   expect(errors).toEqual([]);
 });
+
+test('the wallpaper menu fits at the lower edge and creates a folder only once', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/');
+  await expect(page.getByText('Workspace & Media', { exact: true }).first()).toBeVisible();
+  const openFolderForm = async () => {
+    await page.mouse.click(816, 286, { button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Desktop context menu' });
+    await expect(menu).toBeInViewport({ ratio: 0.99 });
+    await menu.getByRole('menuitem', { name: 'New Folder', exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'Folder name' });
+    await expect(field).toBeFocused();
+    return field;
+  };
+  const first = await openFolderForm();
+  await first.fill(' Studio ');
+  await first.press('Enter');
+  await expect(first).toHaveCount(0);
+  const duplicate = await openFolderForm();
+  await duplicate.fill('studio');
+  await duplicate.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'already exists' })).toBeVisible();
+  await expect(duplicate).toBeFocused();
+  await duplicate.press('Escape');
+  await expect(duplicate).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Studio', { exact: true })).toHaveCount(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('new_folders') || '[]'))).toEqual([
+    { id: 'new-folder-studio', name: 'Studio' },
+  ]);
+});
+
+test('desktop menu keyboard navigation and Settings destinations work without resetting data', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/');
+  await expect(page.getByText('Workspace & Media', { exact: true }).first()).toBeVisible();
+  const menu = page.getByRole('menu', { name: 'Desktop context menu' });
+  const showMenu = async () => {
+    await page.mouse.click(1284, 625, { button: 'right' });
+    await expect(menu).toBeInViewport({ ratio: 0.99 });
+  };
+  await showMenu();
+  await expect(menu.getByRole('menuitem', { name: 'New Folder' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(menu.getByRole('menuitem', { name: 'Clear Session' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await showMenu();
+  await menu.getByRole('menuitem', { name: 'Display Settings' }).click();
+  const settings = page.locator('[id="settings"][data-window-state]');
+  await expect(settings.getByRole('heading', { name: 'Display & accessibility', level: 1 })).toBeVisible();
+  await showMenu();
+  await menu.getByRole('menuitem', { name: 'Change Background' }).click();
+  await expect(settings.locator('[data-setting="wallpaper"]')).toBeInViewport();
+  await expect(settings.locator('[data-setting="wallpaper"] :focus')).toHaveCount(1);
+});

@@ -2302,7 +2302,7 @@ export class Window extends Component {
                         />
                         <ErrorBoundary windowTitle={this.props.title || this.id}>
                         {(this.id === "settings"
-                            ? <Settings />
+                            ? <Settings context={this.props.context} />
                             : <WindowMainScreen screen={this.props.screen} title={this.props.title}
                                 addFolder={this.props.id === "terminal" ? this.props.addFolder : null}
                                 openApp={this.props.openApp}

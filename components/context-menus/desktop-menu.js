@@ -1,190 +1,121 @@
-import React, { useState, useEffect } from 'react'
-import logger from '../../utils/logger'
+import React, { useEffect, useRef, useState } from 'react';
+import useFocusTrap from '../../hooks/useFocusTrap';
 
-function DesktopMenu(props) {
+const iconSizes = ['small', 'medium', 'large'];
+const itemClass = 'flex min-h-[34px] w-full items-center justify-between rounded px-3 py-1.5 text-left hover:bg-slate-600/75 focus-visible:bg-sky-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300';
 
-    const [isFullScreen, setIsFullScreen] = useState(false)
-    const [isHydrated, setIsHydrated] = useState(false)
-    const iconSizePreset = props.iconSizePreset || 'medium'
-    const iconSizeBucket = props.iconSizeBucket
-    const iconSizeBucketLabel = props.iconSizeBucketLabel || 'current display'
-    const setIconSizePreset = typeof props.setIconSizePreset === 'function' ? props.setIconSizePreset : () => { }
-    const iconSizeOptions = [
-        { value: 'small', label: 'Small Icons' },
-        { value: 'medium', label: 'Medium Icons' },
-        { value: 'large', label: 'Large Icons' },
-    ]
-
-    useEffect(() => {
-        // Prevent SSR/client hydration mismatches for UI that depends on client-only state like viewport size.
-        // We intentionally render a stable, SSR-safe label until after the first client mount.
-        setIsHydrated(true)
-        document.addEventListener('fullscreenchange', checkFullScreen);
-        return () => {
-            document.removeEventListener('fullscreenchange', checkFullScreen);
-        };
-    }, [])
-
-
-    const openTerminal = () => {
-        props.openApp("terminal");
-    }
-
-    const openSettings = () => {
-        props.openApp("settings");
-    }
-
-    const checkFullScreen = () => {
-        if (document.fullscreenElement) {
-            setIsFullScreen(true)
-        } else {
-            setIsFullScreen(false)
-        }
-    }
-
-    const goFullScreen = () => {
-        // make website full screen
-        try {
-            if (document.fullscreenElement) {
-                document.exitFullscreen()
-            } else {
-                document.documentElement.requestFullscreen()
-            }
-        }
-        catch (e) {
-            logger.error(e)
-        }
-    }
-
-    return (
-        <div
-            id="desktop-menu"
-            role="menu"
-            aria-label="Desktop context menu"
-            className={(props.active ? " block " : " hidden ") + " cursor-default w-56 context-menu-bg border text-left font-light border-gray-900 rounded text-white py-4 absolute z-50 text-sm shadow-lg backdrop-blur-sm"}
-        >
-            <button
-                onClick={props.addNewFolder}
-                type="button"
-                role="menuitem"
-                aria-label="New Folder"
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5 flex items-center justify-between group"
-            >
-                <span className="ml-5">New Folder</span>
-                <span className="mr-4 text-xs text-gray-500 group-hover:text-gray-400">Ctrl+Shift+N</span>
-            </button>
-            <button
-                onClick={props.openShortcutSelector}
-                type="button"
-                role="menuitem"
-                aria-label="Create Shortcut"
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5"
-            >
-                <span className="ml-5">Create Shortcut...</span>
-            </button>
-            <Devider />
-            <div className="px-5 pb-1 text-xs tracking-wide uppercase text-ub-warm-grey text-opacity-80">
-                View
-            </div>
-            <div
-                className="px-5 pb-2 text-[0.65rem] uppercase tracking-wide text-ub-warm-grey text-opacity-60"
-                suppressHydrationWarning
-            >
-                {`Applies to ${isHydrated ? iconSizeBucketLabel : 'current display'}`}
-            </div>
-            {iconSizeOptions.map((option) => {
-                const isActive = iconSizePreset === option.value
-                return (
-                    <button
-                        key={option.value}
-                        onClick={() => setIconSizePreset(option.value, { bucketId: iconSizeBucket })}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={isActive}
-                        className={(isActive ? " text-ubt-blue " : "") + " group w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5 flex items-center justify-between"}
-                    >
-                        <span className="ml-5">{option.label}</span>
-                        <span
-                            aria-hidden="true"
-                            className={(isActive ? " opacity-100 " : " opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60 ") + " mr-5 text-xs transition-opacity"}
-                        >
-                            ✓
-                        </span>
-                    </button>
-                )
-            })}
-            <Devider />
-            <div role="menuitem" aria-label="Paste" aria-disabled="true" className="w-full py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5 text-gray-400">
-                <span className="ml-5">Paste</span>
-            </div>
-            <Devider />
-            <div role="menuitem" aria-label="Show Desktop in Files" aria-disabled="true" className="w-full py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5 text-gray-400">
-                <span className="ml-5">Show Desktop in Files</span>
-            </div>
-            <button
-                onClick={openTerminal}
-                type="button"
-                role="menuitem"
-                aria-label="Open in Terminal"
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5 flex items-center justify-between group"
-            >
-                <span className="ml-5">Open in Terminal</span>
-                <span className="mr-4 text-xs text-gray-500 group-hover:text-gray-400">Ctrl+Alt+T</span>
-            </button>
-            <Devider />
-            <button
-                onClick={openSettings}
-                type="button"
-                role="menuitem"
-                aria-label="Change Background"
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5"
-            >
-                <span className="ml-5">Change Background...</span>
-            </button>
-            <Devider />
-            <div role="menuitem" aria-label="Display Settings" aria-disabled="true" className="w-full py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5 text-gray-400">
-                <span className="ml-5">Display Settings</span>
-            </div>
-            <button
-                onClick={openSettings}
-                type="button"
-                role="menuitem"
-                aria-label="Settings"
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5"
-            >
-                <span className="ml-5">Settings</span>
-            </button>
-            <Devider />
-            <button
-                onClick={goFullScreen}
-                type="button"
-                role="menuitem"
-                aria-label={isFullScreen ? "Exit Full Screen" : "Enter Full Screen"}
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5"
-            >
-                <span className="ml-5">{isFullScreen ? "Exit" : "Enter"} Full Screen</span>
-            </button>
-            <Devider />
-            <button
-                onClick={props.clearSession}
-                type="button"
-                role="menuitem"
-                aria-label="Clear Session"
-                className="w-full text-left py-0.5 hover:bg-ub-warm-grey hover:bg-opacity-20 mb-1.5"
-            >
-                <span className="ml-5">Clear Session</span>
-            </button>
-        </div>
-    )
+function notify(body) {
+    window.dispatchEvent(new CustomEvent('system-notification', {
+        detail: { appId: 'system', title: 'Desktop', body, priority: 'normal' },
+    }));
 }
 
-function Devider() {
+function Divider() {
+    return <div role="separator" className="mx-2 my-1 border-t border-slate-500/50" />;
+}
+
+function Action({ label, onClick, disabled = false }) {
     return (
-        <div className="flex justify-center w-full">
-            <div className=" border-t border-gray-900 py-1 w-2/5"></div>
-        </div>
+        <button role="menuitem" type="button" className={itemClass + ' disabled:cursor-not-allowed disabled:text-slate-400'}
+            disabled={disabled} onClick={onClick}>
+            {label}
+        </button>
     );
 }
 
+export default function DesktopMenu(props) {
+    const menu = useRef(null);
+    const [fullscreen, setFullscreen] = useState(false);
+    const [supported, setSupported] = useState(false);
+    const [hydrated, setHydrated] = useState(false);
+    useFocusTrap(menu, props.active);
 
-export default DesktopMenu
+    useEffect(() => {
+        setHydrated(true);
+        const sync = () => {
+            setFullscreen(Boolean(document.fullscreenElement));
+            setSupported(Boolean(document.fullscreenElement ||
+                (document.fullscreenEnabled !== false && document.documentElement.requestFullscreen)));
+        };
+        sync();
+        document.addEventListener('fullscreenchange', sync);
+        return () => document.removeEventListener('fullscreenchange', sync);
+    }, []);
+
+    const toggleFullscreen = async () => {
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.documentElement.requestFullscreen();
+        } catch {
+            notify('The browser blocked the full screen request.');
+        }
+    };
+
+    const clearSession = async () => {
+        if (!window.confirm('Close all windows and reload the desktop? Unsaved changes may be lost. Saved app data will be kept.')) return;
+        try {
+            if (props.clearSession) await props.clearSession();
+            else window.localStorage.removeItem('desktop-session');
+            window.location.reload();
+        } catch {
+            notify('The desktop session could not be cleared. Your windows are still open.');
+        }
+    };
+
+    const handleKey = (event) => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onClose?.();
+            return;
+        }
+        // Include radio items in the same navigation order as the commands.
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const items = Array.from(menu.current.querySelectorAll('button:not(:disabled)'));
+        const index = items.indexOf(document.activeElement);
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (index + step + items.length) % items.length;
+        items[next]?.focus();
+    };
+
+    const settings = (section, setting) => props.openApp('settings', { section, setting });
+    const display = hydrated && props.iconSizeBucketLabel ? props.iconSizeBucketLabel : 'current display';
+    return (
+        <div id="desktop-menu" ref={menu} role="menu" aria-label="Desktop context menu"
+            aria-hidden={!props.active} onKeyDown={handleKey}
+            className={(props.active ? 'block' : 'hidden') + ' absolute z-50 w-60 cursor-default rounded-lg border border-slate-600 bg-slate-950/95 p-1.5 text-left text-sm text-slate-100 shadow-xl backdrop-blur-sm'}>
+            <Action label="New Folder" onClick={props.addNewFolder} />
+            <Action label="Create Shortcut" onClick={props.openShortcutSelector} />
+            <Divider />
+            <div role="group" aria-label="Icon size">
+                <p className="px-3 py-1 text-xs text-slate-300">Icon size · {display}</p>
+                {iconSizes.map(size => {
+                    const selected = (props.iconSizePreset || 'medium') === size;
+                    return (
+                        <button key={size} type="button" role="menuitemradio" aria-checked={selected}
+                            className={itemClass + (selected ? ' text-sky-300' : '')}
+                            onClick={() => props.setIconSizePreset(size, { bucketId: props.iconSizeBucket })}>
+                            {size[0].toUpperCase() + size.slice(1)} Icons
+                            {selected && <span aria-hidden="true">✓</span>}
+                        </button>
+                    );
+                })}
+            </div>
+            <Divider />
+            <Action label="Open Clipboard Manager" onClick={() => props.openApp('clipboard-manager')} />
+            <Action label="Open Files" onClick={() => props.openApp('files')} />
+            <Action label="Open in Terminal" onClick={() => props.openApp('terminal')} />
+            <Divider />
+            <Action label="Change Background" onClick={() => settings('appearance', 'wallpaper')} />
+            <Action label="Display Settings" onClick={() => settings('display')} />
+            <Action label="Settings" onClick={() => settings('home')} />
+            <Divider />
+            <Action label={!supported ? 'Full Screen Unavailable' : fullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+                disabled={!supported} onClick={toggleFullscreen} />
+            <Action label="Clear Session" onClick={clearSession} />
+        </div>
+    );
+}

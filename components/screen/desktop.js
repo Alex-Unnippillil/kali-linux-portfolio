@@ -32,6 +32,7 @@ import { addRecentApp } from '../../utils/recentStorage';
 import { buildPinnedAppsPayload } from '../../utils/taskbarPayload';
 import { DESKTOP_TOP_PADDING, WINDOW_TOP_INSET, WINDOW_TOP_MARGIN } from '../../utils/uiConstants';
 import { useSnapSetting, useSnapGridSetting } from '../../hooks/usePersistentState';
+import useFocusTrap from '../../hooks/useFocusTrap';
 import { useSettings } from '../../hooks/useSettings';
 import {
     clampWindowPositionWithinViewport,
@@ -39,6 +40,17 @@ import {
     getSafeAreaInsets,
     measureWindowTopOffset,
 } from '../../utils/windowLayout';
+
+function FolderDialog({ children }) {
+    const panel = React.useRef(null);
+    useFocusTrap(panel, true);
+    return (
+        <div ref={panel} role="dialog" aria-modal="true" aria-label="Create a desktop folder"
+            className="absolute top-1/2 left-1/2 z-50 w-3/4 max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-lg border border-slate-600 bg-slate-950 text-sm text-white shadow-xl">
+            {children}
+        </div>
+    );
+}
 
 const FOLDER_CONTENTS_STORAGE_KEY = 'desktop_folder_contents';
 const WINDOW_SIZE_STORAGE_KEY = 'desktop_window_sizes';
@@ -4788,21 +4800,29 @@ export class Desktop extends Component {
     }
 
     showContextMenu = (e, menuName /* context menu name */) => {
-        let { posx, posy } = this.getMenuPosition(e);
-        let contextMenu = document.getElementById(`${menuName}-menu`);
-
-        const menuWidth = contextMenu.offsetWidth;
-        const menuHeight = contextMenu.offsetHeight;
-        if (posx + menuWidth > window.innerWidth) posx -= menuWidth;
-        if (posy + menuHeight > window.innerHeight) posy -= menuHeight;
-
-        posx = posx.toString() + "px";
-        posy = posy.toString() + "px";
-
-        contextMenu.style.left = posx;
-        contextMenu.style.top = posy;
-
-        this.setState({ context_menus: { ...this.state.context_menus, [menuName]: true } });
+        const { posx, posy } = this.getMenuPosition(e);
+        const active = { desktop: false, default: false, app: false, taskbar: false, [menuName]: true };
+        this.setState({ context_menus: active }, () => {
+            // Hidden menus measure zero. Size and position the visible menu
+            // in the desktop's coordinate system, inside the work area.
+            const menu = document.getElementById(menuName + '-menu');
+            if (!menu || !this.state.context_menus[menuName]) return;
+            const rect = this.getDesktopRect();
+            const { width, height } = this.getDesktopBounds();
+            const top = this.desktopPadding.top + 4;
+            const bottom = height - this.desktopPadding.bottom - 4;
+            menu.style.maxHeight = Math.max(0, bottom - top) + 'px';
+            menu.style.maxWidth = Math.max(0, width - 8) + 'px';
+            menu.style.overflowY = 'auto';
+            const x = posx - window.scrollX - (rect?.left || 0);
+            const y = posy - window.scrollY - (rect?.top || 0);
+            const left = x + menu.offsetWidth > width - 4 ? x - menu.offsetWidth : x;
+            const above = y - menu.offsetHeight;
+            const start = y + menu.offsetHeight > bottom && above >= top ? above : y;
+            menu.style.left = Math.max(4, Math.min(left, width - 4 - menu.offsetWidth)) + 'px';
+            menu.style.top = Math.max(top, Math.min(start, bottom - menu.offsetHeight)) + 'px';
+            menu.scrollTop = 0;
+        });
     }
 
     hideAllContextMenu = () => {
@@ -5036,6 +5056,7 @@ export class Desktop extends Component {
         return (
             <div
                 className="absolute inset-0"
+                data-context="desktop-area"
                 aria-hidden={blockIcons ? 'true' : 'false'}
                 style={{
                     pointerEvents: 'auto',
@@ -5720,7 +5741,7 @@ export class Desktop extends Component {
     }
 
     addNewFolder = () => {
-        this.setState({ showNameBar: true });
+        this.setState({ showNameBar: true, folderNameError: '' });
     }
 
     openShortcutSelector = () => {
@@ -5776,8 +5797,22 @@ export class Desktop extends Component {
 
     addToDesktop = (folder_name) => {
         folder_name = folder_name.trim();
-        let folder_id = folder_name.replace(/\s+/g, '-').toLowerCase();
-        const folderAppId = `new-folder-${folder_id}`;
+        const folderAppId = 'new-folder-' + folder_name.replace(/\s+/g, '-').toLowerCase();
+        const fail = message => {
+            this.setState({ folderNameError: message });
+            this.folderNameInputRef.current?.focus();
+        };
+        if (!folder_name) return fail('Enter a folder name.');
+        if (apps.some(app => app.id === folderAppId)) return fail('A folder with this name already exists.');
+        try {
+            const folders = JSON.parse(safeLocalStorage?.getItem('new_folders') || '[]');
+            if (!safeLocalStorage || !Array.isArray(folders)) return fail('Folder storage is unavailable.');
+            if (folders.some(folder => folder?.id === folderAppId)) return fail('A folder with this name already exists.');
+            folders.push({ id: folderAppId, name: folder_name });
+            safeLocalStorage.setItem('new_folders', JSON.stringify(folders));
+        } catch {
+            return fail('Could not save the folder. Check browser storage and try again.');
+        }
         apps.push({
             id: folderAppId,
             title: folder_name,
@@ -5789,12 +5824,6 @@ export class Desktop extends Component {
             screen: displayDesktopFolder,
         });
         this.ensureFolderEntry(folderAppId);
-        // store in local storage
-        let new_folders = [];
-        try { new_folders = JSON.parse(safeLocalStorage?.getItem('new_folders') || '[]'); } catch (e) { new_folders = []; }
-        new_folders.push({ id: folderAppId, name: folder_name });
-        safeLocalStorage?.setItem('new_folders', JSON.stringify(new_folders));
-
         this.setState({ showNameBar: false }, this.updateAppsData);
     };
 
@@ -5811,10 +5840,6 @@ export class Desktop extends Component {
             event.preventDefault();
             const input = this.folderNameInputRef.current;
             const folder_name = input?.value ?? "";
-            if (!folder_name.trim()) {
-                input?.focus();
-                return;
-            }
             this.addToDesktop(folder_name);
         };
 
@@ -5823,8 +5848,8 @@ export class Desktop extends Component {
         };
 
         return (
-            <div className="absolute rounded-md top-1/2 left-1/2 text-center text-white font-light text-sm bg-ub-cool-grey transform -translate-y-1/2 -translate-x-1/2 sm:w-96 w-3/4 z-50">
-                <form onSubmit={handleSubmit} className="flex flex-col">
+            <FolderDialog>
+                <form onSubmit={handleSubmit} onKeyDown={event => { if (event.key === 'Escape') removeCard(); }} className="flex flex-col">
                     <div className="w-full flex flex-col justify-around items-start pl-6 pb-8 pt-6">
                         <label htmlFor="folder-name-input">New folder name</label>
                         <input
@@ -5835,8 +5860,12 @@ export class Desktop extends Component {
                             spellCheck="false"
                             autoFocus={true}
                             aria-label="Folder name"
+                            aria-invalid={Boolean(this.state.folderNameError)}
+                            aria-describedby={this.state.folderNameError ? 'folder-name-error' : undefined}
+                            onChange={() => { if (this.state.folderNameError) this.setState({ folderNameError: '' }); }}
                             ref={this.folderNameInputRef}
                         />
+                        {this.state.folderNameError && <p role="alert" id="folder-name-error" className="mt-2 text-left text-rose-200">{this.state.folderNameError}</p>}
                     </div>
                     <div className="flex">
                         <button
@@ -5856,7 +5885,7 @@ export class Desktop extends Component {
                         </button>
                     </div>
                 </form>
-            </div>
+            </FolderDialog>
         );
     };
 
@@ -5924,9 +5953,10 @@ export class Desktop extends Component {
                     iconSizeBucket={this.state.iconSizeBucket}
                     iconSizeBucketLabel={this.getViewportBucketLabel(this.state.iconSizeBucket)}
                     setIconSizePreset={this.setIconSizePreset}
-                    clearSession={() => { this.props.clearSession(); window.location.reload(); }}
+                    clearSession={this.props.clearSession}
+                    onClose={this.hideAllContextMenu}
                 />
-                <DefaultMenu active={this.state.context_menus.default} onClose={this.hideAllContextMenu} />
+                <DefaultMenu openApp={this.openApp} active={this.state.context_menus.default} onClose={this.hideAllContextMenu} />
                 <AppMenu
                     active={this.state.context_menus.app}
                     pinned={this.initFavourite[this.state.context_app]}

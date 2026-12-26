@@ -128,6 +128,7 @@
     "__tests__/desktopFolderDrop.test.tsx",
     "__tests__/desktopFolderRestore.test.tsx",
     "__tests__/desktopLandmarks.test.tsx",
+    "__tests__/desktopMenuActions.test.tsx",
     "__tests__/desktopMenuHydration.test.ts",
     "__tests__/desktopNameBar.test.tsx",
     "__tests__/desktopViewportResize.test.ts",
