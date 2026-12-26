@@ -298,14 +298,23 @@ const Game2048 = ({ windowMeta } = {}) => {
   const [demo, setDemo] = useState(false);
   const [coach, setCoach] = usePersistentState('2048-coach', false, (v) => typeof v === 'boolean');
   const [moveScores, setMoveScores] = useState(null);
-  const [bestMap, setBestMap, bestReady] = useOPFS('2048-best.json', {});
-  const best = Number(bestMap[seed]) || 0;
+  const [bestMap, setBestMap, bestReady] = useOPFS('2048-best.json', null);
+  const [dailyRecord, setDailyRecord] = usePersistentState(
+    '2048-daily-record', null,
+    (v) => typeof v?.day === 'string' && Number.isSafeInteger(v.tile) && v.tile > 0,
+  );
   const [undosLeft, setUndosLeft] = useState(UNDO_LIMIT);
   const [glowCells, setGlowCells] = useState(new Set());
   const [milestoneValue, setMilestoneValue] = useState(0);
   const [paused, setPaused] = useState(false);
   const [shareFeedback, setShareFeedback] = useState('');
-  const initializedDay = useRef(null);
+  // The board, seed and RNG restore together from local storage on mount.
+  // The independent score file may resolve much later or remain unavailable.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
+  const [initializedDay, setInitializedDay] = useState(null);
+  const today = typeof window !== 'undefined' ? new Date().toISOString().slice(0, 10) : '';
+  const boardReady = initializedDay === today && seed === today;
   const moveLock = useRef(false);
   const revision = useRef(0);
   const lastMoveAt = useRef(0);
@@ -315,7 +324,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   const { highContrast } = useSettings();
   const recorder = useInputRecorder({ restoreRng: false, snapshotPlayback: true });
   const { record, registerReplay, replaying, clear } = recorder;
-  const suspended = paused || overlayOpen || !isFocused || replaying;
+  const suspended = !boardReady || paused || overlayOpen || !isFocused || replaying;
   const outcomeLoggedRef = useRef(false);
   useEffect(() => () => disposeConfetti.current?.(), []);
   useEffect(() => {
@@ -406,8 +415,6 @@ const Game2048 = ({ windowMeta } = {}) => {
     }
   }, [animCells, mergeCells]);
 
-  const today = typeof window !== 'undefined' ? new Date().toISOString().slice(0, 10) : '';
-
   useEffect(() => {
     try {
       const worker = new Worker(new URL('./2048.worker.js', import.meta.url));
@@ -426,8 +433,8 @@ const Game2048 = ({ windowMeta } = {}) => {
   }, []);
 
   useEffect(() => {
-    if (!bestReady || initializedDay.current === today) return;
-    initializedDay.current = today;
+    if (!hydrated || initializedDay === today) return;
+    setInitializedDay(today);
     resetRng(today);
     if (seed !== today) {
       clear();
@@ -458,7 +465,7 @@ const Game2048 = ({ windowMeta } = {}) => {
         }
       }
     }
-  }, [bestReady, seed, today, hardMode, setSeedState, setBoard, setMoves, setWon, setLost, setScore,
+  }, [hydrated, initializedDay, seed, today, hardMode, setSeedState, setBoard, setMoves, setWon, setLost, setScore,
     rngState, setRngState, won, lost, clear]);
 
   useEffect(() => {
@@ -475,11 +482,34 @@ const Game2048 = ({ windowMeta } = {}) => {
     if (coach) workerRef.current.postMessage({ type: 'score', board, revision: revision.current });
   }, [board, coach, fallbackAI]);
 
+  const fileRecord = Number(bestMap?.[today]) || 0;
+  const localRecord = dailyRecord?.day === today ? dailyRecord.tile : 0;
+  const best = Math.max(fileRecord, localRecord, boardReady ? highestTile : 0);
+
   useEffect(() => {
-    if (bestReady && seed === today && highestTile > best) {
-      setBestMap({ ...bestMap, [seed]: highestTile });
+    if (boardReady && best > localRecord) setDailyRecord({ day: today, tile: best });
+  }, [boardReady, best, localRecord, today, setDailyRecord]);
+
+  useEffect(() => {
+    if (!boardReady || !bestReady || best <= fileRecord) return;
+    if (bestMap && typeof bestMap === 'object' && !Array.isArray(bestMap)) {
+      setBestMap({ ...bestMap, [today]: best });
+      return;
     }
-  }, [highestTile, best, seed, today, bestReady, bestMap, setBestMap]);
+    // A failed read and a missing file share the same OPFS fallback. Create
+    // only on a confirmed miss so a blocked or malformed file stays intact.
+    let active = true;
+    const createIfMissing = async () => {
+      try {
+        const root = await navigator.storage?.getDirectory?.();
+        await root?.getFileHandle('2048-best.json');
+      } catch (error) {
+        if (active && error?.name === 'NotFoundError') setBestMap({ [today]: best });
+      }
+    };
+    void createIfMissing();
+    return () => { active = false; };
+  }, [boardReady, bestReady, bestMap, best, fileRecord, today, setBestMap]);
 
   useEffect(() => {
     if (!won && !lost) {
@@ -488,7 +518,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   }, [won, lost]);
 
   useEffect(() => {
-    if (bestReady && seed === today && (won || lost) && !outcomeLoggedRef.current) {
+    if (boardReady && (won || lost) && !outcomeLoggedRef.current) {
       outcomeLoggedRef.current = true;
       const entry = {
         score,
@@ -502,11 +532,11 @@ const Game2048 = ({ windowMeta } = {}) => {
           .slice(0, 5),
       );
     }
-  }, [bestReady, seed, today, won, lost, score, highestTile, moves, setScoreHistory]);
+  }, [boardReady, won, lost, score, highestTile, moves, setScoreHistory]);
 
   const handleDirection = useCallback(
     ({ x, y }) => {
-      if (won || lost || moveLock.current || suspended || !bestReady) return;
+      if (won || lost || moveLock.current || suspended) return;
       let result;
       if (x === -1) result = moveLeft(board);
       else if (x === 1) result = moveRight(board);
@@ -582,7 +612,6 @@ const Game2048 = ({ windowMeta } = {}) => {
       setScore,
       highScore,
       setHighScore,
-      bestReady,
       setRngState,
       setMoves,
       combo,
@@ -604,7 +633,7 @@ const Game2048 = ({ windowMeta } = {}) => {
   useGameControls(handlePlayerDirection, '2048', {
     preventDefault: true,
     isFocused,
-    enabled: !suspended && bestReady,
+    enabled: !suspended,
     targetRef: boardRef,
   });
 

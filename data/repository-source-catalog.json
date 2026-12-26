@@ -145,6 +145,7 @@
     "__tests__/game-shell.test.jsx",
     "__tests__/game2048.test.ts",
     "__tests__/game2048.test.tsx",
+    "__tests__/game2048Startup.test.tsx",
     "__tests__/gameLayoutInteraction.test.tsx",
     "__tests__/gameStorage.test.js",
     "__tests__/gamepad.test.ts",

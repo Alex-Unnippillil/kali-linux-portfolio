@@ -3,6 +3,44 @@ import { expect, test } from '@playwright/test';
 
 test.describe('2048 touch controls', () => {
   test.use({ hasTouch: true });
+  test('2048 accepts the first move before a slow daily record arrives', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      const day = new Date().toISOString().slice(0, 10);
+      localStorage.setItem('2048-seed', JSON.stringify(day));
+      localStorage.setItem('2048-board', JSON.stringify([
+        [2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0],
+      ]));
+      const file = new Promise<File>(resolve => {
+        window.addEventListener('deliver-daily-record', () => {
+          resolve(new File([JSON.stringify({ [day]: 256 })], '2048-best.json'));
+        }, { once: true });
+      });
+      Object.defineProperty(navigator, 'storage', { configurable: true, value: {
+        getDirectory: async () => ({
+          getFileHandle: async (name: string) => {
+            if (name !== '2048-best.json') throw new DOMException('Not found', 'NotFoundError');
+            return { getFile: () => {
+              sessionStorage.setItem('record-requested', 'yes');
+              return file;
+            } };
+          },
+        }),
+      } });
+    });
+    await page.goto('/?app=2048');
+    const app = page.locator('[data-window-state][id="2048"]');
+    await expectGameReady(app);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('record-requested'))).toBe('yes');
+    const first = app.getByRole('gridcell').first();
+    await expect(first).toHaveAttribute('data-value', '2');
+    await app.getByRole('button', { name: 'Move left', exact: true }).tap();
+    await expect(first).toHaveAttribute('data-value', '4');
+    await page.evaluate(() => window.dispatchEvent(new Event('deliver-daily-record')));
+    await expect(app.getByText('Daily record: tile 256', { exact: true })).toBeAttached();
+    await expect(first).toHaveAttribute('data-value', '4');
+  });
+
   for (const [width, height] of [[320, 568], [390, 844]]) {
     test(`a swipe alternative and Undo fit with the board at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
