@@ -1,0 +1,289 @@
+.surface {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    display: flex;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    color: #f7fbff;
+    background: #071328;
+    font: 400 calc(1rem * var(--font-multiplier, 1))/1.35 var(--shell-font);
+    text-align: center;
+    user-select: none;
+    touch-action: manipulation;
+}
+
+.surface[hidden] {
+    display: none;
+}
+
+.session { width: 100%; }
+
+.session,
+.startupContent {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
+    margin: auto;
+}
+
+.primary {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: .55em;
+    min-height: 46px;
+    padding: .7em 1.25em;
+    border: 1px solid #81bdff85;
+    border-radius: 10px;
+    background: linear-gradient(#216ddd, #185abb);
+    box-shadow: inset 0 1px #ffffff25, 0 3px 10px #030e2538;
+    font-size: 1em;
+    font-weight: 650;
+    line-height: 1.25;
+    color: white;
+    cursor: pointer;
+}
+
+.primary:hover {
+    background: linear-gradient(#2673e3, #1c63cd);
+}
+
+.primary:active {
+    background: #154fa8;
+}
+
+.primary:focus-visible,
+.links a:focus-visible {
+    outline: 3px solid #c9e8ff;
+    outline-offset: 4px;
+}
+
+/* Use the desktop's fit and dimming, then frost the image behind the clock. */
+.lock {
+    z-index: 10000;
+    cursor: pointer;
+}
+
+.wallpaper,
+.lock::before {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.wallpaper {
+    z-index: -2;
+    isolation: isolate;
+    overflow: hidden;
+}
+
+.wallpaper > div {
+    inset: -20px;
+    filter: blur(10px);
+}
+
+.lock::before {
+    content: "";
+    z-index: -1;
+    background: radial-gradient(ellipse at 50% 30%, #0719324a, #030e22a6),
+                linear-gradient(#07142c50, #08152799);
+}
+
+.clock {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(6px, 1.4vh, 18px);
+    text-shadow: 0 2px 24px #01112f55;
+}
+
+.time {
+    font-size: min(10rem, 18vh, 23vw);
+    font-weight: 325;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.045em;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.time[data-seconds="true"] {
+    font-size: min(9rem, 17vh, 16vw);
+}
+
+.period {
+    font-size: .32em;
+    letter-spacing: .025em;
+    font-weight: 500;
+}
+
+.date {
+    font-size: clamp(1.125em, 2.75vh, 1.55em);
+    font-weight: 500;
+}
+
+.account {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .95em;
+    width: min(100%, 26em);
+    padding: 1.125em 1.25em;
+    margin-top: clamp(2.8rem, 10vh, 7.5rem);
+    background: #0a1937ab;
+    border: 1px solid #b6d7ff3d;
+    border-radius: 20px;
+    box-shadow: inset 0 1px #f2fbff0f, 0 16px 54px #01081940;
+    backdrop-filter: blur(24px) saturate(135%);
+}
+
+.profile {
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.profile strong {
+    font-size: 1.125em;
+    font-weight: 650;
+}
+
+.profile span {
+    display: flex;
+    align-items: center;
+    gap: .4em;
+    margin-top: .25em;
+    color: #c8dcf8;
+    font-size: .875em;
+}
+
+.lock[data-opaque] .account {
+    background: #101e36;
+    border-color: #8297b3;
+    backdrop-filter: none;
+}
+
+.hint {
+    margin: 1.5em 0 0;
+    color: #e2efff;
+    font-size: .9375em;
+    text-shadow: 0 1px 4px #06152c;
+}
+
+.hint kbd {
+    margin-inline-start: .2em;
+    padding: .05em .42em .14em;
+    border: 1px solid #deedff70;
+    border-radius: 5px;
+    font: inherit;
+}
+
+.touchHint {
+    display: none;
+}
+
+/* Match the same composition while loading the bundle and starting the shell. */
+.startup {
+    z-index: 2147483647;
+    background:
+        radial-gradient(ellipse at 50% 41%, #1454ab47, transparent 52%),
+        linear-gradient(127deg, #19478530 15%, transparent 15.1% 84%, #164b9826 84.1%),
+        linear-gradient(150deg, #0c1b36, #060f21 65%, #07152d);
+}
+
+.dragon {
+    width: min(11rem, 24vh, 40vw);
+    height: auto;
+    filter: brightness(0) invert(1) drop-shadow(0 0 1.2rem #338cff40);
+}
+
+.wordmark {
+    margin: -.05em 0 0;
+    font-size: clamp(1.75em, 5.2vh, 3em);
+    font-weight: 700;
+    letter-spacing: -.04em;
+    line-height: 1.1;
+}
+
+.wordmark span {
+    font-weight: 350;
+}
+
+.message {
+    margin: .75em 0 1.55em;
+    color: #c3d6f2;
+    font-size: 1em;
+}
+
+.progress {
+    height: 3px;
+    width: min(13rem, 65vw);
+    overflow: hidden;
+    border-radius: 3px;
+    background: #819fcb44;
+}
+
+.progress::before {
+    display: block;
+    content: "";
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, transparent, #4194ff 28%, #a6dcff 50%, #4194ff 72%, transparent);
+}
+
+@keyframes sweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .startup:not([data-reduced-motion]) .progress::before {
+        animation: sweep var(--sweep-duration) linear infinite;
+    }
+}
+
+.links {
+    display: flex;
+    gap: 1.5em;
+    color: #bbceeb;
+    font-size: .9375em;
+    margin-top: 1.25em;
+}
+
+.links a {
+    display: grid;
+    min-height: 44px;
+    align-items: center;
+}
+
+.links a:hover {
+    color: white;
+    text-decoration: underline;
+}
+
+@media (pointer: coarse) {
+    .pointerHint { display: none; }
+    .touchHint { display: inline; }
+}
+
+@media (max-width: 470px) {
+    .account {
+        grid-template-columns: auto minmax(0, 1fr);
+        width: min(18.5em, 100%);
+    }
+    .account .primary { grid-column: 1 / -1; }
+}
+
+@media (max-height: 480px) {
+    .account { margin-top: 1.2em; padding-block: .75em; }
+    .account > img { width: 44px; }
+    .hint, .links { margin-top: .75em; }
+    .dragon { width: min(20vh, 80px); }
+    .message { margin: .35em 0 .8em; }
+}
+
+@media (forced-colors: active) {
+    .progress { background: CanvasText; }
+    .primary:focus-visible, .links a:focus-visible { outline-color: Highlight; }
+}

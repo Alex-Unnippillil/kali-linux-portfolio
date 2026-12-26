@@ -1,8 +1,16 @@
 import { createDynamicApp, createDisplay } from './utils/createDynamicApp';
 
+import { desktopLabs } from './data/desktopLabs';
 import { DEFAULT_DESKTOP_FOLDERS } from './data/desktopFolders';
 
 export const APP_CATEGORIES = {
+  labs: {
+    id: 'labs',
+    title: 'Defensive Labs',
+    description: 'Local planning tools and sample data reviews.',
+    icon: '/themes/Kali/desktop/2.svg',
+    accent: '#67e8f9',
+  },
   system: {
     id: 'system',
     title: 'System & Workspace',
@@ -812,6 +820,22 @@ const folderApps = DEFAULT_DESKTOP_FOLDERS.map((folder) => ({
   responsiveHeight: { mobile: 85, desktop: 60, preferredPixels: 456 },
 }));
 
+const LabApp = createDynamicApp(() => import('./components/apps/labs'), 'Lab');
+const displayLab = createDisplay(LabApp);
+const labApps = desktopLabs.map(({ id, title, topic, description }) => ({
+  id, title, description,
+  icon: `/themes/Kali/desktop/${topic}.svg`,
+  category: 'labs',
+  tags: ['defensive', 'lab', 'offline'],
+  favourite: false,
+  disabled: false,
+  desktop_shortcut: false,
+  screen: (addFolder, openApp, context, windowMeta) =>
+    displayLab(addFolder, openApp, { ...context, labId: id }, windowMeta),
+  responsiveWidth: { mobile: 96, desktop: 72, preferredPixels: 868 },
+  responsiveHeight: { mobile: 92, desktop: 80, preferredPixels: 600 },
+}));
+
 const apps = [
   ...folderApps,
   {
@@ -1423,6 +1447,7 @@ const apps = [
     responsiveWidth: { mobile: 95, desktop: 70 },
     responsiveHeight: { mobile: 90, desktop: 80 },
   },
+  ...labApps,
   // Utilities are grouped separately
   ...utilities,
   // Games are included so they appear alongside apps

@@ -1,3 +1,8 @@
+import { desktopLabs } from '../../../data/desktopLabs';
+
+const topics = new Map(desktopLabs.map(({ id, topic }) => [id, topic]));
+export const topicFor = id => topics.get(id);
+
 // A new registered game still appears in All with its normal launcher icon.
 const categories = {
   Action: [
@@ -28,6 +33,7 @@ export const appCollections = {
     Widgets: ['project-gallery', 'quote', 'weather', 'weather-widget'],
   },
   'desktop-folder-security': {
+    Practice: [...topics.keys()],
     Network: ['wireshark', 'dsniff', 'ettercap', 'ble-sensor', 'kismet', 'reaver', 'nmap-nse', 'ssh', 'http'],
     Labs: ['metasploit', 'msf-post', 'hydra', 'john', 'hashcat', 'beef', 'mimikatz', 'mimikatz/offline', 'html-rewriter'],
     Reports: ['nessus', 'nikto', 'openvas', 'recon-ng', 'security-tools'],
@@ -43,6 +49,7 @@ const byId = new Map(Object.entries(categories).flatMap(([genre, ids]) =>
 ));
 
 export function coverFor(id) {
+  if (topics.has(id)) return null;
   if (byId.has(id)) return '/games/arcade/' + id + '.webp';
   if (appIds.has(id)) return '/apps/collection/' + id.replace('/', '-') + '.webp';
   return null;

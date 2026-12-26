@@ -1,63 +1,65 @@
-import React, { act } from 'react';
-import { render, screen } from '@testing-library/react';
-import BootingScreen, {
-  BOOT_MESSAGE_INTERVAL_MS,
-  BOOT_MESSAGES,
-} from '../components/screen/booting_screen';
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import BootingScreen, { BootSplash } from '../components/screen/booting_screen';
+import { SettingsContext } from '../hooks/useSettings';
 
-describe('BootingScreen message sequencing', () => {
-  beforeEach(() => {
+describe('Kali startup', () => {
+  it('keeps the initial splash and shell loading state consistent and indeterminate', () => {
+    const { rerender } = render(<BootSplash />);
+    const splash = screen.getByRole('status');
+    expect(splash).toHaveAttribute('aria-busy', 'true');
+    expect(splash).toHaveTextContent('Starting Kali desktop');
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    rerender(<BootingScreen visible isShutDown={false} />);
+    expect(screen.getByRole('status').textContent).toBe(splash.textContent);
+  });
+
+  it('removes progress immediately on readiness and does not retain background timers', () => {
     jest.useFakeTimers();
+    try {
+      const { rerender } = render(<BootingScreen visible isShutDown={false} />);
+      const surface = screen.getByRole('status');
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      rerender(<BootingScreen visible={false} isShutDown={false} />);
+      expect(surface).toHaveAttribute('hidden');
+      expect(surface).toHaveAttribute('aria-busy', 'false');
+      expect(screen.queryByRole('progressbar', { hidden: true })).toBeNull();
+      expect(jest.getTimerCount()).toBe(0);
+      rerender(<BootingScreen visible isShutDown={false} />);
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
-  afterEach(() => {
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
+  it('keeps the status visible without motion when the setting is on', () => {
+    render(
+      <SettingsContext.Consumer>
+        {(settings) => (
+          <SettingsContext.Provider value={{ ...settings, reducedMotion: true }}>
+            <BootingScreen visible isShutDown={false} />
+          </SettingsContext.Provider>
+        )}
+      </SettingsContext.Consumer>,
+    );
+    expect(screen.getByRole('status')).toHaveAttribute('data-reduced-motion', 'true');
+    expect(screen.getByRole('progressbar')).toBeVisible();
   });
 
-  const getMessageStates = () =>
-    screen
-      .getAllByRole('listitem')
-      .map((item) => item.getAttribute('data-state'));
-
-  it('advances boot messages in sequence while visible', () => {
-    render(<BootingScreen visible turnOn={jest.fn()} isShutDown={false} />);
-
-    expect(getMessageStates()).toEqual(['active', 'upcoming', 'upcoming']);
-
-    act(() => {
-      jest.advanceTimersByTime(BOOT_MESSAGE_INTERVAL_MS);
-    });
-    expect(getMessageStates()).toEqual(['complete', 'active', 'upcoming']);
-
-    act(() => {
-      jest.advanceTimersByTime(BOOT_MESSAGE_INTERVAL_MS);
-    });
-    expect(getMessageStates()).toEqual(['complete', 'complete', 'active']);
-
-    act(() => {
-      jest.advanceTimersByTime(BOOT_MESSAGE_INTERVAL_MS * 2);
-    });
-    expect(getMessageStates()).toEqual(['complete', 'complete', 'active']);
-  });
-
-  it('resets and stops advancing when boot completes', () => {
+  it('gives power off precedence, focuses Start and hands control back to the shell', () => {
     const turnOn = jest.fn();
-    const { rerender, container } = render(<BootingScreen visible turnOn={turnOn} isShutDown={false} />);
-    expect(container.querySelector('[class*="spin_"]')).toBeInTheDocument();
-
-    act(() => {
-      jest.advanceTimersByTime(BOOT_MESSAGE_INTERVAL_MS * (BOOT_MESSAGES.length - 1));
-    });
-    expect(getMessageStates()).toEqual(['complete', 'complete', 'active']);
-
-    rerender(<BootingScreen visible={false} turnOn={turnOn} isShutDown={false} />);
-    expect(container.querySelector('[class*="spin_"]')).toBeNull();
-    expect(getMessageStates()).toEqual(['upcoming', 'upcoming', 'upcoming']);
-
-    act(() => {
-      jest.advanceTimersByTime(BOOT_MESSAGE_INTERVAL_MS * 2);
-    });
-    expect(getMessageStates()).toEqual(['upcoming', 'upcoming', 'upcoming']);
+    const { rerender } = render(<BootingScreen visible isShutDown turnOn={turnOn} />);
+    expect(screen.getByText('Desktop powered off')).toBeVisible();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText(/starting kali desktop/i)).toBeNull();
+    const start = screen.getByRole('button', { name: 'Start Kali desktop' });
+    expect(start).toHaveFocus();
+    fireEvent.click(start);
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    rerender(<BootingScreen visible isShutDown={false} turnOn={turnOn} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('progressbar')).toBeVisible();
   });
 });
