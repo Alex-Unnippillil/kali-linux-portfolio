@@ -477,33 +477,11 @@ for (const viewport of [
   });
 }
 
-test("the first-visit hint is optional and does not replace the desktop", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await expect(page.locator("#about")).toBeVisible();
-  const help = page.getByRole("button", { name: "Desktop tips", exact: true });
-  await expect(help).toBeVisible();
-  await expect(
-    page.getByRole("complementary", { name: "Using this desktop" }),
-  ).toHaveCount(0);
-  await help.click();
-  await expect(
-    page.getByRole("complementary", { name: "Using this desktop" }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Close desktop tips", exact: true })
-    .press("Escape");
-  await expect(help).toBeFocused();
-  await expect(page.locator("#about")).toBeVisible();
-});
-
-
 test("a fresh visitor opens YouTube from the launcher without enabling network", async ({ page }) => {
   await fixture(page);
   const requests = offline ? await offlineQueue(page, false) : [];
   await page.goto("/");
-  await expect(page.locator("#about")).toBeVisible();
+  await expect(page.locator("#desktop")).toBeVisible();
   await page.getByRole("button", { name: "Applications menu", exact: true }).click();
   const menu = page.getByTestId("whisker-menu-dropdown");
   await menu.getByRole("searchbox", { name: "Search applications" }).fill("YouTube");
@@ -532,7 +510,7 @@ test("opening YouTube loads immediately despite an old network opt-out, includin
   await fixture(page);
   const requests = offline ? await offlineQueue(page) : [];
   await page.goto("/");
-  await expect(page.locator("#about")).toBeVisible();
+  await expect(page.locator("#desktop")).toBeVisible();
   await page.evaluate(() => localStorage.setItem("allow-network", "false"));
   const directoryRequest = offline ? null : page.waitForRequest(directoryRequestPattern);
   await page.goto("/?app=youtube");

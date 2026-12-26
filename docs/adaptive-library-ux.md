@@ -2,8 +2,6 @@
 
 This change continues `engineering/portfolio-release-2026-09-17`; the homepage
 still enters the OS directly, with portfolio content inside native app windows.
-An optional first-visit hint explains input and window controls without becoming
-an entry gate, modal tour, account prompt, or separate landing page.
 
 ## Input and layout
 
@@ -47,8 +45,8 @@ Opening the app starts requests. The network-enable prompt is removed; unrelated
 ## Regression coverage
 
 Unit tests cover helpers, pagination, empty/error responses, stable playback while
-searching, saved-video persistence, stale response cancellation, hybrid input,
-accidental icon activation and optional desktop help. Browser scenarios in
+searching, saved-video persistence, stale response cancellation, hybrid input
+and accidental icon activation. Browser scenarios in
 `tests/portfolio/youtube-responsive.spec.ts` exercise the real OS and app with
 controlled API responses at 390, 820 and 1440px, touch/mouse/keyboard, rotation,
 window reopening, screenshots and overflow checks. These fixtures do not prove

@@ -29,12 +29,11 @@ test('desktop shelves leave the southeast handle and active app usable', async (
   await browser.getByRole('button', { name: 'Window minimize' }).click();
   for (const width of [1366, 844, 640]) {
     await page.setViewportSize({ width, height: 768 });
-    const boxes = await page.locator('.desktop-window-shelf, [data-guide-compact]').evaluateAll(elements =>
+    const boxes = await page.locator('.desktop-window-shelf').evaluateAll(elements =>
       elements.map(el => el.getBoundingClientRect().toJSON()).sort((left, right) => left.left - right.left),
     );
-    expect(boxes).toHaveLength(3);
+    expect(boxes).toHaveLength(2);
     for (const box of boxes) expect(box.top).toBeGreaterThanOrEqual(768 - 58);
     expect(boxes[0].right).toBeLessThan(boxes[1].left);
-    expect(boxes[1].right).toBeLessThan(boxes[2].left);
   }
 });

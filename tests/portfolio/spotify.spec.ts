@@ -17,7 +17,7 @@ async function mockSpotify(page: Page) {
 test('clicking Spotify in the launcher opens the playlist without enabling optional requests', async ({ page }) => {
   const requests = await mockSpotify(page);
   await page.goto('/');
-  await expect(page.locator('#about')).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
   await page.getByRole('button', { name: 'Applications menu', exact: true }).click();
   const menu = page.getByTestId('whisker-menu-dropdown');
   await menu.getByRole('searchbox', { name: 'Search applications' }).fill('Spotify');

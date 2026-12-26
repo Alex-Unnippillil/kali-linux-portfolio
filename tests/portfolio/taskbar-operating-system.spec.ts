@@ -20,7 +20,7 @@ test('real desktop taskbar toggles, previews, keyboard navigation and selective 
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/');
+  await page.goto('/?app=about');
   await expect(page.locator('#about')).toBeVisible();
   await openApp(page, 'Calculator', 'calculator');
   await task(page, 'calculator').click();
@@ -80,7 +80,7 @@ test('phone taskbar shares desktop state across toggles, keyboard and rotation',
   page.on('pageerror', (error) => errors.push(error.message));
   try {
     await page.goto('/');
-    await expect(page.locator('#about')).toBeVisible();
+    await expect(page.locator('#desktop')).toBeVisible();
     await openApp(page, 'Calculator', 'calculator');
     const bar = page.getByRole('navigation', { name: 'Phone taskbar', exact: true });
     await bar.getByRole('button', { name: 'Minimize Calculator', exact: true }).click();
@@ -109,7 +109,7 @@ test('phone taskbar shares desktop state across toggles, keyboard and rotation',
 test('keyboard preview remains actionable when the pointer leaves before Close', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await expect(page.locator('#about')).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
   await openApp(page, 'Calculator', 'calculator');
   const button = task(page, 'calculator');
   await button.focus();

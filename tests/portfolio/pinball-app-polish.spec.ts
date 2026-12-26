@@ -64,7 +64,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 test('desktop registry launches the same game and pauses on window switches', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await expect(page.locator('#about')).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
   await page.getByRole('button', { name: 'Applications menu', exact: true }).click();
   const menu = page.getByTestId('whisker-menu-dropdown');
   await menu.getByRole('searchbox', { name: 'Search applications' }).fill('Pinball');

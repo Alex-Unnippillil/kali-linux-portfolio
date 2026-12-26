@@ -220,7 +220,7 @@ test("desktop settings affect real wallpaper, global focus and panels, and clock
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.clock.install({ time: new Date("2026-09-22T13:04:05Z") });
   await page.goto("/");
-  await expect(page.locator("#about")).toBeVisible();
+  await expect(page.locator("#desktop")).toBeVisible();
   await page.getByRole("button", { name: "Applications menu", exact: true }).click();
   const menu = page.getByTestId("whisker-menu-dropdown");
   await menu.getByRole("searchbox", { name: "Search applications" }).fill("Settings");

@@ -9,7 +9,8 @@ async function screenshot(page: Page, name: string) {
 async function desktop(page: Page, path = '/') {
   await page.goto(path);
   await expect(page.locator('#desktop')).toBeVisible({ timeout: 30000 });
-  await expect(page.locator('#about')).toBeVisible();
+  await expect(page.locator('#about')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Desktop tips' })).toHaveCount(0);
 }
 async function openApp(page: Page, title: string, id: string) {
   await page.getByRole('button', { name: 'Applications menu', exact: true }).click();
@@ -31,9 +32,10 @@ for (const [width,height] of sizes) {
     page.on('pageerror', (error) => errors.push(error.message));
     try {
       await desktop(page);
+      await screenshot(page, `desktop-${width}x${height}`);
+      await openApp(page, 'About Alex', 'about');
       await expect(page.locator('#about').getByText('My name is', { exact: false })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Enter the desktop', exact: true })).toHaveCount(0);
-      await screenshot(page, `desktop-${width}x${height}`);
       const rect = await page.locator('#about').boundingBox();
       expect(rect).not.toBeNull();
       expect(rect!.x).toBeGreaterThanOrEqual(-1);
@@ -62,7 +64,9 @@ test('first and returning visits open the OS, including old overview URLs', asyn
   await desktop(page, '/?overview=1');
   await expect(page.getByRole('button', { name: 'Portfolio overview', exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('#about')).toBeVisible();
+  await expect(page.locator('#desktop')).toBeVisible();
+  await expect(page.locator('#about')).toHaveCount(0);
+  await desktop(page, '/?app=does-not-exist');
 });
 
 test('launcher, native project details and direct project routes preserve the OS', async ({ page }) => {
@@ -92,7 +96,6 @@ test('launcher, native project details and direct project routes preserve the OS
 test('window controls, moving, focus and desktop resize remain functional', async ({ page }) => {
   await page.setViewportSize({ width:1440, height:900 });
   await desktop(page);
-  await closeWindow(page, 'about');
   await openApp(page, 'Project Gallery', 'project-gallery');
   const frame = page.locator('#project-gallery');
   const search = frame.getByRole('searchbox', { name: 'Find a project' });
@@ -120,7 +123,7 @@ test('window controls, moving, focus and desktop resize remain functional', asyn
 });
 
 test('About sections, settings and contact remain native applications', async ({ page }) => {
-  await desktop(page);
+  await page.goto('/about/');
   const about = page.locator('#about');
   // The native About application retains its original section navigation.
   await about.getByRole('button', { name:'Projects', exact:true }).click();
@@ -137,7 +140,6 @@ test('About sections, settings and contact remain native applications', async ({
 
 test('native-window accessibility and keyboard launcher', async ({ page }, testInfo) => {
   await desktop(page);
-  await closeWindow(page,'about');
   const launcher = page.getByRole('button', { name:'Applications menu', exact:true });
   await launcher.focus(); await page.keyboard.press('Enter');
   const menu = page.getByTestId('whisker-menu-dropdown');

@@ -287,6 +287,10 @@ test('Trash follows new closures without stealing search keys and restores from 
   const body = frame.locator('.windowMainScreen');
   await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await button(frame, 'Window minimize').click();
+  await page.getByRole('button', { name: 'Applications menu', exact: true }).click();
+  const launcher = page.getByTestId('whisker-menu-dropdown');
+  await launcher.getByRole('searchbox').fill('About Alex');
+  await button(launcher.getByTestId('whisker-menu-app-list'), 'About Alex').click();
   const about = page.locator('#about[data-window-state]');
   await button(about, 'Window close').click();
   await expect(about).toHaveCount(0);

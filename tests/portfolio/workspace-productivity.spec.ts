@@ -56,7 +56,7 @@ test('contact gives feedback without sending anything', async ({ page }) => {
 });
 
 test('clear a Trash search and recover focus', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?app=about');
   const about = page.locator('#about[data-window-state]');
   await about.getByRole('button', { name: 'Window close', exact: true }).click();
   await expect(about).toHaveCount(0);

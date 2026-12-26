@@ -39,7 +39,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     page.on("pageerror", (error) => errors.push(error.message));
     try {
       await page.goto("/");
-      await expect(page.locator("#about")).toBeVisible();
+      await expect(page.locator("#desktop")).toBeVisible();
       await openApp(page, "Calculator", "calculator");
       const calc = page.locator("#calculator");
       const display = calc.getByLabel("Calculator display");
@@ -108,7 +108,7 @@ for (const state of ["hidden", "inert", "disabled"] as const) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/");
-    await expect(page.locator("#about")).toBeVisible();
+    await expect(page.locator("#desktop")).toBeVisible();
     const trigger = page.getByRole("button", { name: "Applications menu", exact: true });
     await trigger.click();
     const menu = page.getByTestId("whisker-menu-dropdown");

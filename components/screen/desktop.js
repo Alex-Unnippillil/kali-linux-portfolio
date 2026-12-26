@@ -316,12 +316,9 @@ export class Desktop extends Component {
         const initialAppMinimized = {};
         apps.forEach((app) => {
             initialAppFocused[app.id] = false;
-            initialAppClosed[app.id] = app.id === 'about' ? false : true;
+            initialAppClosed[app.id] = true;
             initialAppMinimized[app.id] = false;
         });
-        if (process.env.NODE_ENV === 'test') {
-            initialAppClosed.about = true;
-        }
 
         const initialWindowSizes = {};
         const storedFolderContents = {};
@@ -371,11 +368,6 @@ export class Desktop extends Component {
             mounted: false,
         };
 
-        const cleanAppClosed = {};
-        apps.forEach((app) => {
-            cleanAppClosed[app.id] = true;
-        });
-
         this.workspaceSnapshots = Array.from({ length: this.workspaceCount }, (_, index) => {
             if (index === 0) {
                 return {
@@ -388,7 +380,7 @@ export class Desktop extends Component {
             }
             return {
                 focused_windows: { ...initialOverlayFocused, ...initialAppFocused },
-                closed_windows: { ...initialOverlayClosed, ...cleanAppClosed },
+                closed_windows: { ...initialOverlayClosed, ...initialAppClosed },
                 minimized_windows: { ...initialOverlayMinimized, ...initialAppMinimized },
                 window_positions: {},
                 window_sizes: { ...initialWindowSizes },
@@ -3844,9 +3836,8 @@ export class Desktop extends Component {
                     this.setWorkspaceState({ window_positions: positions }, () => {
                         session.windows.forEach(({ id }) => this.openApp(id));
                     });
-                } else if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'production') {
-                    const initialApp = apps.some((app) => app.id === this.props.initialApp && !app.disabled) ? this.props.initialApp : 'about';
-                    this.openApp(initialApp, this.props.initialContext);
+                } else if (apps.some((app) => app.id === this.props.initialApp && !app.disabled)) {
+                    this.openApp(this.props.initialApp, this.props.initialContext);
                 }
             });
             this.checkForNewFolders();

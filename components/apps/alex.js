@@ -132,18 +132,7 @@ export default displayAboutAlex;
 function About() {
     return (
         <>
-            <div className="aspect-square w-20 md:w-28 mt-6 overflow-hidden rounded-full bg-sky-400/10 ring-1 ring-sky-300/40 shadow-xl">
-                <Image
-                    className="h-full w-full object-cover object-center"
-                    src="/images/logos/bitmoji.png"
-                    alt="Alex Unnippillil Logo"
-                    width={256}
-                    height={256}
-                    sizes="(max-width: 768px) 50vw, 25vw"
-                    priority
-                />
-            </div>
-            <div className=" mt-4 md:mt-8 text-lg md:text-2xl text-center px-1">
+            <div className="mt-14 md:mt-8 text-lg md:text-2xl text-center px-1">
                 <div>My name is <span className="font-bold">Alex Unnippillil</span>, </div>
                  <div className="font-normal ml-1">I&apos;m a <span className="text-sky-300 font-bold"> Cybersecurity Specialist!</span></div>
             </div>
