@@ -1483,6 +1483,7 @@
     "tests/portfolio/taskbar-operating-system.spec.ts",
     "tests/portfolio/taskbar-os.spec.ts",
     "tests/portfolio/word-search-page.spec.ts",
+    "tests/portfolio/workspace-media.spec.ts",
     "tests/portfolio/workspace-polish.spec.ts",
     "tests/portfolio/workspace-productivity.spec.ts",
     "tests/portfolio/x-profile.spec.ts",

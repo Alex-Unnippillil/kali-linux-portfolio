@@ -420,10 +420,17 @@ export default function RepositoryEditor({
                 value={query}
                 maxLength={200}
                 onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && query) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setQuery("");
+                  }
+                }}
                 placeholder="Find files by name or path"
                 aria-label="Search repository files by name"
               />
-              <p className={styles.panelNote}>
+              <p className={styles.panelNote} aria-live="polite">
                 {searchResults.length} files
                 {searchResults.length > 100 ? " · first 100 shown" : ""}
               </p>
@@ -442,7 +449,20 @@ export default function RepositoryEditor({
                   </button>
                 ))}
                 {searchResults.length === 0 && (
-                  <p className={styles.panelNote}>No matching files.</p>
+                  <>
+                    <p className={styles.panelNote}>No matching files.</p>
+                    {query && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery("");
+                          searchInput.current?.focus();
+                        }}
+                      >
+                        Clear file search
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </>
@@ -733,7 +753,12 @@ export default function RepositoryEditor({
                 </li>
               ))}
             </ul>
-            {quickResults.length === 0 && <p>No matching files.</p>}
+            {quickResults.length === 0 && (
+              <div aria-live="polite">
+                <p>No matching files.</p>
+                <p className={styles.panelNote}>Try a shorter name or press Esc to return to the editor.</p>
+              </div>
+            )}
             <div className={styles.quickHint}>
               ↑↓ navigate · Enter open · Esc close
             </div>

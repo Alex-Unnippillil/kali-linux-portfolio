@@ -117,7 +117,22 @@
   height: 16px;
   pointer-events: none;
 }
+.searchBox input::-webkit-search-cancel-button {
+  display: none;
+}
+.clearQuery {
+  flex: 0 0 36px;
+  height: 36px;
+  margin-right: 3px;
+  border-radius: 7px;
+  color: var(--sc-text);
+  font-size: 1.2rem;
+}
+.clearQuery:hover {
+  background: #ffffff18;
+}
 .searchBox input {
+  min-width: 0;
   width: 100%;
   min-height: 42px;
   border: 0;

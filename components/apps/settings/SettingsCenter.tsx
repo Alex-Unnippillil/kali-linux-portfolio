@@ -744,6 +744,19 @@ export default function SettingsCenter() {
                 }
               }}
             />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear settings search"
+                className={styles.clearQuery}
+                onClick={() => {
+                  setQuery("");
+                  search.current?.focus();
+                }}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
           </div>
           <nav className={styles.navigation} aria-label="Settings categories">
             {["Workspace", "Preferences", "Management"].map((group) => (
@@ -857,7 +870,10 @@ export default function SettingsCenter() {
                           <button
                             type="button"
                             className={styles.secondary}
-                            onClick={() => setQuery("")}
+                            onClick={() => {
+                              setQuery("");
+                              search.current?.focus();
+                            }}
                           >
                             Clear search
                           </button>

@@ -31,6 +31,24 @@ describe('Firefox app', () => {
     );
   });
 
+  it('discards forward history after branching and remounts a repeated preview', () => {
+    const { container } = render(<Firefox />);
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    click('Kali NetHunter');
+    click('Go back');
+    expect(screen.getByRole('heading', { name: 'Kali Linux Documentation' })).toBeInTheDocument();
+    click('Go forward');
+    expect(screen.getByRole('heading', { name: 'Kali NetHunter & Downloads' })).toBeInTheDocument();
+    click('Go back');
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'example.com' } });
+    click('Go');
+    const previous = container.querySelector('iframe');
+    expect(previous).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Go forward' })).toBeDisabled();
+    click('Go');
+    expect(container.querySelector('iframe')).not.toBe(previous);
+  });
+
   it('navigates to entered urls', async () => {
     const user = userEvent.setup();
     render(<Firefox />);

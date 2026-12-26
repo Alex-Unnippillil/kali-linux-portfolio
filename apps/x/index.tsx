@@ -601,10 +601,17 @@ export default function XProfileApp({ windowMeta }: { windowMeta?: { windowId: s
                   placeholder="Search this profile"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && query) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setQuery("");
+                    }
+                  }}
                   maxLength={200}
                 />
               </label>
-              <span className={styles.loadedCount}>
+              <span className={styles.loadedCount} aria-live="polite" aria-atomic="true">
                 {feed
                   ? `${posts.length} shown · ${feed.posts.length} loaded`
                   : "Public posts only"}
@@ -713,9 +720,24 @@ export default function XProfileApp({ windowMeta }: { windowMeta?: { windowId: s
                     <button
                       type="button"
                       className={styles.secondary}
-                      onClick={() => setQuery("")}
+                      onClick={() => {
+                        setQuery("");
+                        document.getElementById(searchId)?.focus();
+                      }}
                     >
                       Clear search
+                    </button>
+                  )}
+                  {!query && filter !== "posts" && (
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      onClick={() => {
+                        setFilter("posts");
+                        document.getElementById(searchId)?.focus();
+                      }}
+                    >
+                      Show posts
                     </button>
                   )}
                 </div>

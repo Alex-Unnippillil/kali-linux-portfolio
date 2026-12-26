@@ -128,12 +128,14 @@ describe('Terminal component', () => {
   });
 
   it('supports tab management shortcuts', async () => {
-    const { container } = render(<TerminalTabs openApp={openApp} />);
+    const { container, rerender } = render(<TerminalTabs openApp={openApp} />);
+    rerender(<TerminalTabs openApp={openApp} />);
     await act(async () => { });
     const root = container.firstChild as HTMLElement;
     root.focus();
     fireEvent.keyDown(root, { ctrlKey: true, key: 't' });
     expect(container.querySelectorAll('.flex.items-center.cursor-pointer').length).toBe(2);
+    expect(container.querySelectorAll('.flex.items-center.cursor-pointer')[1]).toHaveTextContent('Session 2');
 
     fireEvent.keyDown(root, { ctrlKey: true, key: 'Tab' });
     const headers = container.querySelectorAll('.flex.items-center.cursor-pointer');

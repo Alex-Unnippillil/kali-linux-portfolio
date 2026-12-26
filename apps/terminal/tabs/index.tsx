@@ -1,15 +1,15 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import TabbedWindow, { TabDefinition } from '../../../components/ui/TabbedWindow';
 import Terminal, { TerminalProps } from '..';
 
 const TerminalTabs: React.FC<TerminalProps> = ({ openApp }) => {
-  const countRef = useRef(1);
+  const nextSession = useRef(2);
 
-  const createTab = (): TabDefinition => {
-    const id = Date.now().toString();
-    const label = `Session ${countRef.current++}`;
+  const createTab = (number: number): TabDefinition => {
+    const id = `terminal-${number}`;
+    const label = `Session ${number}`;
     return {
       id,
       title: label,
@@ -17,11 +17,13 @@ const TerminalTabs: React.FC<TerminalProps> = ({ openApp }) => {
     };
   };
 
+  const [initialTabs] = useState(() => [createTab(1)]);
+
   return (
     <TabbedWindow
       className="h-full w-full [&>div:first-child]:pr-12"
-      initialTabs={[createTab()]}
-      onNewTab={createTab}
+      initialTabs={initialTabs}
+      onNewTab={() => createTab(nextSession.current++)}
     />
   );
 };

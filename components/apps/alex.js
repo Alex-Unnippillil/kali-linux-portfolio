@@ -12,6 +12,8 @@ export class AboutAlex extends Component {
 
     constructor() {
         super();
+        this.content = React.createRef();
+        this.menuButton = React.createRef();
         this.screens = {};
         this.state = {
             screen: <About />,
@@ -30,8 +32,13 @@ export class AboutAlex extends Component {
             "resume": <Resume data={resumeData} />,
         }
 
-        let lastVisitedScreen = safeLocalStorage?.getItem("about-section");
-        if (!lastVisitedScreen || !this.screens[lastVisitedScreen]) {
+        let lastVisitedScreen;
+        try {
+            lastVisitedScreen = safeLocalStorage?.getItem("about-section");
+        } catch {
+            // Keep the default tab when browser storage is restricted.
+        }
+        if (!Object.prototype.hasOwnProperty.call(this.screens, lastVisitedScreen)) {
             lastVisitedScreen = "about";
         }
 
@@ -40,12 +47,17 @@ export class AboutAlex extends Component {
 
     changeScreen = (e) => {
         const screenId = typeof e === 'string' ? e : e?.id || e?.target?.id;
-        if (!screenId || !this.screens[screenId]) {
+        if (!Object.prototype.hasOwnProperty.call(this.screens, screenId)) {
             return;
         }
 
-        // store this state
-        safeLocalStorage?.setItem("about-section", screenId);
+        try {
+            safeLocalStorage?.setItem("about-section", screenId);
+        } catch {
+            // Navigation still works for this session.
+        }
+        if (this.content.current) this.content.current.scrollTop = 0;
+        if (this.state.navbar) this.menuButton.current?.focus();
 
         logPageView(`/${screenId}`, 'Custom Title');
 
@@ -71,7 +83,7 @@ export class AboutAlex extends Component {
                         aria-pressed={this.state.active_screen === section.id}
                         key={section.id}
                         onClick={() => this.changeScreen(section.id)}
-                        className={(this.state.active_screen === section.id ? " bg-ub-gedit-light bg-opacity-100 hover:bg-opacity-95" : " hover:bg-gray-50 hover:bg-opacity-5 ") + " w-28 md:w-full md:rounded-none rounded-sm cursor-default min-h-[44px] py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 duration-100 my-0.5 flex justify-start items-center pl-2 md:pl-2.5"}
+                        className={(this.state.active_screen === section.id ? " bg-sky-900 ring-1 ring-inset ring-sky-400/40" : " hover:bg-gray-50 hover:bg-opacity-5 ") + " w-28 md:w-full rounded-md cursor-pointer min-h-[44px] py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 duration-100 my-0.5 flex justify-start items-center pl-2 md:pl-2.5"}
                     >
                         <Image
                             className=" w-3 md:w-4"
@@ -91,18 +103,18 @@ export class AboutAlex extends Component {
     render() {
         return (
             <div className="w-full h-full flex bg-ub-cool-grey text-white select-none relative">
-                <div className="hidden md:flex flex-col w-1/5 text-sm overflow-y-auto border-r border-black">
+                <div className="hidden md:flex flex-col w-1/5 min-w-32 p-1.5 text-sm overflow-y-auto border-r border-white/10 bg-black/20">
                     {this.renderNavLinks()}
                 </div>
                 <div className="md:hidden absolute top-1 left-1 z-30">
-                    <button type="button" onClick={this.showNavBar} aria-label="About Alex sections" aria-expanded={this.state.navbar} aria-controls="about-mobile-sections" className="flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 rounded bg-ub-cool-grey focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">
+                    <button ref={this.menuButton} type="button" onClick={this.showNavBar} aria-label="About Alex sections" aria-expanded={this.state.navbar} aria-controls="about-mobile-sections" className="flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 rounded bg-ub-cool-grey focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">
                         <span aria-hidden="true" className="w-4 border-t border-white" /><span aria-hidden="true" className="w-4 border-t border-white" /><span aria-hidden="true" className="w-4 border-t border-white" />
                     </button>
                     {this.state.navbar && <nav id="about-mobile-sections" aria-label="About Alex sections" className="absolute top-full left-0 max-h-[60dvh] overflow-y-auto rounded border border-black bg-ub-cool-grey p-1 text-xs shadow-lg" onKeyDown={(event) => { if (event.key === 'Escape') { this.setState({ navbar: false }); event.currentTarget.previousElementSibling?.focus(); } }}>
                         {this.renderNavLinks()}
                     </nav>}
                 </div>
-                <div className="flex min-w-0 flex-col w-full md:w-4/5 justify-start items-center flex-grow bg-ub-grey overflow-y-auto windowMainScreen [&>*]:shrink-0">
+                <div ref={this.content} className="flex min-w-0 flex-col w-full md:w-4/5 justify-start items-center flex-grow bg-ub-grey overflow-y-auto windowMainScreen [&>*]:shrink-0">
                     {this.state.screen}
                 </div>
             </div>
@@ -120,9 +132,9 @@ export default displayAboutAlex;
 function About() {
     return (
         <>
-            <div className="w-20 md:w-28 my-4 full">
+            <div className="aspect-square w-20 md:w-28 mt-6 overflow-hidden rounded-full bg-sky-400/10 ring-1 ring-sky-300/40 shadow-xl">
                 <Image
-                    className="w-full"
+                    className="h-full w-full object-cover object-center"
                     src="/images/logos/bitmoji.png"
                     alt="Alex Unnippillil Logo"
                     width={256}
@@ -133,7 +145,7 @@ function About() {
             </div>
             <div className=" mt-4 md:mt-8 text-lg md:text-2xl text-center px-1">
                 <div>My name is <span className="font-bold">Alex Unnippillil</span>, </div>
-                 <div className="font-normal ml-1">I&apos;m a <span className="text-ubt-blue font-bold"> Cybersecurity Specialist!</span></div>
+                 <div className="font-normal ml-1">I&apos;m a <span className="text-sky-300 font-bold"> Cybersecurity Specialist!</span></div>
             </div>
             <div className=" mt-4 relative md:my-8 pt-px bg-white w-32 md:w-48">
                 <div className="bg-white absolute rounded-full p-0.5 md:p-1 top-0 transform -translate-y-1/2 left-0"></div>

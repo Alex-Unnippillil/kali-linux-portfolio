@@ -603,14 +603,17 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
 
   const handleCopySelection = async () => {
     if (!termRef.current) return;
-    const selection = termRef.current.getSelection();
+    const terminal = termRef.current;
+    const selection = terminal.getSelection();
     if (selection) {
       try {
         await navigator.clipboard.writeText(selection);
-        termRef.current.writeln('\r\n\x1b[1;33m[System] Selection copied.\x1b[0m');
+        if (terminal !== termRef.current) return;
+        terminal.writeln('\r\n\x1b[1;33m[System] Selection copied.\x1b[0m');
         appendOutput('[System] Selection copied.\n');
       } catch {
-        termRef.current.writeln('\r\n\x1b[1;33m[System] Clipboard blocked. Use Ctrl+Shift+C.\x1b[0m');
+        if (terminal !== termRef.current) return;
+        terminal.writeln('\r\n\x1b[1;33m[System] Clipboard blocked. Use Ctrl+Shift+C.\x1b[0m');
         appendOutput('[System] Clipboard blocked. Use Ctrl+Shift+C.\n');
       }
     } else {
@@ -709,8 +712,8 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
   return (
     <div className="flex h-full flex-col bg-[#0a0a0a] text-white font-mono text-sm overflow-hidden rounded-b-lg">
       {/* Toolbar */}
-      <div className="flex items-center justify-between border-b border-[#333] bg-[#111] px-3 py-2 select-none">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2 border-b border-[#333] bg-[#111] px-3 py-2 select-none">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="text-gray-400 font-semibold">Terminal</span>
           {sessionName && (
             <span className="px-1.5 py-0.5 rounded bg-slate-700/60 text-slate-200 text-[10px] uppercase tracking-wider">
@@ -720,7 +723,7 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
           {safeMode && <span className="px-1.5 py-0.5 rounded bg-green-900/50 text-green-400 text-[10px] uppercase tracking-wider">Safe Mode</span>}
           {persistSession && <span className="px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-300 text-[10px] uppercase tracking-wider">Persisted</span>}
         </div>
-        <div className="flex items-center gap-1 relative">
+        <div className="flex shrink-0 items-center gap-1 relative">
           <button
             onClick={handleCopySelection}
             className="p-1.5 hover:bg-[#333] rounded transition-colors text-gray-400 hover:text-white"
@@ -741,7 +744,7 @@ const TerminalApp = forwardRef<TerminalHandle, TerminalProps>(({ openApp, sessio
           {settingsOpen && (
             <div
               ref={settingsPanelRef}
-              className="absolute right-0 top-10 z-20 w-64 rounded border border-[#333] bg-[#111] p-3 text-xs text-gray-200 shadow-lg"
+              className="absolute right-0 top-10 z-20 max-h-[55dvh] w-64 max-w-[calc(100vw-4rem)] overflow-auto rounded border border-[#333] bg-[#111] p-3 text-xs text-gray-200 shadow-lg"
               role="dialog"
               aria-label="Terminal settings"
             >

@@ -377,6 +377,13 @@ function CuratedYouTube({ channel }: { channel: string }) {
               if (libraryUnavailable) setShowSaved(true);
               setQuery(event.target.value);
             }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query) {
+                event.preventDefault();
+                event.stopPropagation();
+                setQuery("");
+              }
+            }}
             aria-keyshortcuts="/"
             autoComplete="off"
           />
@@ -857,14 +864,19 @@ function CuratedYouTube({ channel }: { channel: string }) {
                 {query
                   ? "Search covers loaded videos. The selected video stays ready above."
                   : showSaved
-                    ? "Use the clock on any video to save it for later."
+                    ? libraryUnavailable
+                      ? "Saved videos appear here on this device. Open the channel above to explore playlists."
+                      : "Use the clock on any video to save it for later."
                     : "Choose another collection or refresh the library."}
               </p>
               {query && (
                 <button
                   type="button"
                   className={styles.button}
-                  onClick={() => setQuery("")}
+                  onClick={() => {
+                    setQuery("");
+                    searchRef.current?.focus();
+                  }}
                 >
                   Clear search
                 </button>

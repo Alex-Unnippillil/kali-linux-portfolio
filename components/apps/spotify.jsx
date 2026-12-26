@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import EmbedFrame from '../EmbedFrame';
 
 const playlistId = '37i9dQZEVXcCKlDWFOXnz9';
@@ -41,7 +41,26 @@ export function SpotifyEmbed({ className = '', containerClassName = '' }) {
 }
 
 export default function SpotifyApp() {
-  return <SpotifyEmbed />;
+  const [attempt, setAttempt] = useState(0);
+  const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true);
+
+  return (
+    <div className="flex h-full flex-col overflow-auto bg-black text-white">
+      <div className="min-h-36 flex-1">
+        <SpotifyEmbed key={attempt} />
+      </div>
+      {online && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-zinc-950 px-3 py-2 text-xs">
+          <button type="button" className="rounded-full border border-white/30 px-3 py-2 hover:bg-white/10"
+            onClick={() => setAttempt((value) => value + 1)}>Retry player</button>
+          <a className="rounded-full px-2 py-2 font-medium text-green-300 hover:underline"
+            href={`https://open.spotify.com/playlist/${playlistId}`} target="_blank" rel="noopener noreferrer">
+            Open on Spotify <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export const displaySpotify = () => <SpotifyApp />;

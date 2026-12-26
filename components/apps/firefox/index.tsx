@@ -92,8 +92,23 @@ const Firefox: React.FC = () => {
   const [isLoading, setIsLoading] = useState(() => !getSimulation(initialUrl));
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const updateAddress = (value: string) => {
+  // Only keep addresses submitted in this window. Embedded pages stay sandboxed.
+  const [back, setBack] = useState<string[]>([]);
+  const [forward, setForward] = useState<string[]>([]);
+  const [revision, setRevision] = useState(0);
+
+  const updateAddress = (value: string, action: 'go' | 'back' | 'forward' = 'go') => {
     const url = normaliseUrl(value);
+    if (url === address) {
+      // A repeated Go should reload the frame so that onLoad can finish again.
+      setRevision((current) => current + 1);
+    } else if (action === 'back') {
+      setBack(back.slice(0, -1));
+      setForward([...forward, address]);
+    } else {
+      setBack([...back.slice(-29), address]);
+      setForward(action === 'forward' ? forward.slice(0, -1) : []);
+    }
     setAddress(url);
     setInputValue(url);
     const nextSimulation = getSimulation(url);
@@ -137,7 +152,7 @@ const Firefox: React.FC = () => {
         <label htmlFor="firefox-address" className="sr-only">
           Address
         </label>
-        <div className="flex w-full flex-col gap-2 sm:flex-1">
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-1">
           <div className="flex min-w-0 items-center gap-3 rounded-md border border-[color:var(--kali-border)] bg-[var(--kali-control-surface)] px-3 py-2 shadow-[inset_0_1px_0_color-mix(in_srgb,var(--kali-text)_12%,transparent)] focus-within:border-[color:var(--color-primary)] focus-within:ring-1 focus-within:ring-[color:var(--color-primary)]">
             <input
               id="firefox-address"
@@ -164,6 +179,12 @@ const Firefox: React.FC = () => {
           </div>
           <div className="flex items-center justify-between gap-2 text-xs text-[color:color-mix(in_srgb,var(--kali-text)_86%,var(--kali-bg))] sm:justify-start">
             <div className="flex items-center gap-1 overflow-x-auto">
+              <button type="button" aria-label="Go back" title="Go back" disabled={!back.length}
+                className="h-8 w-8 shrink-0 rounded-md text-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={() => updateAddress(back[back.length - 1], 'back')}>←</button>
+              <button type="button" aria-label="Go forward" title="Go forward" disabled={!forward.length}
+                className="h-8 w-8 shrink-0 rounded-md text-lg hover:bg-white/10 disabled:opacity-40"
+                onClick={() => updateAddress(forward[forward.length - 1], 'forward')}>→</button>
               {BOOKMARKS.slice(0, 5).map((bookmark) => (
                 <button
                   key={`quick-${bookmark.url}`}
@@ -199,7 +220,7 @@ const Firefox: React.FC = () => {
                 key={bookmark.url}
                 type="button"
                 onClick={() => updateAddress(bookmark.url)}
-                className={`rounded-full px-3 py-1 font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-primary)] ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-2 font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-primary)] ${
                   isActive
                     ? 'bg-[color:var(--color-primary)] text-[color:var(--color-inverse)] shadow-[inset_0_1px_0_color-mix(in_srgb,var(--kali-text)_16%,transparent)] hover:brightness-110'
                     : 'bg-[var(--kali-overlay)] text-[color:color-mix(in_srgb,var(--kali-text)_88%,var(--kali-bg))] hover:bg-[color-mix(in_srgb,var(--kali-overlay)_85%,var(--kali-bg))]'
@@ -240,7 +261,7 @@ const Firefox: React.FC = () => {
           <FirefoxSimulationView simulation={simulation} />
         ) : (
           <EmbedFrame
-            key={address}
+            key={`${address}:${revision}`}
             title="Firefox"
             src={address}
             className="h-full w-full border-0"
