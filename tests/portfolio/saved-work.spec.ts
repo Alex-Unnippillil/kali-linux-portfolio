@@ -68,7 +68,8 @@ test('Notepad preserves both drafts when a second tab saves over the same note',
     .toContain('From the first tab');
   await second.getByLabel('Note content').fill('From the second tab');
   await expect(second.getByRole('alert')).toContainText('separate copy');
-  await second.getByRole('button', { name: 'Dismiss' }).click();
+  await second.getByRole('button', { name: 'Keep both' }).click();
+  await expect(second.getByRole('status')).toHaveText('Both versions saved locally');
   await other.reload();
   await expect(second.getByLabel('Note content')).toHaveValue('From the second tab');
   await second.getByRole('button', { name: 'Open note About Me', exact: true }).click();
